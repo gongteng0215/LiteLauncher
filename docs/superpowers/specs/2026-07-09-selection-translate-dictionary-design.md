@@ -1,5 +1,7 @@
 # 划词翻译 + 离线词典 实施方案
 
+> 仓库计划索引与 Cursor 计划迁入副本：[`docs/plans/selection-translate-dictionary.md`](../../plans/selection-translate-dictionary.md)·总览 [`docs/plans/README.md`](../../plans/README.md)
+
 ## 概述
 
 新增“划词翻译/查词”功能：通过全局快捷键模拟 Ctrl+C 获取选中文本，单词走离线 ECDICT 词典卡片展示，短句/中文走现有百度翻译，结果显示在鼠标附近的悬浮小窗；同时在现有“文本翻译”面板中为单词输入增加词典卡片展示。
