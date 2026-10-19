@@ -298,6 +298,18 @@ async function resolveWindowsStartApp(
 
 const DYNAMIC_COMMAND_RESOLUTION_INFLIGHT = new Map<string, Promise<void>>();
 
+export function hasExactIndexedApplicationMatch(query: string, items: LaunchItem[]): boolean {
+  const normalized = query.trim().toLowerCase();
+  if (!normalized) return false;
+  return items.some(item => {
+    if (item.type !== "application") return false;
+    if (item.title.trim().replace(/\.(exe|app)$/i, "").toLowerCase() === normalized) return true;
+    if (item.target.startsWith("command:")) return false;
+    const name = item.target.split(/[\\/]/).pop()?.replace(/\.(exe|com|cmd|bat|lnk|app)$/i, "").toLowerCase();
+    return name === normalized;
+  });
+}
+
 function waitForDynamicCommandResolution(resolution: Promise<void>): Promise<boolean> {
   return new Promise((resolve) => {
     let settled = false;
@@ -390,7 +402,8 @@ async function resolveDynamicCommandItem(
 
 export async function getDynamicSearchItems(
   query: string,
-  scope: SearchScope = "all"
+  scope: SearchScope = "all",
+  options: { waitForResolution?: boolean } = {}
 ): Promise<LaunchItem[]> {
   if (scope !== "all" && scope !== "command") {
     return [];
@@ -405,11 +418,14 @@ export async function getDynamicSearchItems(
   if (!DYNAMIC_COMMAND_CACHE.has(cacheKey)) {
     let resolution = DYNAMIC_COMMAND_RESOLUTION_INFLIGHT.get(cacheKey);
     if (!resolution) {
-      resolution = resolveDynamicCommandItem(cacheKey, normalized).finally(() => {
+      resolution = resolveDynamicCommandItem(cacheKey, normalized).catch(() => {
+        // Optional background discovery must not produce an unhandled rejection.
+      }).finally(() => {
         DYNAMIC_COMMAND_RESOLUTION_INFLIGHT.delete(cacheKey);
       });
       DYNAMIC_COMMAND_RESOLUTION_INFLIGHT.set(cacheKey, resolution);
     }
+    if (options.waitForResolution === false) return [];
     if (!(await waitForDynamicCommandResolution(resolution))) {
       return [];
     }

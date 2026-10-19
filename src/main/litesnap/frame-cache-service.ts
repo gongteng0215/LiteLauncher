@@ -29,6 +29,7 @@ export class LiteSnapFrameCacheService {
   private warmPromise: Promise<void> | null = null;
   private warmDisplayId: number | null = null;
   private warmGeneration = 0;
+  private expiryTimer: NodeJS.Timeout | null = null;
 
   public constructor(private readonly provider: LiteSnapCaptureProvider) {}
 
@@ -57,14 +58,24 @@ export class LiteSnapFrameCacheService {
   }
 
   public store(display: Display, frames: LiteSnapResolvedCaptureFrames): void {
-    this.frameCache = {
+    this.setCache({
       displayId: display.id,
       scaleFactor: display.scaleFactor,
       previewImage: frames.previewImage,
       previewImageDataUrl: frames.previewImageDataUrl,
       sourceImage: frames.sourceImage,
       capturedAt: Date.now()
-    };
+    });
+  }
+
+  private setCache(cache: DisplayFrameCache): void {
+    if (this.expiryTimer) clearTimeout(this.expiryTimer);
+    this.frameCache = cache;
+    this.expiryTimer = setTimeout(() => {
+      if (this.frameCache === cache) this.frameCache = null;
+      this.expiryTimer = null;
+    }, FRAME_CACHE_TTL_MS);
+    this.expiryTimer.unref?.();
   }
 
   public async resolve(display: Display): Promise<LiteSnapResolvedCaptureFrames | null> {
@@ -100,7 +111,7 @@ export class LiteSnapFrameCacheService {
 
   private scheduleWarm(display: Display, task: () => Promise<void>): void {
     if (this.warmPromise && this.warmDisplayId === display.id) return;
-    const generation = this.warmGeneration;
+    const generation = ++this.warmGeneration;
     this.warmDisplayId = display.id;
     this.warmPromise = task().catch((error) => {
       console.warn("[litesnap] background capture failed", error);
@@ -114,15 +125,16 @@ export class LiteSnapFrameCacheService {
     await new Promise<void>((resolve) => setImmediate(resolve));
     if (generation !== this.warmGeneration) return;
     const frames = await this.provider.captureDisplayFrames(display);
+    if (generation !== this.warmGeneration) return;
     if (!frames || frames.previewImage.isEmpty() || frames.sourceImage.isEmpty()) return;
-    this.frameCache = {
+    this.setCache({
       displayId: display.id,
       scaleFactor: display.scaleFactor,
       previewImage: frames.previewImage,
       previewImageDataUrl: this.encodePreviewDataUrl(frames.previewImage),
       sourceImage: frames.sourceImage,
       capturedAt: Date.now()
-    };
+    });
   }
 
   private async captureAndStorePreview(display: Display): Promise<void> {
@@ -130,14 +142,15 @@ export class LiteSnapFrameCacheService {
     await new Promise<void>((resolve) => setImmediate(resolve));
     if (generation !== this.warmGeneration) return;
     const previewImage = await this.provider.capturePreviewImage(display);
+    if (generation !== this.warmGeneration) return;
     if (!previewImage || previewImage.isEmpty()) return;
-    this.frameCache = {
+    this.setCache({
       displayId: display.id,
       scaleFactor: display.scaleFactor,
       previewImage,
       previewImageDataUrl: this.encodePreviewDataUrl(previewImage),
       sourceImage: null,
       capturedAt: Date.now()
-    };
+    });
   }
 }

@@ -1,5 +1,5 @@
 ﻿import { app, BrowserWindow, clipboard, shell } from "electron";
-import { spawn, spawnSync } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -20,7 +20,21 @@ function getWindowsPowerShellExecutable(): string {
   );
 }
 
-function resolveWindowsCommandPath(commandName: string): string | null {
+const POWERSHELL_UTF8 = "[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false);";
+const SYSTEM_OPEN_TIMEOUT_MS = 8000;
+
+function runPowerShell(command: string, timeoutMs: number): Promise<{ stdout: string; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    execFile(getWindowsPowerShellExecutable(), ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", POWERSHELL_UTF8 + command], {
+      encoding: "utf8", windowsHide: true, timeout: timeoutMs, maxBuffer: 256 * 1024
+    }, (error, stdout, stderr) => {
+      if (error) { reject(new Error(stderr.trim() || error.message)); return; }
+      resolve({ stdout, stderr });
+    });
+  });
+}
+
+async function resolveWindowsCommandPath(commandName: string): Promise<string | null> {
   const normalized = commandName.trim();
   if (!normalized) {
     return null;
@@ -31,18 +45,7 @@ function resolveWindowsCommandPath(commandName: string): string | null {
     "Select-Object -ExpandProperty Source)";
 
   try {
-    const result = spawnSync(
-      getWindowsPowerShellExecutable(),
-      ["-NoProfile", "-Command", command],
-      {
-        encoding: "utf8",
-        windowsHide: true,
-        timeout: 3000
-      }
-    );
-    if (result.error || result.status !== 0) {
-      return null;
-    }
+    const result = await runPowerShell(command, 3000);
 
     return (
       String(result.stdout ?? "")
@@ -55,13 +58,27 @@ function resolveWindowsCommandPath(commandName: string): string | null {
   }
 }
 
-async function openWithSystem(target: string): Promise<ExecuteResult> {
-  const openError = await shell.openPath(target);
-  if (openError) {
-    return { ok: false, message: openError };
-  }
+async function withSystemOpenDeadline(operation: () => Promise<ExecuteResult>): Promise<ExecuteResult> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      Promise.resolve().then(operation),
+      new Promise<ExecuteResult>(resolve => { timer = setTimeout(() => resolve({
+        ok: false, keepOpen: true, message: "打开应用超时，已停止等待，可继续搜索。目标应用仍可能稍后启动，请避免连续重复点击。"
+      }), SYSTEM_OPEN_TIMEOUT_MS); })
+    ]);
+  } finally { clearTimeout(timer); }
+}
 
-  return { ok: true };
+async function openWithSystem(target: string): Promise<ExecuteResult> {
+  return withSystemOpenDeadline(async () => {
+    const openError = await shell.openPath(target);
+    if (openError) {
+      return { ok: false, message: openError };
+    }
+
+    return { ok: true };
+  });
 }
 
 async function openSystemCalculator(): Promise<ExecuteResult> {
@@ -91,8 +108,10 @@ async function openSystemCalculator(): Promise<ExecuteResult> {
   }
 
   try {
-    await shell.openExternal("ms-calculator:");
-    return { ok: true };
+    return await withSystemOpenDeadline(async () => {
+      await shell.openExternal("ms-calculator:");
+      return { ok: true };
+    });
   } catch (error) {
     const reason =
       error instanceof Error && error.message ? error.message : "未知错误";
@@ -112,7 +131,7 @@ async function runPathAlias(alias: string): Promise<ExecuteResult> {
   const executable =
     path.isAbsolute(normalized) || process.platform !== "win32"
       ? normalized
-      : resolveWindowsCommandPath(normalized) ?? normalized;
+      : (await resolveWindowsCommandPath(normalized)) ?? normalized;
 
   return new Promise((resolve) => {
     let settled = false;
@@ -121,8 +140,11 @@ async function runPathAlias(alias: string): Promise<ExecuteResult> {
         return;
       }
       settled = true;
+      clearTimeout(timeout);
       resolve(result);
     };
+
+    const timeout = setTimeout(() => finish({ ok: false, keepOpen: true, message: `启动命令超时：${normalized}` }), SYSTEM_OPEN_TIMEOUT_MS);
 
     try {
       const child = spawn(executable, [], {
@@ -185,35 +207,7 @@ async function openAppsFolderApp(appId: string): Promise<ExecuteResult> {
     `}`;
 
   try {
-    const result = spawnSync(
-      getWindowsPowerShellExecutable(),
-      [
-        "-NoProfile",
-        "-NonInteractive",
-        "-ExecutionPolicy",
-        "Bypass",
-        "-Command",
-        command
-      ],
-      {
-        encoding: "utf8",
-        windowsHide: true,
-        timeout: 5000
-      }
-    );
-
-    if (result.error) {
-      const reason =
-        result.error instanceof Error && result.error.message
-          ? result.error.message
-          : "未知错误";
-      return { ok: false, message: `启动应用失败：${reason}` };
-    }
-
-    if (result.status !== 0) {
-      const reason = String(result.stderr ?? result.stdout ?? "").trim() || "未知错误";
-      return { ok: false, message: `启动应用失败：${reason}` };
-    }
+    await runPowerShell(command, 5000);
 
     return {
       ok: true,
@@ -253,7 +247,12 @@ async function runAsAdmin(target: string): Promise<ExecuteResult> {
     `  exit 0;` +
     `} catch {` +
     `  $message = $_.Exception.Message;` +
-    `  if ($message -match 'canceled by the user' -or $message -match '????????' -or $message -match '???') {` +
+    `  $cancelled = $false; $exception = $_.Exception;` +
+    `  while ($exception) {` +
+    `    if ($exception.NativeErrorCode -eq 1223 -or ($exception.HResult -band 65535) -eq 1223) { $cancelled = $true; break; }` +
+    `    $exception = $exception.InnerException;` +
+    `  }` +
+    `  if ($cancelled) {` +
     `    Write-Output '${cancelMarker}';` +
     `    exit 2;` +
     `  }` +
@@ -295,14 +294,14 @@ async function runAsAdmin(target: string): Promise<ExecuteResult> {
 
     try {
       const child = spawn(
-        "powershell.exe",
+        getWindowsPowerShellExecutable(),
         [
           "-NoProfile",
           "-NonInteractive",
           "-ExecutionPolicy",
           "Bypass",
           "-Command",
-          command
+          POWERSHELL_UTF8 + command
         ],
         {
           windowsHide: true,
@@ -520,8 +519,10 @@ export async function executeItem(
   }
 
   if (item.type === "web") {
-    await shell.openExternal(item.target);
-    return { ok: true };
+    return withSystemOpenDeadline(async () => {
+      await shell.openExternal(item.target);
+      return { ok: true };
+    });
   }
 
   if (item.type === "command") {

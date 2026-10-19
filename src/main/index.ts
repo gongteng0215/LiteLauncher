@@ -94,7 +94,7 @@ import {
   isPluginCatalogItem,
   setVisiblePluginIds
 } from "./plugins";
-import { getDynamicSearchItems, getInitialItems, searchItems } from "./search";
+import { getDynamicSearchItems, getInitialItems, hasExactIndexedApplicationMatch, searchItems } from "./search";
 import { SearchWorkerClient } from "./search-worker";
 import { destroyAppTray, setupAppTray } from "./tray";
 import { UsageStore } from "./usage-store";
@@ -336,6 +336,8 @@ let shortcutRegistered = false;
 let activeShortcut: string | null = null;
 let searchWorker: SearchWorkerClient | null = null;
 let searchWorkerStateRevision = 0;
+let searchWorkerSyncInFlight: { worker: SearchWorkerClient; promise: Promise<void> } | null = null;
+let searchWorkerRecoveryAfter = 0;
 let searchWorkerSyncedRevision = -1;
 let clipService: ClipService | null = null;
 let clipboardWorkbenchService: ClipboardWorkbenchService | null = null;
@@ -798,6 +800,10 @@ function setupRendererDiagnostics(
   window: BrowserWindow,
   onError?: (input: AppErrorLogInput) => void
 ): void {
+  window.on("unresponsive", () => {
+    if (appQuitting || window.isDestroyed()) return;
+    onError?.({ scope: "main", level: "warn", message: "启动器界面暂时无响应", context: formatLauncherWindowState(window) });
+  });
   window.webContents.on(
     "did-fail-load",
     (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
@@ -904,17 +910,34 @@ function markSearchWorkerStateDirty(): void {
 }
 
 async function ensureSearchWorkerState(): Promise<void> {
-  if (!searchWorker || !usageStore) {
-    return;
+  while (searchWorker && usageStore) {
+    if (!searchWorker.isHealthy()) {
+      if (Date.now() < searchWorkerRecoveryAfter) throw new Error("Search worker recovery cooling down");
+      const previous = searchWorker;
+      searchWorker = new SearchWorkerClient();
+      searchWorkerSyncedRevision = -1;
+      searchWorkerSyncInFlight = null;
+      searchWorkerRecoveryAfter = Date.now() + 2000;
+      void previous.terminate().catch(() => undefined);
+    }
+    if (searchWorkerSyncedRevision === searchWorkerStateRevision) return;
+    const worker = searchWorker;
+    if (searchWorkerSyncInFlight?.worker === worker) {
+      await searchWorkerSyncInFlight.promise;
+      continue;
+    }
+    // Acknowledge the captured revision, never a newer change that happened
+    // while synchronization was in progress. Concurrent queries share it.
+    const revision = searchWorkerStateRevision;
+    const sync = { worker, promise: Promise.resolve() };
+    sync.promise = worker.syncState(filterItemsByResultPathRules(catalog), usageStore.toObject()).then(() => {
+      if (searchWorker === worker) searchWorkerSyncedRevision = revision;
+    }).finally(() => {
+      if (searchWorkerSyncInFlight === sync) searchWorkerSyncInFlight = null;
+    });
+    searchWorkerSyncInFlight = sync;
+    await sync.promise;
   }
-
-  if (searchWorkerSyncedRevision === searchWorkerStateRevision) {
-    return;
-  }
-
-  const filteredCatalog = filterItemsByResultPathRules(catalog);
-  await searchWorker.syncState(filteredCatalog, usageStore.toObject());
-  searchWorkerSyncedRevision = searchWorkerStateRevision;
 }
 
 async function ensureDataLayer(): Promise<void> {
@@ -2746,7 +2769,11 @@ async function bootstrap(): Promise<void> {
           );
         }
 
-        const dynamicItems = (await getDynamicSearchItems(query, scope)).filter((item) => {
+        // An exact indexed app can be shown now. Keep the normal discovery
+        // wait for fuzzy matches so PATH-only apps are not obscured by them.
+        const dynamicItems = (await getDynamicSearchItems(query, scope, {
+          waitForResolution: !hasExactIndexedApplicationMatch(query, baseItems)
+        })).filter((item) => {
           return !baseItems?.some(
             (existing) =>
               existing.id === item.id ||
@@ -3104,6 +3131,8 @@ app.on("will-quit", () => {
   setCashflowGamePersistence(null);
   usageStore = null;
   searchWorkerStateRevision = 0;
+  searchWorkerSyncInFlight = null;
+  searchWorkerRecoveryAfter = 0;
   searchWorkerSyncedRevision = -1;
   catalog = [];
   catalogInitialized = false;

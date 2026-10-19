@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { IPC_CHANNELS } from "../shared/channels";
 import { resolveBundledAppIconPath } from "./app-icon";
+import { reportMainErrorLog } from "./error-log-reporter";
 
 const COMPACT_WINDOW_WIDTH = 960;
 const COMPACT_WINDOW_HEIGHT = 640;
@@ -299,6 +300,8 @@ export function showLauncherWindow(
   void showLauncherWindowAsync(window, options);
 }
 
+let lastHomeResetTimeoutLogAt = 0;
+
 /**
  * Ask the renderer to restore Command Center home synchronously.
  * Must NOT wait on requestAnimationFrame — rAF often never fires while the
@@ -312,10 +315,11 @@ export async function prepareLauncherHomeBeforeHide(
   }
 
   const requestId = Date.now() + Math.floor(Math.random() * 1000);
-  const ackPromise = new Promise<void>((resolve) => {
+  const requestDeadline = Date.now() + 80;
+  const ackPromise = new Promise<boolean>((resolve) => {
     const timer = setTimeout(() => {
       ipcMain.removeListener(IPC_CHANNELS.prepareHideAck, onAck);
-      resolve();
+      resolve(false);
     }, 80);
 
     const onAck = (
@@ -327,7 +331,7 @@ export async function prepareLauncherHomeBeforeHide(
       }
       clearTimeout(timer);
       ipcMain.removeListener(IPC_CHANNELS.prepareHideAck, onAck);
-      resolve();
+      resolve(true);
     };
 
     ipcMain.on(IPC_CHANNELS.prepareHideAck, onAck);
@@ -336,13 +340,18 @@ export async function prepareLauncherHomeBeforeHide(
     } catch {
       clearTimeout(timer);
       ipcMain.removeListener(IPC_CHANNELS.prepareHideAck, onAck);
-      resolve();
+      resolve(false);
     }
   });
 
-  try {
-    await window.webContents.executeJavaScript(
+  // executeJavaScript may never settle while Chromium is busy or suspended.
+  // The IPC acknowledgement/deadline must bound the entire reset, not merely
+  // the wait after that JavaScript promise has already completed.
+  void Promise.resolve().then(() => {
+    if (window.isDestroyed() || window.webContents.isDestroyed()) return;
+    return window.webContents.executeJavaScript(
       `(() => {
+        if (Date.now() > ${requestDeadline}) return false;
         try {
           if (typeof window.__LL_PREPARE_HIDE__ === "function") {
             window.__LL_PREPARE_HIDE__();
@@ -352,11 +361,15 @@ export async function prepareLauncherHomeBeforeHide(
       })()`,
       true
     );
-  } catch {
+  }).catch(() => {
     // IPC ack / clearInput remain the fallback reset path.
-  }
+  });
 
-  await ackPromise;
+  const acknowledged = await ackPromise;
+  if (!acknowledged && !window.isDestroyed() && window.isVisible() && Date.now() - lastHomeResetTimeoutLogAt > 30_000) {
+    lastHomeResetTimeoutLogAt = Date.now();
+    reportMainErrorLog({ scope: "main", level: "warn", message: "启动器界面复位超时，已跳过等待", context: `windowId=${window.id}; timeoutMs=80` });
+  }
 }
 
 function setWindowOpacitySafe(window: BrowserWindow, opacity: number): void {
