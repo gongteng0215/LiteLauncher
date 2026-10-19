@@ -341,6 +341,7 @@ const ICON_ELIGIBLE_TYPES = new Set<LaunchItem["type"]>([
 
 const iconDataCache = new Map<string, string>();
 const attachedIconCache = new Map<string, LaunchItem>();
+const attachedIconPending = new Map<string, Promise<string | null>>();
 const ICON_DATA_CACHE_MAX = 512;
 const ATTACHED_ICON_CACHE_MAX = 1024;
 type ShortcutInfo = {
@@ -1296,7 +1297,16 @@ async function attachIcon(item: LaunchItem): Promise<LaunchItem> {
     return sanitizedItem;
   }
 
-  const iconData = await resolveIconData(sanitizedItem);
+  let pending = attachedIconPending.get(cacheKey);
+  if (!pending) {
+    pending = resolveIconData(sanitizedItem).finally(() => {
+      attachedIconPending.delete(cacheKey);
+    });
+    attachedIconPending.set(cacheKey, pending);
+  }
+  // Share extraction work, not the LaunchItem: concurrent callers can have
+  // different current pin state, title, or other live metadata.
+  const iconData = await pending;
   if (!iconData) {
     const stripped = stripInvalidIconPath(sanitizedItem);
     writeLruMapValue(attachedIconCache, cacheKey, stripped, ATTACHED_ICON_CACHE_MAX);
@@ -2059,6 +2069,12 @@ export function registerIpcHandlers(
   });
 
   ipcMain.handle(IPC_CHANNELS.execute, async (_, itemInput: LaunchItem) => {
+    const startedAt = Date.now();
+    let stage = "launch";
+    const context = (): string => `stage=${stage}; durationMs=${Date.now() - startedAt}; itemId=${String(itemInput?.id ?? "").slice(0, 500)}; title=${String(itemInput?.title ?? "").slice(0, 120)}`;
+    const slowTimer = setTimeout(() => {
+      void persistErrorLog({ scope: "execute", level: "warn", message: "启动请求仍在等待", context: context() });
+    }, 2000);
     try {
       const selected = itemInput;
       if (!selected) {
@@ -2071,10 +2087,13 @@ export function registerIpcHandlers(
         return { ok: false, message: "No selected item" } satisfies ExecuteResult;
       }
 
+      if (selected.target.startsWith("command:runas:")) stage = "admin-authorization";
+
       if (
         selected.type === "command" &&
         selected.target.trim().toLowerCase() === "command:reindex"
       ) {
+        stage = "reindex";
         const rebuildResult = await options.catalogProvider.rebuildCatalog();
         if (!rebuildResult.ok) {
           await persistErrorLog({
@@ -2100,11 +2119,12 @@ export function registerIpcHandlers(
       const result = await executeItem(selected, window);
       if (result.ok) {
         options.usageStore.markUsed(selected.id);
-        if (options.onItemUsed) {
-          await options.onItemUsed(selected.id);
-        }
+        stage = "record-usage";
         if (!result.keepOpen) {
           void hideLauncherWindow(window);
+        }
+        if (options.onItemUsed) {
+          await options.onItemUsed(selected.id);
         }
       } else {
         await persistErrorLog({
@@ -2122,13 +2142,19 @@ export function registerIpcHandlers(
         scope: "execute",
         level: "error",
         message: "执行过程异常",
-        detail
+        detail,
+        context: context()
       });
       return {
         ok: false,
         keepOpen: true,
         message: "执行异常，已写入错误日志"
       } satisfies ExecuteResult;
+    } finally {
+      clearTimeout(slowTimer);
+      if (Date.now() - startedAt >= 2000) {
+        void persistErrorLog({ scope: "execute", level: "warn", message: "启动请求等待结束", context: context() });
+      }
     }
   });
 

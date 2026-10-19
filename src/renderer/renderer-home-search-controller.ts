@@ -5,6 +5,31 @@ function toRecord(value: unknown): Record<string, unknown> | null {
   return value as Record<string, unknown>;
 }
 
+const pendingLaunchTargets = new Set<string>();
+
+async function executeLaunchItem(item: LaunchItem): Promise<ExecuteResult> {
+  const key = `${item.type}:${item.target}`;
+  if (pendingLaunchTargets.has(key)) {
+    return { ok: false, keepOpen: true, message: `正在打开：${item.title}，请稍候` };
+  }
+  const launcher = getLauncherApi();
+  if (!launcher) return { ok: false, keepOpen: true, message: "桥接层未加载，无法执行" };
+  pendingLaunchTargets.add(key);
+  setStatus(item.target.startsWith("command:runas:") ? `正在等待管理员授权：${item.title}` : `正在打开：${item.title}`);
+  try {
+    const result = await launcher.execute(item);
+    if (!result.ok) commandCenterUi.showToast(result.message || "打开失败，请重试");
+    return result;
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    void reportErrorLog({ scope: "execute", level: "error", message: "启动请求失败", context: `itemId=${item.id}`, detail });
+    commandCenterUi.showToast("启动请求失败，请重试；诊断已记录到错误日志。");
+    return { ok: false, keepOpen: true, message: "启动请求失败，请重试；诊断已记录到错误日志。" };
+  } finally {
+    pendingLaunchTargets.delete(key);
+  }
+}
+
 function toStringArray(value: unknown): string[] {
   if (!Array.isArray(value)) {
     return [];
@@ -186,7 +211,7 @@ async function handleSidebarAction(action: {
       target,
       keywords: ["sidebar"]
     };
-    const result = await launcher.execute(commandItem);
+    const result = await executeLaunchItem(commandItem);
     if (result.ok) {
       markHomeSectionsDirty();
       commandCenterUi.showToast(`已打开：${commandItem.title}`);
@@ -208,7 +233,7 @@ async function handleSidebarAction(action: {
     return;
   }
 
-  const result = await launcher.execute(item);
+  const result = await executeLaunchItem(item);
   if (!result.ok) {
     setStatus(result.message ?? "执行失败");
     return;
@@ -783,7 +808,7 @@ function closeSearchContextMenu(): void {
   activeSearchContextMenu = null;
 }
 
-async function runAsAdmin(index: number): Promise<void> {
+async function runAsAdmin(item: LaunchItem): Promise<void> {
   if (mode !== "search") {
     return;
   }
@@ -794,12 +819,6 @@ async function runAsAdmin(index: number): Promise<void> {
     return;
   }
 
-  const selected = entries[index];
-  if (!selected || selected.kind !== "launch") {
-    return;
-  }
-
-  const item = selected.item;
   if (!isAdminRunnableItem(item)) {
     setStatus(`不支持管理员运行：${item.title}`);
     return;
@@ -814,7 +833,7 @@ async function runAsAdmin(index: number): Promise<void> {
     keywords: ["runas", "admin"]
   };
 
-  const result = await launcher.execute(commandItem);
+  const result = await executeLaunchItem(commandItem);
   if (!result.ok) {
     setStatus(result.message ?? `管理员运行失败：${item.title}`);
     return;
@@ -823,7 +842,7 @@ async function runAsAdmin(index: number): Promise<void> {
   setStatus(result.message ?? `已请求管理员运行：${item.title}`);
 }
 
-async function revealItemLocation(index: number): Promise<void> {
+async function revealItemLocation(item: LaunchItem): Promise<void> {
   if (mode !== "search") {
     return;
   }
@@ -834,12 +853,6 @@ async function revealItemLocation(index: number): Promise<void> {
     return;
   }
 
-  const selected = entries[index];
-  if (!selected || selected.kind !== "launch") {
-    return;
-  }
-
-  const item = selected.item;
   if (!isRevealableItem(item)) {
     setStatus(`不支持打开所在位置：${item.title}`);
     return;
@@ -854,7 +867,7 @@ async function revealItemLocation(index: number): Promise<void> {
     keywords: ["reveal", "location", "folder"]
   };
 
-  const result = await launcher.execute(commandItem);
+  const result = await executeLaunchItem(commandItem);
   if (!result.ok) {
     setStatus(result.message ?? `打开所在位置失败：${item.title}`);
     return;
@@ -874,6 +887,9 @@ function openSearchContextMenu(
 
   closeSearchContextMenu();
 
+  // Keep the item the user right-clicked. Home/search refreshes can reuse an
+  // index for another application while the existing tile or menu is visible.
+  const item: LaunchItem = { ...entry.item };
   const menu = document.createElement("div");
   menu.className = "search-context-menu";
   menu.style.left = `${event.clientX}px`;
@@ -888,33 +904,33 @@ function openSearchContextMenu(
   const pinButton = document.createElement("button");
   pinButton.type = "button";
   pinButton.className = "search-context-menu-item";
-  pinButton.textContent = isLaunchEntryPinned(index, entry.item) ? "取消置顶" : "置顶";
+  pinButton.textContent = isLaunchEntryPinned(index, item) ? "取消置顶" : "置顶";
   pinButton.addEventListener("click", () => {
     closeSearchContextMenu();
-    void togglePinned(index, entry.item.id);
+    void togglePinned(index, item.id);
   });
   menu.appendChild(pinButton);
 
-  if (isRevealableItem(entry.item)) {
+  if (isRevealableItem(item)) {
     const revealButton = document.createElement("button");
     revealButton.type = "button";
     revealButton.className = "search-context-menu-item";
     revealButton.textContent = "打开所在位置";
     revealButton.addEventListener("click", () => {
       closeSearchContextMenu();
-      void revealItemLocation(index);
+      void revealItemLocation(item);
     });
     menu.appendChild(revealButton);
   }
 
-  if (isAdminRunnableItem(entry.item)) {
+  if (isAdminRunnableItem(item)) {
     const adminButton = document.createElement("button");
     adminButton.type = "button";
     adminButton.className = "search-context-menu-item";
     adminButton.textContent = "管理员运行";
     adminButton.addEventListener("click", () => {
       closeSearchContextMenu();
-      void runAsAdmin(index);
+      void runAsAdmin(item);
     });
     menu.appendChild(adminButton);
   }
@@ -1880,7 +1896,7 @@ async function executeSelected(index = selectedIndex): Promise<void> {
     if (mode === "search") rememberSearchHistory(currentQuery);
     const modeBeforeExecute = mode;
     const queryBeforeExecute = currentQuery;
-    const result = await launcher.execute(selected.item);
+    const result = await executeLaunchItem(selected.item);
     if (!result.ok) {
       setStatus(result.message ?? "\u6267\u884c\u5931\u8d25");
       return;

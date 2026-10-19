@@ -2,6 +2,7 @@ import path from "node:path";
 import { Worker } from "node:worker_threads";
 
 import { LaunchItem, SearchRequestOptions, UsageRecord } from "../shared/types";
+import { reportMainErrorLog } from "./error-log-reporter";
 
 type UsageMap = Record<string, UsageRecord>;
 
@@ -46,6 +47,8 @@ export class SearchWorkerClient {
   private counter = 0;
 
   private stateSynced = false;
+  private failure: Error | null = null;
+  private terminated = false;
 
   public constructor() {
     const workerPath = path.join(__dirname, "search-worker-thread.js");
@@ -76,13 +79,30 @@ export class SearchWorkerClient {
     this.worker.on("error", (error) => {
       const workerError =
         error instanceof Error ? error : new Error(String(error));
-      this.stateSynced = false;
-      for (const pending of this.pending.values()) {
-        clearTimeout(pending.timeout);
-        pending.reject(workerError);
-      }
-      this.pending.clear();
+      this.failWorker(workerError);
     });
+    this.worker.on("exit", (code) => this.failWorker(new Error(`Search worker exited (code=${code})`)));
+  }
+
+  public isHealthy(): boolean {
+    return !this.terminated && !this.failure;
+  }
+
+  private rejectPending(error: Error): void {
+    this.stateSynced = false;
+    for (const pending of this.pending.values()) {
+      clearTimeout(pending.timeout);
+      pending.reject(error);
+    }
+    this.pending.clear();
+  }
+
+  private failWorker(error: Error): void {
+    if (this.terminated || this.failure) return;
+    this.failure = error;
+    this.rejectPending(error);
+    reportMainErrorLog({ scope: "main", level: "warn", message: "搜索后台任务异常", detail: error.message });
+    void this.worker.terminate().catch(() => undefined);
   }
 
   public async syncState(
@@ -132,16 +152,13 @@ export class SearchWorkerClient {
   }
 
   public async terminate(): Promise<void> {
-    this.stateSynced = false;
-    for (const pending of this.pending.values()) {
-      clearTimeout(pending.timeout);
-      pending.reject(new Error("Search worker terminated"));
-    }
-    this.pending.clear();
+    this.terminated = true;
+    this.rejectPending(new Error("Search worker terminated"));
     await this.worker.terminate();
   }
 
   private ensureStateSynced(): void {
+    if (!this.isHealthy()) throw this.failure ?? new Error("Search worker terminated");
     if (!this.stateSynced) {
       throw new Error("Search worker state is not synced");
     }
@@ -151,13 +168,10 @@ export class SearchWorkerClient {
     payload: SearchRequest,
     expectsItems: boolean
   ): Promise<LaunchItem[]> {
+    if (!this.isHealthy()) return Promise.reject(this.failure ?? new Error("Search worker terminated"));
     return new Promise<LaunchItem[]>((resolve, reject) => {
       const timeout = setTimeout(() => {
-        this.pending.delete(payload.id);
-        if (payload.type === "syncState") {
-          this.stateSynced = false;
-        }
-        reject(new Error("Search worker timed out"));
+        this.failWorker(new Error(`Search worker timed out (type=${payload.type})`));
       }, REQUEST_TIMEOUT_MS);
 
       this.pending.set(payload.id, {
@@ -166,7 +180,13 @@ export class SearchWorkerClient {
         timeout,
         expectsItems
       });
-      this.worker.postMessage(payload);
+      try {
+        this.worker.postMessage(payload);
+      } catch (error) {
+        clearTimeout(timeout);
+        this.pending.delete(payload.id);
+        reject(error instanceof Error ? error : new Error(String(error)));
+      }
     });
   }
 

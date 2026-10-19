@@ -449,15 +449,15 @@ test("executeItem launches AppsFolder targets through PowerShell Start-Process",
 
   installElectronStub();
 
-  const originalSpawnSync = childProcess.spawnSync;
+  const originalExecFile = childProcess.execFile;
 
   t.after(() => {
-    nativeChildProcess.spawnSync = originalSpawnSync;
+    nativeChildProcess.execFile = originalExecFile;
     delete require.cache[ELECTRON_MODULE_PATH];
   });
 
   const observedCalls: Array<{ command: string; args: string[] }> = [];
-  nativeChildProcess.spawnSync = ((command, args) => {
+  nativeChildProcess.execFile = ((command: string, args: string[], _options: unknown, callback: (error: Error | null, stdout: string, stderr: string) => void) => {
     const executable = String(command);
     const argList = Array.isArray(args) ? args.map((entry) => String(entry)) : [];
     observedCalls.push({ command: executable, args: argList });
@@ -468,11 +468,13 @@ test("executeItem launches AppsFolder targets through PowerShell Start-Process",
       argList.includes("Bypass") &&
       argList.join(" ").includes(`shell:AppsFolder\\${CODEX_APP_ID}`)
     ) {
-      return makeSpawnResult(0, "", "");
+      setImmediate(() => callback(null, "", ""));
+      return new FakeChildProcess();
     }
 
-    return makeSpawnResult(1, "", "unexpected spawnSync");
-  }) as typeof childProcess.spawnSync;
+    setImmediate(() => callback(new Error("unexpected execFile"), "", ""));
+    return new FakeChildProcess();
+  }) as unknown as typeof childProcess.execFile;
 
   const { executeItem } = loadFreshModule<typeof import("../main/actions")>(
     "../main/actions"
