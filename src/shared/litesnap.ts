@@ -47,7 +47,7 @@ export type LiteSnapLongCapturePhase =
  * action is retained for test simulation; production captures stable changed
  * frames automatically while the user scrolls manually.
  */
-export type LiteSnapLongCaptureControl = "capture" | "finish" | "cancel";
+export type LiteSnapLongCaptureControl = "capture" | "finish" | "cancel" | "copy" | "save";
 
 export interface LiteSnapLongCaptureProgress {
   phase: LiteSnapLongCapturePhase;
@@ -354,4 +354,4 @@ export function createDefaultLiteSnapSettings(): LiteSnapSettings {
   };
 }
 
-export type LiteSnapLongCaptureStartResult = { ok: true } | { ok: false; message: string };
+export type LiteSnapLongCaptureStartResult = { ok: true } | { ok: false; message: string; cancelled?: boolean };

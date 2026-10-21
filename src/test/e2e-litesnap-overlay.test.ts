@@ -69,6 +69,318 @@ test("electron smoke: long capture failure releases desktop and disables retry",
   }
 });
 
+test("electron smoke: long capture startup works without animation frames", { timeout: 45000 }, async () => {
+  const session = await launchE2ESession({ extraEnv: { LITELAUNCHER_E2E_LONG_CAPTURE_SIMULATION: "1" } });
+  try {
+    const overlay = await waitForOverlayWindow(session);
+    await waitForOverlayReady(overlay);
+    await createOverlaySelection(overlay);
+    await overlay.evaluate(() => { window.requestAnimationFrame = () => 0; });
+    await clickOverlayToolbarButton(overlay, "long");
+    const controller = await waitForLongCaptureController(session);
+    await waitForLongCaptureGuide(session);
+    await overlay.waitForFunction(() => document.getElementById("litesnap-overlay")?.dataset.longCaptureMaskReady === "true", undefined, { polling: 20, timeout: 5000 });
+    const state = await session.electronApp.evaluate(async ({ BrowserWindow }) => {
+      const snapshot = () => BrowserWindow.getAllWindows()
+        .filter(window => window.webContents.getURL().includes("litesnap-long-capture") || window.webContents.getURL().includes("litesnap-overlay.html"))
+        .map(window => ({ url: window.webContents.getURL(), visible: window.isVisible(), opacity: window.getOpacity() }));
+      const deadline = Date.now() + 1500;
+      while (Date.now() < deadline) {
+        const windows = snapshot();
+        if (windows.length === 3 && windows.every(window => window.visible && window.opacity === 1)) return windows;
+        await new Promise(resolve => setTimeout(resolve, 16));
+      }
+      return snapshot();
+    });
+    assert.equal(state.length, 3);
+    assert.ok(state.every(window => window.visible && window.opacity === 1), JSON.stringify(state));
+    await session.page.evaluate(() => window.launcher.liteSnapControlLongCapture("cancel"));
+    await waitForOverlayVisibility(session, false);
+    // Reuse the same renderer with its animation callbacks still suspended.
+    const next = await waitForOverlayWindow(session);
+    await waitForOverlayReady(next);
+    assert.equal(await session.electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()
+      .find(window => window.webContents.getURL().includes("litesnap-overlay.html"))?.getOpacity()), 1);
+  } finally { await closeLiteSnapE2ESession(session); }
+});
+
+test("electron smoke: long capture startup failure is visible after the overlay closes", { timeout: 45000 }, async () => {
+  const session = await launchE2ESession({ extraEnv: { LITELAUNCHER_E2E_LONG_CAPTURE_SIMULATION: "1" } });
+  try {
+    const overlay = await waitForOverlayWindow(session);
+    await waitForOverlayReady(overlay);
+    const selection = await createOverlaySelection(overlay);
+    await session.electronApp.evaluate(({ BrowserWindow, dialog }) => {
+      const messages: Array<{ title?: string; message: string }> = [];
+      (globalThis as typeof globalThis & { longStartupMessages?: typeof messages }).longStartupMessages = messages;
+      dialog.showMessageBox = (async (options: Electron.MessageBoxOptions) => {
+        messages.push(options);
+        return { response: 0, checkboxChecked: false };
+      }) as typeof dialog.showMessageBox;
+      const window = BrowserWindow.getAllWindows().find(window => window.webContents.getURL().includes("litesnap-overlay.html"))!;
+      const execute = window.webContents.executeJavaScript.bind(window.webContents);
+      window.webContents.executeJavaScript = (script, gesture) => script.includes("longCaptureMaskReady") ? new Promise(() => {}) : execute(script, gesture);
+    });
+    const result = await session.page.evaluate(selection => window.launcher.liteSnapStartLongCapture({ selection }), selection);
+    assert.equal(result.ok, false);
+    assert.match(result.message ?? "", /遮罩/);
+    const messages = await session.electronApp.evaluate(() => (globalThis as typeof globalThis & { longStartupMessages?: Array<{ title?: string; message: string }> }).longStartupMessages);
+    assert.equal(messages?.length, 1);
+    assert.equal(messages[0].title, "长截图未启动");
+    assert.match(messages[0].message, /已停用/);
+    await waitForOverlayVisibility(session, false);
+    assert.equal(await session.electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some(window => window.webContents.getURL().includes("litesnap-long-capture"))), false);
+  } finally { await closeLiteSnapE2ESession(session); }
+});
+
+test("electron native: long capture startup shows controls and releases every helper on cancel", { timeout: 60000, skip: process.platform !== "win32" }, async () => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "litelauncher-long-startup-"));
+  const statusPath = path.join(directory, "status.json");
+  const controlPath = path.join(directory, "control.json");
+  const session = await launchE2ESession();
+  let fixture: ChildProcess | undefined;
+  try {
+    const env: NodeJS.ProcessEnv = { ...process.env, LITELAUNCHER_E2E_SCROLL_FIXTURE_STATUS: statusPath, LITELAUNCHER_E2E_SCROLL_FIXTURE_CONTROL: controlPath };
+    delete env.ELECTRON_RUN_AS_NODE;
+    fixture = spawn(path.join(process.cwd(), "node_modules/electron/dist/electron.exe"), [path.join(process.cwd(), "src/test/fixtures/litesnap-native-scroll-fixture.cjs")], { env, stdio: "ignore", windowsHide: true });
+    await waitForNativeScrollFixture(statusPath);
+    await fs.writeFile(controlPath, JSON.stringify({ focus: true }));
+    await new Promise(resolve => setTimeout(resolve, 500));
+    const overlay = await waitForOverlayWindow(session);
+    await waitForOverlayReady(overlay);
+    const selection = await createOverlaySelection(overlay);
+    const result = await session.page.evaluate(selection => window.launcher.liteSnapStartLongCapture({ selection }), selection);
+    assert.equal(result.ok, true, JSON.stringify(result));
+    const controller = await waitForLongCaptureController(session);
+    await waitForLongCaptureGuide(session);
+    assert.equal(await controller.locator("#cancel").isVisible(), true);
+    const windows = await session.electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()
+      .filter(window => window.webContents.getURL().includes("litesnap-long-capture") || window.webContents.getURL().includes("litesnap-overlay.html"))
+      .map(window => ({ visible: window.isVisible(), opacity: window.getOpacity() })));
+    assert.equal(windows.length, 3);
+    assert.ok(windows.every(window => window.visible && window.opacity === 1), JSON.stringify(windows));
+    await session.page.evaluate(() => window.launcher.liteSnapControlLongCapture("cancel"));
+    await waitForOverlayVisibility(session, false);
+    assert.equal(await session.electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some(window => window.webContents.getURL().includes("litesnap-long-capture"))), false);
+  } finally {
+    fixture?.kill();
+    await closeLiteSnapE2ESession(session);
+    if (path.dirname(path.resolve(directory)) === path.resolve(os.tmpdir()) && path.basename(directory).startsWith("litelauncher-long-startup-")) {
+      await fs.rm(directory, { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+});
+
+test("electron native: long capture copies scrolled sparse browser form with fixed watermark", { timeout: 90000, skip: process.platform !== "win32" || process.env.LITELAUNCHER_E2E_REAL_LONG_CAPTURE !== "1" }, async () => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "litelauncher-long-form-"));
+  const statusPath = path.join(directory, "status.json");
+  const controlPath = path.join(directory, "control.json");
+  const session = await launchE2ESession();
+  let fixture: ChildProcess | undefined;
+  try {
+    const env: NodeJS.ProcessEnv = { ...process.env, LITELAUNCHER_E2E_SCROLL_FIXTURE_FORM: "1", LITELAUNCHER_E2E_SCROLL_FIXTURE_STATUS: statusPath, LITELAUNCHER_E2E_SCROLL_FIXTURE_CONTROL: controlPath };
+    delete env.ELECTRON_RUN_AS_NODE;
+    fixture = spawn(path.join(process.cwd(), "node_modules/electron/dist/electron.exe"), [path.join(process.cwd(), "src/test/fixtures/litesnap-native-scroll-fixture.cjs")], { env, stdio: "ignore", windowsHide: true });
+    await waitForNativeScrollFixture(statusPath);
+    await fs.writeFile(controlPath, JSON.stringify({ focus: true }));
+    await new Promise(resolve => setTimeout(resolve, 500));
+    const overlay = await waitForOverlayWindow(session);
+    await waitForOverlayReady(overlay);
+    const targetBounds = await session.electronApp.evaluate(({ BrowserWindow, screen }) => {
+      const window = BrowserWindow.getAllWindows().find(window => window.webContents.getURL().includes("litesnap-overlay.html"))!;
+      return screen.getDisplayMatching(window.getBounds()).bounds;
+    });
+    await fs.writeFile(controlPath, JSON.stringify({ bounds: targetBounds }));
+    await new Promise(resolve => setTimeout(resolve, 350));
+    console.log(JSON.stringify({ fixture: JSON.parse(await fs.readFile(statusPath, "utf8")), targetBounds }));
+    const viewport = await overlay.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+    await dispatchOverlayDrag(overlay, { x: Math.round(viewport.width * .05), y: Math.round(viewport.height * .15) }, { x: Math.round(viewport.width * .95), y: Math.round(viewport.height * .85) });
+    const selection = await waitForSelectionVisible(overlay);
+    assert.equal((await session.page.evaluate(selection => window.launcher.liteSnapStartLongCapture({ selection }), selection)).ok, true);
+    await waitForLongCaptureGuide(session);
+    let lastY = 0;
+    for (let index = 0; index < 36; index++) {
+      // The reported bug already scrolls the browser. Drive its nested DOM
+      // scrollbar deterministically while retaining real Windows pixel capture.
+      await fs.writeFile(controlPath, JSON.stringify({ scrollBy: 120 }));
+      const deadline = Date.now() + 3000;
+      let state: NativeScrollFixtureStatus;
+      do {
+        await new Promise(resolve => setTimeout(resolve, 100));
+        state = JSON.parse(await fs.readFile(statusPath, "utf8"));
+      } while (Date.now() < deadline && state.y <= lastY && state.y + state.innerHeight < state.scrollHeight - 2);
+      assert.ok(state.y > lastY || state.y + state.innerHeight >= state.scrollHeight - 2);
+      lastY = state.y;
+      if (state.y + state.innerHeight >= state.scrollHeight - 2) break;
+      await new Promise(resolve => setTimeout(resolve, 280));
+    }
+    // Copy immediately on reaching the bottom, before a trailing idle poll.
+    assert.equal(await session.page.evaluate(() => window.launcher.liteSnapControlLongCapture("copy")), true);
+    const pixels = await session.electronApp.evaluate(({ clipboard }) => {
+      const image = clipboard.readImage();
+      const bytes = image.toBitmap();
+      let top = 0, bottom = 0;
+      for (let i = 0; i < bytes.length; i += 4) {
+        if (bytes[i] > 210 && bytes[i + 1] < 45 && bytes[i + 2] > 210) top++;
+        if (bytes[i] < 45 && bytes[i + 1] > 210 && bytes[i + 2] > 210) bottom++;
+      }
+      return { ...image.getSize(), top, bottom };
+    });
+    const diagnostics = await session.page.evaluate(() => window.launcher.liteSnapGetDiagnostics());
+    await fs.writeFile(path.join(process.cwd(), "artifacts/long-capture-scroll-browser-output.png"), Buffer.from(await session.electronApp.evaluate(({ clipboard }) => clipboard.readImage().toPNG().toString("base64")), "base64"));
+    console.log(JSON.stringify({ selection, pixels, scrolled: lastY, diagnostic: diagnostics[0] }));
+    assert.ok(pixels.height > selection.height + lastY * .85, JSON.stringify({ selection, pixels, lastY }));
+    assert.ok(pixels.top > 20 && pixels.bottom > 20, "both ends of the scrolled form must reach the clipboard");
+    assert.equal(diagnostics[0]?.metrics.capturePath, "windows-native-region");
+  } finally {
+    fixture?.kill();
+    await closeLiteSnapE2ESession(session);
+    if (path.dirname(path.resolve(directory)) === path.resolve(os.tmpdir()) && path.basename(directory).startsWith("litelauncher-long-form-")) await fs.rm(directory, { recursive: true, force: true }).catch(() => undefined);
+  }
+});
+
+for (const mode of ["plain", "remote-stream", "revisit", "unmatched"] as const) {
+test(`electron browser: long capture copies both ends of a sparse scrolling form (${mode})`, { timeout: 90000 }, async () => {
+  const session = await launchE2ESession();
+  try {
+    const overlay = await waitForOverlayWindow(session);
+    await waitForOverlayReady(overlay);
+    const viewport = await overlay.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+    const html = await fs.readFile(path.join(process.cwd(), "src/test/fixtures/litesnap-sparse-form.html"), "utf8");
+    await session.electronApp.evaluate(async ({ app, BrowserWindow, nativeImage, dialog }, { html, viewport, mode }) => {
+      const target = new BrowserWindow({ ...viewport, frame: false, useContentSize: true, show: false, skipTaskbar: true, webPreferences: { offscreen: true, backgroundThrottling: false } });
+      await target.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+      target.webContents.setFrameRate(30);
+      const load = (process as typeof process & { mainModule: { require: NodeRequire } }).mainModule.require.bind(process.mainModule);
+      const module = load(`${app.getAppPath()}/dist/main/litesnap/capture-provider.js`);
+      const prototype = Object.getPrototypeOf(module.createLiteSnapCaptureProvider());
+      // Only replace the pixel source: use Chromium's actual rendered text,
+      // watermarks and nested scrollbar, not the synthetic long-capture image.
+      prototype.captureRegionImage = async (_display: unknown, region: Electron.Rectangle) => {
+        const image = await target.webContents.capturePage(region, { stayHidden: true, stayAwake: true });
+        const size = image.getSize();
+        if ((globalThis as any).__forceInvalidFrame) return nativeImage.createFromBitmap(Buffer.alloc(size.width * size.height * 4, 255), size);
+        if (mode !== "remote-stream" && mode !== "revisit") return image;
+        const streamed = image.resize({ width: Math.round(size.width * .83), height: Math.round(size.height * .83), quality: "good" }).resize({ ...size, quality: "good" });
+        return nativeImage.createFromBuffer(streamed.toJPEG(55));
+      };
+      prototype.getWindowRectAtPoint = async () => ({ x: 0, y: 0, ...viewport, windowId: "browser-fixture" });
+      (globalThis as any).__longFormTarget = target;
+      (globalThis as any).__longFormMessages = [];
+      dialog.showMessageBox = (async options => { (globalThis as any).__longFormMessages.push(options); return { response: 0, checkboxChecked: false }; }) as typeof dialog.showMessageBox;
+    }, { html, viewport, mode });
+    // Use a region that fits both monitors if the user's cursor crosses them.
+    await dispatchOverlayDrag(overlay, { x: 40, y: mode === "revisit" ? 8 : 160 }, { x: Math.min(1200, viewport.width - 40), y: Math.round(viewport.height * .85) });
+    const selection = await waitForSelectionVisible(overlay);
+    assert.equal((await session.page.evaluate(selection => window.launcher.liteSnapStartLongCapture({ selection }), selection)).ok, true);
+    await waitForLongCaptureGuide(session);
+    if (mode === "unmatched") {
+      const before = await session.electronApp.evaluate(({ clipboard }) => clipboard.readImage().toPNG().toString("base64"));
+      await session.electronApp.evaluate(() => { (globalThis as any).__forceInvalidFrame = true; });
+      assert.equal(await session.page.evaluate(() => window.launcher.liteSnapControlLongCapture("copy")), false);
+      await waitForOverlayVisibility(session, false);
+      const result = await session.electronApp.evaluate(({ clipboard, BrowserWindow }) => ({ image: clipboard.readImage().toPNG().toString("base64"), messages: (globalThis as any).__longFormMessages, helpers: BrowserWindow.getAllWindows().filter(w => w.webContents.getURL().includes("litesnap-long-capture")).length }));
+      assert.equal(result.image, before, "failure must leave the clipboard unchanged");
+      assert.equal(result.helpers, 0);
+      assert.equal(result.messages[0]?.title, "长截图未完成");
+      assert.equal((await session.page.evaluate(() => window.launcher.liteSnapGetDiagnostics()))[0]?.status, "failed");
+      return;
+    }
+    let scrolled = 0;
+    let completedHeight = 0;
+    for (const direction of mode === "revisit" ? [1, -1, 1] : [1]) {
+    for (let index = 0; index < 36; index++) {
+      const state = await session.electronApp.evaluate(async (_electron, direction) => (globalThis as any).__longFormTarget.webContents.executeJavaScript(`(()=>{const node=document.querySelector('main');node.scrollBy(0,${direction * 120});return {y:node.scrollTop,bottom:node.scrollTop+node.clientHeight>=node.scrollHeight-2}})()`), direction);
+      scrolled = state.y;
+      if (direction > 0 ? state.bottom : state.y === 0) break;
+      await new Promise(resolve => setTimeout(resolve, 400));
+    }
+    if (mode === "revisit") {
+      await new Promise(resolve => setTimeout(resolve, 500));
+      const progress = await session.page.evaluate(() => window.launcher.liteSnapGetLongCaptureProgress());
+      assert.ok(progress);
+      if (!completedHeight) completedHeight = progress.stitchedHeight;
+      else assert.ok(Math.abs(progress.stitchedHeight - completedHeight) <= 3, "returning through captured rows must not increase output height");
+    }
+    }
+    assert.equal(await session.page.evaluate(() => window.launcher.liteSnapControlLongCapture("copy")), true);
+    const pixels = await session.electronApp.evaluate(({ clipboard }) => {
+      const image = clipboard.readImage();
+      const bytes = image.toBitmap();
+      let top = 0, bottom = 0, header = 0;
+      for (let i = 0; i < bytes.length; i += 4) {
+        if (bytes[i] > 210 && bytes[i + 1] < 45 && bytes[i + 2] > 210) top++;
+        if (bytes[i] < 45 && bytes[i + 1] > 210 && bytes[i + 2] > 210) bottom++;
+        if (bytes[i] < 120 && bytes[i + 1] > 110 && bytes[i + 2] < 80) header++;
+      }
+      return { ...image.getSize(), top, bottom, header };
+    });
+    const diagnostics = await session.page.evaluate(() => window.launcher.liteSnapGetDiagnostics());
+    await fs.writeFile(path.join(process.cwd(), "artifacts/long-capture-scroll-browser-isolated.png"), Buffer.from(await session.electronApp.evaluate(({ clipboard }) => clipboard.readImage().toPNG().toString("base64")), "base64"));
+    console.log(JSON.stringify({ mode, selection, pixels, scrolled, diagnostic: diagnostics[0] }));
+    assert.ok(Math.abs(pixels.height - selection.height - scrolled) <= 5, JSON.stringify({ selection, pixels, scrolled }));
+    assert.ok(pixels.top > 20 && pixels.bottom > 20, "both ends of the browser form must reach the clipboard");
+    if (mode === "revisit") assert.ok(pixels.header > 1400 && pixels.header < 2400, "the fixed header must appear exactly once");
+  } finally { await closeLiteSnapE2ESession(session); }
+});
+}
+
+test("electron smoke: long capture double click and copy button copy, only save exports a file", { timeout: 90000 }, async () => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "litelauncher-long-copy-"));
+  const session = await launchE2ESession({ extraEnv: { LITELAUNCHER_E2E_LONG_CAPTURE_SIMULATION: "1" } });
+  try {
+    await session.page.evaluate(directory => window.launcher.setLiteSnapSettings({ saveDirectory: directory, saveFormat: "png", historyEnabled: true }), directory);
+    await session.electronApp.evaluate(({ shell }) => { shell.showItemInFolder = () => {}; });
+    for (const action of ["double-click", "copy-button", "save-button"]) {
+      const overlay = await waitForOverlayWindow(session);
+      await waitForOverlayReady(overlay);
+      await createOverlaySelection(overlay);
+      await clickOverlayToolbarButton(overlay, "long");
+      const controller = await waitForLongCaptureController(session);
+      const guide = await waitForLongCaptureGuide(session);
+      assert.equal(await session.page.evaluate(() => window.launcher.liteSnapScrollLongCapture(120)), true);
+      await session.page.waitForFunction(async () => (await window.launcher.liteSnapGetLongCaptureProgress())!.frameCount > 1, undefined, { timeout: 10000 });
+      const selection = await session.page.evaluate(async () => (await window.launcher.liteSnapGetOverlayState())!.longCaptureSelection!);
+      const previousHistoryCount = (await session.page.evaluate(() => window.launcher.liteSnapListHistory())).length;
+      const beforeClipboard = await session.electronApp.evaluate(({ clipboard }) => clipboard.readImage().toPNG().toString("base64"));
+      const actionPage = action === "double-click" ? guide : controller;
+      try {
+        if (action === "double-click") await guide.locator(".guide").dblclick({ position: { x: 30, y: 30 } });
+        else await controller.getByRole("button", { name: action === "copy-button" ? "复制" : "保存", exact: true }).click();
+      } catch (error) {
+        // Completing an action destroys its helper window immediately.
+        if (!actionPage.isClosed()) throw error;
+      }
+      await waitForOverlayVisibility(session, false);
+      await session.page.waitForFunction(async () => (await window.launcher.liteSnapGetOverlayState()) === null, undefined, { timeout: 10000 });
+      const files = (await fs.readdir(directory)).filter(file => file.endsWith(".png"));
+      let history = await session.page.evaluate(() => window.launcher.liteSnapListHistory());
+      const historyDeadline = Date.now() + 5000;
+      while (history.length <= previousHistoryCount && Date.now() < historyDeadline) {
+        await new Promise(resolve => setTimeout(resolve, 50));
+        history = await session.page.evaluate(() => window.launcher.liteSnapListHistory());
+      }
+      assert.equal(history.length, previousHistoryCount + 1, "export history must finish before checking its source");
+      console.log(JSON.stringify({ action, exportedFiles: files.length, historySource: history[0].source }));
+      assert.equal(history[0].source, action === "save-button" ? "capture-save" : "capture-copy");
+      const copied = await session.electronApp.evaluate(({ clipboard }) => ({ size: clipboard.readImage().getSize(), png: clipboard.readImage().toPNG().toString("base64") }));
+      if (action === "save-button") {
+        assert.equal(files.length, 1, "only an explicit save may create an exported image");
+        assert.equal(copied.png, beforeClipboard, "save must not replace the clipboard");
+      } else {
+        assert.equal(files.length, 0, "copy must not create a file in the configured save directory");
+        assert.equal(copied.size.width, selection.width);
+        assert.ok(copied.size.height > selection.height, "clipboard must contain the stitched long image");
+      }
+    }
+  } finally {
+    await closeLiteSnapE2ESession(session);
+    if (path.dirname(path.resolve(directory)) === path.resolve(os.tmpdir()) && path.basename(directory).startsWith("litelauncher-long-copy-")) {
+      await fs.rm(directory, { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+});
+
 type NativeScrollFixtureStatus = {
   ready: boolean;
   pid: number;

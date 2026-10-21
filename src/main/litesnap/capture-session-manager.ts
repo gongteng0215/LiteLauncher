@@ -1,5 +1,6 @@
 import {
   BrowserWindow,
+  clipboard,
   nativeImage,
   globalShortcut,
   screen,
@@ -26,7 +27,7 @@ import {
 } from "../../shared/litesnap";
 import {
   advanceLiteSnapStitchRange,
-  findLiteSnapQuietSeamRow,
+  findLiteSnapContentSeamRow,
   matchLiteSnapVerticalFrames,
   matchLiteSnapVerticalFramesBidirectional
 } from "../../shared/litesnap-stitch";
@@ -74,6 +75,7 @@ const LONG_CAPTURE_MAX_POLLS_PER_SCROLL = 8;
 // pixels at a modest rate as the reliable source of truth. Failed matches are
 // silent and never spawn a faster retry loop.
 const LONG_CAPTURE_PASSIVE_POLL_MS = 120;
+const LONG_CAPTURE_FINAL_SAMPLE_MS = 1500;
 
 export class LiteSnapCaptureSessionManager {
   private session: CaptureSession | null = null;
@@ -253,6 +255,11 @@ export class LiteSnapCaptureSessionManager {
     this.startingCapture = true;
     try {
       return await this.startCaptureInternal(mode, beforeImageCapture);
+    } catch (error) {
+      // Release input before any diagnostic persistence can delay recovery.
+      void this.cancelCapture().catch(cleanupError => console.warn("[litesnap] capture cleanup failed", cleanupError));
+      this.reportError?.({ scope: "main", level: "error", message: "截图启动失败，已退出截图", detail: error instanceof Error ? error.message : String(error) });
+      return false;
     } finally {
       this.startingCapture = false;
     }
@@ -450,143 +457,153 @@ export class LiteSnapCaptureSessionManager {
     }
 
     this.startingLongCapture = true;
-    const startupDeadline = setTimeout(() => {
-      if (this.session === session && this.startingLongCapture) {
-        this.disableLongCapture("长截图启动超时", session);
-      }
-    }, 8000);
     let stage = "注册退出快捷键";
+    let startupDeadline: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<never>((_, reject) => {
+      startupDeadline = setTimeout(() => reject(new Error("长截图启动超时")), 8000);
+    });
     try {
-      this.tryRegisterLongCaptureEscape();
-      // Global Escape is optional: another application or click-through pins may own it.
-      stage = "准备截图窗口";
-      if (!this.e2eLongCaptureSimulation && !session.overlayWindow.isDestroyed()) {
-        // Only long capture excludes this window from native desktop frames.
-        // Ordinary F1 capture must remain a normal visible overlay with the
-        // screenshot background, selection outline, and outside dimming.
-        session.overlayWindow.setContentProtection(true);
-        session.overlayWindow.setIgnoreMouseEvents(true);
-        session.overlayWindow.setFocusable(false);
-        session.overlayWindow.setOpacity(0);
-        await new Promise<void>((resolve) => setTimeout(resolve, 32));
-        if (this.session !== session || this.longCapture) {
-          return { ok: false, message: "截图会话已取消或切换。" };
+      const start = async (): Promise<import("../../shared/litesnap").LiteSnapLongCaptureStartResult> => {
+        this.tryRegisterLongCaptureEscape();
+        // Global Escape is optional: another application or click-through pins may own it.
+        stage = "准备截图窗口";
+        if (!this.e2eLongCaptureSimulation && !session.overlayWindow.isDestroyed()) {
+          // Only long capture excludes this window from native desktop frames.
+          // Ordinary F1 capture must remain a normal visible overlay with the
+          // screenshot background, selection outline, and outside dimming.
+          session.overlayWindow.setContentProtection(true);
+          session.overlayWindow.setIgnoreMouseEvents(true);
+          session.overlayWindow.setFocusable(false);
+          session.overlayWindow.setOpacity(0);
+          await new Promise<void>((resolve) => setTimeout(resolve, 32));
+          if (this.session !== session || this.longCapture) {
+            return { ok: false, message: "截图会话已取消或切换。", cancelled: true };
+          }
         }
-      }
 
-      stage = "采集初始画面";
-      const croppedInitial = this.e2eLongCaptureSimulation
-        ? this.imageService.cropSelection(
-            session as CaptureSession & { sourceImage: NativeImage },
-            selection
-          )
-        : null;
-      const initial = this.e2eLongCaptureSimulation && croppedInitial
-        ? this.imageService.createE2ELongCaptureFrame(
-            croppedInitial.getSize().width,
-            croppedInitial.getSize().height,
-            this.e2eLongCaptureSimulationStartIndex
-          )
-        : await this.captureProvider.captureRegionImage?.(
+        stage = "采集初始画面";
+        const croppedInitial = this.e2eLongCaptureSimulation
+          ? this.imageService.cropSelection(
+              session as CaptureSession & { sourceImage: NativeImage },
+              selection
+            )
+          : null;
+        const initial = this.e2eLongCaptureSimulation && croppedInitial
+          ? this.imageService.createE2ELongCaptureFrame(
+              croppedInitial.getSize().width,
+              croppedInitial.getSize().height,
+              this.e2eLongCaptureSimulationStartIndex
+            )
+          : await this.captureProvider.captureRegionImage?.(
+              session.display,
+              selection,
+              { includeLayeredWindows: true }
+            ) ?? null;
+        if (this.session !== session || this.longCapture) {
+          return { ok: false, message: "截图会话已取消或切换。", cancelled: true };
+        }
+        if (!initial || initial.isEmpty()) {
+          this.disableLongCapture("原生截图未返回有效画面", session);
+          return { ok: false, message: this.longCaptureDisabledReason };
+        }
+        const point = {
+          x: selection.x + Math.round(selection.width / 2),
+          y: selection.y + Math.round(selection.height / 2)
+        };
+        stage = "检测目标窗口";
+        const target = this.e2eLongCaptureSimulation
+          ? { x: 0, y: 0, width: 1, height: 1 }
+          : await this.captureProvider.getWindowRectAtPoint(session.display, point.x, point.y);
+        if (this.session !== session || this.longCapture) return { ok: false, message: "截图会话已取消或切换。", cancelled: true };
+        if (!target) {
+          this.disableLongCapture("未找到可滚动的目标窗口", session);
+          return { ok: false, message: this.longCaptureDisabledReason };
+        }
+
+        this.stopDisplayFollowWatch();
+        session.longCaptureSelection = { ...selection };
+        const longCapture = this.longCaptureCoordinator.createSession(
+          selection,
+          initial,
+          "请手动上下滚动；返回已采集区域不会重复，越过边缘后会自动追加。",
+          target
+        );
+        if (!longCapture) {
+          this.disableLongCapture("创建长截图会话失败", session);
+          return { ok: false, message: this.longCaptureDisabledReason };
+        }
+        longCapture.simulationFrameIndex = this.e2eLongCaptureSimulationStartIndex;
+        this.longCapture = longCapture;
+
+        if (!session.overlayWindow.isDestroyed()) {
+          // Keep a click-through visual mask so the area outside the long-capture
+          // selection remains dimmed just like a normal screenshot. The separate
+          // guide window below protects and scroll-relays only the selected area.
+          session.overlayWindow.setIgnoreMouseEvents(true);
+          session.overlayWindow.setFocusable(false);
+          session.overlayWindow.setOpacity(0);
+        }
+        stage = "打开长截图控制窗口";
+        await this.longCaptureWindows.open(session.display, selection, (failed) => {
+          void this.handleLongCaptureAuxiliaryWindowClosed(longCapture.token, failed);
+        });
+        if (!this.isCurrentLongCapture(longCapture, session)) return { ok: false, message: this.longCaptureDisabledReason || "长截图已取消。", cancelled: !this.longCaptureDisabledReason };
+        stage = "显示长截图遮罩";
+        await this.emitOverlayStateChanged(await this.getOverlayState());
+        longCapture.maskReady = await this.longCaptureWindows.revealMask(
+          session.overlayWindow,
+          () => this.isCurrentLongCapture(longCapture, session) && longCapture.phase === "capturing"
+        );
+        if (!longCapture.maskReady && this.isCurrentLongCapture(longCapture, session)) {
+          longCapture.maskFailureReason = "mask-ready-timeout";
+          this.disableLongCapture("长截图遮罩显示异常", session);
+          return { ok: false, message: this.longCaptureDisabledReason };
+        }
+        // Establish the stitch baseline only after Windows has applied display
+        // affinity to the mask, guide, and controller. Comparing the pre-overlay
+        // frame with the first protected composite can otherwise look like a fake
+        // upward scroll before the user has moved the page at all.
+        if (!this.e2eLongCaptureSimulation && this.isCurrentLongCapture(longCapture, session)) {
+          stage = "采集长截图基准画面";
+          const baselineStartedAt = Date.now();
+          const settledBaseline = await this.captureProvider.captureRegionImage?.(
             session.display,
             selection,
             { includeLayeredWindows: true }
           ) ?? null;
-      if (this.session !== session || this.longCapture) {
-        return { ok: false, message: "截图会话已取消或切换。" };
-      }
-      if (!initial || initial.isEmpty()) {
-        this.disableLongCapture("原生截图未返回有效画面", session);
-        return { ok: false, message: this.longCaptureDisabledReason };
-      }
-      const point = {
-        x: selection.x + Math.round(selection.width / 2),
-        y: selection.y + Math.round(selection.height / 2)
-      };
-      stage = "检测目标窗口";
-      const target = this.e2eLongCaptureSimulation
-        ? { x: 0, y: 0, width: 1, height: 1 }
-        : await this.captureProvider.getWindowRectAtPoint(session.display, point.x, point.y);
-      if (this.session !== session || this.longCapture) return { ok: false, message: "截图会话已取消或切换。" };
-      if (!target) {
-        this.disableLongCapture("未找到可滚动的目标窗口", session);
-        return { ok: false, message: this.longCaptureDisabledReason };
-      }
-
-      this.stopDisplayFollowWatch();
-      session.longCaptureSelection = { ...selection };
-      const longCapture = this.longCaptureCoordinator.createSession(
-        selection,
-        initial,
-        "请手动上下滚动；返回已采集区域不会重复，越过边缘后会自动追加。",
-        target
-      );
-      if (!longCapture) {
-        this.disableLongCapture("创建长截图会话失败", session);
-        return { ok: false, message: this.longCaptureDisabledReason };
-      }
-      longCapture.simulationFrameIndex = this.e2eLongCaptureSimulationStartIndex;
-      this.longCapture = longCapture;
-
-      if (!session.overlayWindow.isDestroyed()) {
-        // Keep a click-through visual mask so the area outside the long-capture
-        // selection remains dimmed just like a normal screenshot. The separate
-        // guide window below protects and scroll-relays only the selected area.
-        session.overlayWindow.setIgnoreMouseEvents(true);
-        session.overlayWindow.setFocusable(false);
-        session.overlayWindow.setOpacity(0);
-      }
-      stage = "打开长截图控制窗口";
-      this.longCaptureWindows.open(session.display, selection, (failed) => {
-        void this.handleLongCaptureAuxiliaryWindowClosed(longCapture.token, failed);
-      });
-      await this.emitOverlayStateChanged(await this.getOverlayState());
-      longCapture.maskReady = await this.longCaptureWindows.revealMask(
-        session.overlayWindow,
-        () => this.isCurrentLongCapture(longCapture, session) && longCapture.phase === "capturing"
-      );
-      if (!longCapture.maskReady && this.isCurrentLongCapture(longCapture, session)) {
-        longCapture.maskFailureReason = "mask-ready-timeout";
-        this.disableLongCapture("长截图遮罩显示异常", session);
-        return { ok: false, message: this.longCaptureDisabledReason };
-      }
-      // Establish the stitch baseline only after Windows has applied display
-      // affinity to the mask, guide, and controller. Comparing the pre-overlay
-      // frame with the first protected composite can otherwise look like a fake
-      // upward scroll before the user has moved the page at all.
-      if (!this.e2eLongCaptureSimulation && this.isCurrentLongCapture(longCapture, session)) {
-        const baselineStartedAt = Date.now();
-        const settledBaseline = await this.captureProvider.captureRegionImage?.(
-          session.display,
-          selection,
-          { includeLayeredWindows: true }
-        ) ?? null;
-        longCapture.captureMs += Date.now() - baselineStartedAt;
-        if (
-          settledBaseline &&
-          !settledBaseline.isEmpty() &&
-          this.isCurrentLongCapture(longCapture, session)
-        ) {
-          this.longCaptureCoordinator.resetBaseline(longCapture, settledBaseline);
-        } else if (this.isCurrentLongCapture(longCapture, session)) {
-          this.disableLongCapture("长截图基准画面采集失败", session);
-          return { ok: false, message: this.longCaptureDisabledReason };
+          longCapture.captureMs += Date.now() - baselineStartedAt;
+          if (
+            settledBaseline &&
+            !settledBaseline.isEmpty() &&
+            this.isCurrentLongCapture(longCapture, session)
+          ) {
+            this.longCaptureCoordinator.resetBaseline(longCapture, settledBaseline);
+          } else if (this.isCurrentLongCapture(longCapture, session)) {
+            this.disableLongCapture("长截图基准画面采集失败", session);
+            return { ok: false, message: this.longCaptureDisabledReason };
+          }
         }
-      }
-      if (!this.isCurrentLongCapture(longCapture, session)) return { ok: false, message: "长截图控制窗口已关闭，本次截图已取消。" };
-      this.longCaptureWindows.startWatch(
-        session.overlayWindow,
-        () => this.isCurrentLongCapture(longCapture, session) &&
-          (longCapture.phase === "capturing" || longCapture.phase === "paused"),
-        () => longCapture.scrollRelayInFlight
-      );
-      this.keepLongCaptureWindowsVisible(longCapture);
-      this.scheduleLongCapturePoll(LONG_CAPTURE_PASSIVE_POLL_MS);
-      return { ok: true };
+        if (!this.isCurrentLongCapture(longCapture, session)) return { ok: false, message: "长截图控制窗口已关闭，本次截图已取消。", cancelled: true };
+        this.longCaptureWindows.startWatch(
+          session.overlayWindow,
+          () => this.isCurrentLongCapture(longCapture, session) &&
+            (longCapture.phase === "capturing" || longCapture.phase === "paused"),
+          () => longCapture.scrollRelayInFlight
+        );
+        this.keepLongCaptureWindowsVisible(longCapture);
+        this.scheduleLongCapturePoll(LONG_CAPTURE_PASSIVE_POLL_MS);
+        return { ok: true };
+      };
+      // Bound the request itself, not just cleanup. Abandoned native promises
+      // may finish later; session identity guards prevent reopening helpers.
+      return await Promise.race([start(), deadline]);
     } catch (error) {
+      if (this.session !== session && !this.longCaptureDisabledReason) {
+        return { ok: false, message: "长截图已取消。", cancelled: true };
+      }
       console.warn("[litesnap] long capture startup failed", error);
       if (this.session === session) {
-        this.disableLongCapture(stage + "失败", session);
+        this.disableLongCapture(stage + "失败：" + (error instanceof Error ? error.message : String(error)), session);
       }
       return { ok: false, message: stage + "失败：" + (error instanceof Error ? error.message : String(error)) };
     } finally {
@@ -611,6 +628,7 @@ export class LiteSnapCaptureSessionManager {
       !session ||
       !longCapture ||
       longCapture.phase !== "capturing" ||
+      longCapture.completionRequested ||
       !Number.isFinite(deltaY) ||
       Math.abs(deltaY) < 0.5
     ) {
@@ -683,9 +701,7 @@ export class LiteSnapCaptureSessionManager {
         longCapture.expectedDirection = deltaY > 0 ? "down" : "up";
         longCapture.samplingBurstRemaining = LONG_CAPTURE_MAX_POLLS_PER_SCROLL;
         longCapture.message = "正在等待滚动停止，再自动追加稳定画面。";
-        // Re-arm a short trailing capture after every real user wheel event.
-        // Consecutive wheel events reset the timer, so we sample only once the
-        // target has settled and never initiate an automatic scroll ourselves.
+        // Preserve an earlier poll during continuous scrolling to retain overlap.
         this.scheduleLongCapturePoll(LONG_CAPTURE_SCROLL_SETTLE_MS);
       }
       return didScroll;
@@ -721,6 +737,8 @@ export class LiteSnapCaptureSessionManager {
       return false;
     }
 
+    if (longCapture.completionRequested && control !== "cancel") return false;
+
     if (control === "capture") {
       if (longCapture.phase !== "capturing") {
         return false;
@@ -729,9 +747,7 @@ export class LiteSnapCaptureSessionManager {
       await this.emitOverlayStateChanged(await this.getOverlayState());
       this.clearLongCapturePoll(longCapture);
       longCapture.expectedDirection = "down";
-      // This control remains available to the internal E2E bridge to model a
-      // manually scrolled target. The visible controller deliberately has no
-      // "capture" button: normal users only scroll, then the poller captures.
+      // Internal E2E bridge; users scroll and let the poller capture.
       await this.runLongCaptureObservation(true);
       if (this.isCurrentLongCapture(longCapture) && longCapture.phase === "capturing") {
         this.keepLongCaptureWindowsVisible(longCapture);
@@ -751,20 +767,18 @@ export class LiteSnapCaptureSessionManager {
       return true;
     }
 
-    if (longCapture.phase !== "capturing" && longCapture.phase !== "paused") {
+    if (longCapture.completionRequested ||
+        (longCapture.phase !== "capturing" && longCapture.phase !== "paused")) {
       return false;
     }
 
-    // Finish is an explicit user command. Stop every pending sample and save
-    // the already verified stitched segments immediately. Do not recapture or
-    // rematch a dynamic final viewport here: that made the button appear dead
-    // on animated pages such as WPS and could never improve verified output.
+    // Completion is an explicit user command. Reserve it before awaiting the
+    // final sample, so a double click cannot race a copy/save button.
+    longCapture.completionRequested = true;
     this.clearLongCapturePoll(longCapture);
     longCapture.samplingBurstRemaining = 0;
-    longCapture.pendingFrame = null;
-    longCapture.pendingConfirmationCount = 0;
-    await this.finishLongCapture("已由你手动完成长截图并保存。", "success");
-    return true;
+    // Keep "finish" as the legacy save command for existing callers.
+    return this.finishLongCapture(control === "copy" ? "copy" : "save");
   }
 
   public async startHistoryEdit(image: NativeImage): Promise<boolean> {
@@ -816,22 +830,12 @@ export class LiteSnapCaptureSessionManager {
   }
 
   public getLongCaptureProgress(): LiteSnapLongCaptureProgress | null {
-    const longCapture = this.longCapture;
-    if (!longCapture) {
-      return null;
-    }
-    return {
-      phase: longCapture.phase,
-      frameCount: Math.max(1, longCapture.acceptedFrameCount + 1),
-      stitchedHeight: longCapture.stitchedHeight,
-      elapsedMs: Math.max(0, Date.now() - longCapture.startedAt),
-      message: longCapture.message
-    };
+    return this.longCaptureCoordinator.toProgress(this.longCapture);
   }
 
   private scheduleLongCapturePoll(delayMs = LONG_CAPTURE_STABILITY_CONFIRM_MS): void {
     const longCapture = this.longCapture;
-    if (!longCapture || longCapture.phase !== "capturing") {
+    if (!longCapture || longCapture.phase !== "capturing" || longCapture.completionRequested) {
       return;
     }
     // Wheel events may arrive continuously. Preserve an already-earlier poll
@@ -848,7 +852,7 @@ export class LiteSnapCaptureSessionManager {
 
   private async pollLongCapture(): Promise<void> {
     const longCapture = this.longCapture;
-    if (!longCapture || longCapture.phase !== "capturing") {
+    if (!longCapture || longCapture.phase !== "capturing" || longCapture.completionRequested) {
       return;
     }
     const activeBurst = longCapture.samplingBurstRemaining > 0;
@@ -858,9 +862,7 @@ export class LiteSnapCaptureSessionManager {
     await this.runLongCaptureObservation(false, !activeBurst);
     if (this.isCurrentLongCapture(longCapture) && longCapture.phase === "capturing") {
       this.keepLongCaptureWindowsVisible(longCapture);
-      // Long capture is wheel-event driven. A pending changed frame receives a
-      // small, bounded number of settle confirmations; once it is accepted or
-      // rejected, sampling stops completely until the user scrolls again.
+      // Confirm pending frames briefly, then resume low-rate passive observation.
       if (longCapture.pendingFrame && longCapture.samplingBurstRemaining > 0) {
         this.scheduleLongCapturePoll(LONG_CAPTURE_STABILITY_CONFIRM_MS);
       } else {
@@ -985,6 +987,7 @@ export class LiteSnapCaptureSessionManager {
     const nextSize = { width: nextFrame.width, height: nextFrame.height };
     const unchangedPixels = this.longCaptureCoordinator.framesEqual(previousFrame, nextFrame);
     if (unchangedPixels) {
+      longCapture.expectedDirection = null;
       longCapture.pendingFrame = null;
       longCapture.pendingConfirmationCount = 0;
       longCapture.finalFrameUnsafe = false;
@@ -996,27 +999,24 @@ export class LiteSnapCaptureSessionManager {
       return;
     }
 
+    if (this.longCaptureCoordinator.restoreVisitedFrame(longCapture, next)) {
+      if (longCapture.noProgressFrames <= 1) await this.emitOverlayStateChanged(await this.getOverlayState());
+      return;
+    }
     // A wheel event is the evidence that the viewport may have moved. If the
     // first post-scroll frame safely matches the current viewport, commit it
     // immediately. Requiring a second pixel-identical frame loses every WPS
     // frame whose caret, footer, or page animation keeps changing slightly.
     const directMatchStartedAt = Date.now();
-    let directMatch = matchLiteSnapVerticalFramesBidirectional(
+    const directMatch = matchLiteSnapVerticalFramesBidirectional(
       previousFrame,
       nextFrame,
-      longCapture.expectedDirection ?? longCapture.lastDirection
+      longCapture.expectedDirection
     );
-    if (
-      !directMatch.confident &&
-      !longCapture.expectedDirection &&
-      longCapture.lastDirection
-    ) {
-      // Passive observation has no wheel delta. Prefer the last accepted
-      // direction to prevent text-heavy pages from oscillating between two
-      // plausible seams, but unlock it when that direction truly fails so a
-      // deliberate manual reversal can still be detected.
-      directMatch = matchLiteSnapVerticalFramesBidirectional(previousFrame, nextFrame);
-    }
+    // A previous match is not an input direction. Re-check both directions on
+    // passive frames; a repeated form can otherwise confidently match the
+    // wrong direction when the user revisits already captured rows.
+    longCapture.expectedDirection = null;
     longCapture.stitchMs += Date.now() - directMatchStartedAt;
     longCapture.lastMatchScore = directMatch.score;
     longCapture.lastMatchOverlap = directMatch.overlap;
@@ -1025,6 +1025,7 @@ export class LiteSnapCaptureSessionManager {
     if (directMatch.confident) {
       longCapture.pendingFrame = null;
       longCapture.pendingConfirmationCount = 0;
+      longCapture.finalFrameUnsafe = false;
       await this.appendObservedLongCaptureFrame(longCapture, next, directMatch);
       return;
     }
@@ -1036,7 +1037,7 @@ export class LiteSnapCaptureSessionManager {
       // create a pending/error loop or alter the verified stitched output.
       longCapture.pendingFrame = null;
       longCapture.pendingConfirmationCount = 0;
-      longCapture.finalFrameUnsafe = false;
+      longCapture.finalFrameUnsafe = true;
       longCapture.changedFrameCount += 1;
       longCapture.rejectedFrameCount += 1;
       longCapture.lastRejectReason = "passive-low-match-confidence";
@@ -1131,7 +1132,7 @@ export class LiteSnapCaptureSessionManager {
     const match = knownMatch ?? matchLiteSnapVerticalFramesBidirectional(
       previousFrame,
       nextFrame,
-      longCapture.expectedDirection ?? longCapture.lastDirection
+      longCapture.expectedDirection
     );
     longCapture.stitchMs += Date.now() - stitchStartedAt;
     if (!match.confident) {
@@ -1201,36 +1202,33 @@ export class LiteSnapCaptureSessionManager {
 
     const nextFrames = longCapture.frames.map((frame) => ({ ...frame }));
     if (rangeAdvance.prependHeight > 0) {
-      const seam = findLiteSnapQuietSeamRow(
-        nextFrame,
-        rangeAdvance.prependHeight,
-        "up",
-        Math.min(48, nextSize.height - rangeAdvance.prependHeight)
+      const seam = findLiteSnapContentSeamRow(
+        nextFrame, rangeAdvance.prependHeight, "up",
+        { frame: previousFrame, movement: match.appendedHeight }
       );
-      const replaceExistingTop = seam - rangeAdvance.prependHeight;
-      const segment = this.longCaptureCoordinator.createSegment(nextFrame, 0, seam);
+      const replaceExistingTop = (seam ?? 0) - rangeAdvance.prependHeight;
+      const segment = seam === null ? null : this.longCaptureCoordinator.createSegment(nextFrame, 0, seam);
       if (
         !segment ||
         !this.longCaptureCoordinator.trimTop(nextFrames, replaceExistingTop)
       ) {
         longCapture.rejectedFrameCount += 1;
+        longCapture.finalFrameUnsafe = true;
         longCapture.lastRejectReason = "prepend-segment-invalid";
         longCapture.message = "向上拼接像素段生成失败，未追加。";
         await this.emitOverlayStateChanged(await this.getOverlayState());
         return;
       }
-      nextFrames.unshift({ image: segment, appendFrom: 0, appendTo: seam });
+      nextFrames.unshift({ image: segment, appendFrom: 0, appendTo: seam! });
     }
     if (rangeAdvance.appendHeight > 0) {
       const exactSeam = nextSize.height - rangeAdvance.appendHeight;
-      const seam = findLiteSnapQuietSeamRow(
-        nextFrame,
-        exactSeam,
-        "down",
-        Math.min(48, exactSeam)
+      const seam = findLiteSnapContentSeamRow(
+        nextFrame, rangeAdvance.appendHeight, "down",
+        { frame: previousFrame, movement: match.appendedHeight }
       );
-      const replaceExistingBottom = exactSeam - seam;
-      const segment = this.longCaptureCoordinator.createSegment(
+      const replaceExistingBottom = exactSeam - (seam ?? 0);
+      const segment = seam === null ? null : this.longCaptureCoordinator.createSegment(
         nextFrame,
         seam,
         nextSize.height
@@ -1240,6 +1238,7 @@ export class LiteSnapCaptureSessionManager {
         !this.longCaptureCoordinator.trimBottom(nextFrames, replaceExistingBottom)
       ) {
         longCapture.rejectedFrameCount += 1;
+        longCapture.finalFrameUnsafe = true;
         longCapture.lastRejectReason = "append-segment-invalid";
         longCapture.message = "向下拼接像素段生成失败，未追加。";
         await this.emitOverlayStateChanged(await this.getOverlayState());
@@ -1248,7 +1247,7 @@ export class LiteSnapCaptureSessionManager {
       nextFrames.push({
         image: segment,
         appendFrom: 0,
-        appendTo: nextSize.height - seam
+        appendTo: nextSize.height - seam!
       });
     }
     longCapture.frames = nextFrames;
@@ -1340,8 +1339,8 @@ export class LiteSnapCaptureSessionManager {
     longCapture.pendingFrame = null;
     longCapture.lastRejectReason = reason;
     longCapture.phase = "paused";
-    longCapture.message = "已达到图片安全容量，采集已暂停；不会自动完成或保存，请由你点击“完成并保存”或“取消”。";
-    this.longCaptureWindows.startWatch(
+    longCapture.message = "已达到图片安全容量，采集已暂停；不会自动完成或保存，请双击选区复制，或点击“复制”“保存”“取消”。";
+    if (!longCapture.completionRequested) this.longCaptureWindows.startWatch(
       session.overlayWindow,
       () => this.isCurrentLongCapture(longCapture, session) && longCapture.phase === "paused",
       () => false
@@ -1350,84 +1349,102 @@ export class LiteSnapCaptureSessionManager {
     await this.emitOverlayStateChanged(await this.getOverlayState());
   }
 
-  private async finishLongCapture(message: string, status: "success" | "failed"): Promise<void> {
+  private async finishLongCapture(action: "copy" | "save"): Promise<boolean> {
     const session = this.session;
     const longCapture = this.longCapture;
     if (!session || !longCapture) {
-      return;
+      return false;
     }
     this.clearLongCapturePoll(longCapture);
     this.longCaptureWindows.stopWatch();
-    longCapture.phase = "finishing";
-    longCapture.message = "正在生成长截图…";
+    longCapture.message = action === "copy" ? "正在复制长截图…" : "正在保存长截图…";
     const exportStartedAt = Date.now();
     try {
-    // Release the desktop before composition, disk I/O, or diagnostics.
-    this.longCaptureWindows.close();
-    this.releaseLongCaptureEscape();
-    if (!session.overlayWindow.isDestroyed()) {
-      this.overlayLifecycle.park(session.overlayWindow);
-      session.overlayWindow.hide();
-    }
-    await this.emitOverlayStateChanged(await this.getOverlayState());
-    if (!this.isCurrentLongCapture(longCapture, session)) {
-      return;
-    }
-    const composeStartedAt = Date.now();
-    const image = this.longCaptureCoordinator.compose(
-      longCapture.frames,
-      longCapture.stitchedHeight,
-      LONG_CAPTURE_MAX_BYTES
-    );
-    longCapture.composeMs += Date.now() - composeStartedAt;
-    if (!image || image.isEmpty()) {
-      this.disableLongCapture("生成长截图失败", session);
-      return;
-    }
-    // A completed long capture is intentionally an export-only flow. Reopening
-    // it in the full-screen annotation overlay obscures the application and
-    // makes a long image appear much larger than the original selected region.
-    // Save it immediately using the existing LiteSnap directory and format.
-    session.longCaptureExportWidth = Math.max(1, Math.round(longCapture.selection.width));
-    const output = this.imageService.normalizeLongCaptureExportSize(session, image);
-      const settings = await this.settingsStore.getSettings();
-      if (!this.isCurrentLongCapture(longCapture, session)) {
-        return;
+      // Release the desktop before composition, clipboard/disk I/O, or diagnostics.
+      this.longCaptureWindows.close();
+      this.releaseLongCaptureEscape();
+      if (!session.overlayWindow.isDestroyed()) {
+        this.overlayLifecycle.park(session.overlayWindow);
+        session.overlayWindow.hide();
       }
-      const savedPath = await this.imageStore.saveImage(output, settings);
-      if (!this.isCurrentLongCapture(longCapture, session)) {
-        return;
+      // The last wheel event can still have a region capture in flight, or its
+      // trailing poll may not have fired yet. Drain it and sample the final
+      // viewport once, with a hard deadline; never wait for animation to stop.
+      const complete = await this.longCaptureCoordinator.settleForCompletion(
+        longCapture, () => this.runLongCaptureObservation(false), LONG_CAPTURE_FINAL_SAMPLE_MS
+      );
+      if (!this.isCurrentLongCapture(longCapture, session)) return false;
+      if (!complete) {
+        longCapture.phase = "finishing";
+        this.longCapture = null;
+        session.diagnosticFinalized = true;
+        await this.cancelCapture();
+        await this.diagnostics.incompleteLongCapture(longCapture, this.longCaptureCoordinator.buildDiagnosticMetrics(longCapture));
+        return false;
       }
-      await this.recordHistory(output, "capture-save");
+      // Late native replies are ignored by the observation phase guard.
+      longCapture.phase = "finishing";
+      longCapture.pendingFrame = null;
+      longCapture.pendingConfirmationCount = 0;
+      await this.emitOverlayStateChanged(await this.getOverlayState());
       if (!this.isCurrentLongCapture(longCapture, session)) {
-        return;
+        return false;
+      }
+      const composeStartedAt = Date.now();
+      const image = this.longCaptureCoordinator.compose(
+        longCapture.frames,
+        longCapture.stitchedHeight,
+        LONG_CAPTURE_MAX_BYTES
+      );
+      longCapture.composeMs += Date.now() - composeStartedAt;
+      if (!image || image.isEmpty()) {
+        this.disableLongCapture("生成长截图失败", session);
+        return false;
+      }
+      session.longCaptureExportWidth = Math.max(1, Math.round(longCapture.selection.width));
+      const output = this.imageService.normalizeLongCaptureExportSize(session, image);
+      let savedPath: string | undefined;
+      if (action === "copy") {
+        clipboard.writeImage(output);
+        await this.recordHistory(output, "capture-copy");
+      } else {
+        const settings = await this.settingsStore.getSettings();
+        if (!this.isCurrentLongCapture(longCapture, session)) return false;
+        savedPath = await this.imageStore.saveImage(output, settings);
+        if (!this.isCurrentLongCapture(longCapture, session)) return false;
+        await this.recordHistory(output, "capture-save");
+      }
+      if (!this.isCurrentLongCapture(longCapture, session)) {
+        return false;
       }
       longCapture.exportMs += Date.now() - exportStartedAt;
       await this.diagnostics.record(
         "long-capture",
-        status,
+        "success",
         longCapture.startedAt,
-        message,
+        action === "copy" ? "已复制长截图。" : "已保存长截图。",
         this.longCaptureCoordinator.buildDiagnosticMetrics(longCapture, {
-          stitchedHeight: output.getSize().height,
+          outputHeight: output.getSize().height,
           width: output.getSize().width
         })
       );
       if (!this.isCurrentLongCapture(longCapture, session)) {
-        return;
+        return false;
       }
       session.diagnosticOperation = "long-capture";
       session.diagnosticFinalized = true;
       this.longCapture = null;
       this.longCaptureWindows.close();
       await this.cancelCapture();
-      this.commitService.revealSavedCapture(savedPath);
+      if (savedPath) this.commitService.revealSavedCapture(savedPath);
+      return true;
     } catch (error) {
       longCapture.exportMs += Date.now() - exportStartedAt;
       if (this.isCurrentLongCapture(longCapture, session)) {
-        this.disableLongCapture("保存长截图失败", session);
+        this.disableLongCapture(action === "copy" ? "复制长截图失败" : "保存长截图失败", session);
       }
-      console.warn("[litesnap] long capture save failed", error);
+      console.warn("[litesnap] long capture export failed", error);
+      return false;
     }
   }
 
@@ -1737,6 +1754,7 @@ export class LiteSnapCaptureSessionManager {
   private keepLongCaptureWindowsVisible(longCapture: LongCaptureSession): void {
     if (
       !this.isCurrentLongCapture(longCapture) ||
+      longCapture.completionRequested ||
       (longCapture.phase !== "capturing" && longCapture.phase !== "paused")
     ) {
       return;

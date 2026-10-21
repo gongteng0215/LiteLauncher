@@ -33,7 +33,9 @@ app.whenReady().then(async () => {
     const hue = (index * 47) % 360;
     return `<section style="--h:${hue}"><b>ROW-${String(index).padStart(2, "0")}</b><span>LiteSnap native scroll fixture ${index}</span></section>`;
   }).join("");
-  const html = `<!doctype html><meta charset="utf-8"><style>
+  const sparseForm = process.env.LITELAUNCHER_E2E_SCROLL_FIXTURE_FORM === "1";
+  const formHtml = sparseForm ? fs.readFileSync(require("node:path").join(__dirname, "litesnap-sparse-form.html"), "utf8") : "";
+  const html = sparseForm ? formHtml : `<!doctype html><meta charset="utf-8"><style>
     *{box-sizing:border-box}html,body{margin:0;min-height:100%;font:20px Segoe UI,sans-serif;background:#f8fafc;color:#111827}
     main{position:relative;min-height:1620px;overflow:hidden}
     section{height:90px;padding:22px 48px;display:flex;gap:40px;align-items:center;border-bottom:2px solid hsl(var(--h) 70% 30%);background:repeating-linear-gradient(90deg,hsl(var(--h) 75% 88%) 0 18px,hsl(var(--h) 70% 72%) 18px 36px)}
@@ -56,7 +58,7 @@ app.whenReady().then(async () => {
   global.__litesnapNativeScrollFixture = target;
   await target.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
   const initial = await target.webContents.executeJavaScript(
-    "({ y: window.scrollY, innerHeight: window.innerHeight, scrollHeight: document.documentElement.scrollHeight })",
+    sparseForm ? "({ y: document.querySelector('main').scrollTop, innerHeight: document.querySelector('main').clientHeight, scrollHeight: document.querySelector('main').scrollHeight })" : "({ y: window.scrollY, innerHeight: window.innerHeight, scrollHeight: document.documentElement.scrollHeight })",
     true
   );
   target.show();
@@ -79,15 +81,20 @@ app.whenReady().then(async () => {
         target.show();
         target.focus();
       }
+      if (command.bounds) {
+        target.setBounds(command.bounds);
+        target.setAlwaysOnTop(true, "floating");
+        target.showInactive();
+      }
       if (Number.isFinite(command.scrollBy) && command.scrollBy !== 0) {
         await target.webContents.executeJavaScript(
-          `window.scrollBy(0, ${Math.round(command.scrollBy)})`,
+          `${sparseForm ? "document.querySelector('main')" : "window"}.scrollBy(0, ${Math.round(command.scrollBy)})`,
           true
         ).catch(() => undefined);
       }
     }
     const state = await target.webContents.executeJavaScript(
-      "({ y: window.scrollY, innerHeight: window.innerHeight, scrollHeight: document.documentElement.scrollHeight })",
+      sparseForm ? "({ y: document.querySelector('main').scrollTop, innerHeight: document.querySelector('main').clientHeight, scrollHeight: document.querySelector('main').scrollHeight })" : "({ y: window.scrollY, innerHeight: window.innerHeight, scrollHeight: document.documentElement.scrollHeight })",
       true
     ).catch(() => null);
     if (state) {

@@ -33,7 +33,12 @@
         };
         document.addEventListener("pointerdown", block, true);
         document.addEventListener("pointerup", block, true);
-        document.addEventListener("dblclick", block, true);
+        document.addEventListener("dblclick", (event) => {
+          block(event);
+          if (event.button === 0) {
+            void window.launcher.liteSnapControlLongCapture("copy");
+          }
+        }, true);
         document.addEventListener("contextmenu", (event) => {
           block(event);
           void window.launcher.liteSnapControlLongCapture("cancel");
@@ -50,6 +55,7 @@
             void window.launcher.liteSnapControlLongCapture("cancel");
           }
         });
+        document.documentElement.dataset.longCaptureReady = "true";
       })();
     </script>
   </body>

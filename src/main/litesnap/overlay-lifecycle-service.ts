@@ -2,6 +2,21 @@ import type { BrowserWindow, Display } from "electron";
 
 const OVERLAY_READY_TIMEOUT_MS = 8000;
 
+export async function evaluateLiteSnapWindowScript(window: BrowserWindow, script: string, timeoutMs: number): Promise<unknown> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      Promise.resolve().then(() => {
+        if (window.isDestroyed() || window.webContents.isDestroyed()) throw new Error("截图窗口已关闭");
+        return window.webContents.executeJavaScript(script, true);
+      }),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("截图界面响应超时")), timeoutMs);
+      })
+    ]);
+  } finally { clearTimeout(timer); }
+}
+
 export class LiteSnapOverlayLifecycleService {
   private readyPromise: Promise<void> | null = null;
 
@@ -33,9 +48,8 @@ export class LiteSnapOverlayLifecycleService {
 
   public async prepareRenderer(window: BrowserWindow): Promise<void> {
     if (window.isDestroyed()) return;
-    await window.webContents
-      .executeJavaScript("window.__LL_LITESNAP_PREPARE_CAPTURE__?.();", true)
-      .catch(() => undefined);
+    const deadline = Date.now() + 1500;
+    await evaluateLiteSnapWindowScript(window, `if (Date.now() <= ${deadline}) window.__LL_LITESNAP_PREPARE_CAPTURE__?.();`, 1500);
   }
 
   public async showInteractive(window: BrowserWindow): Promise<void> {
@@ -50,6 +64,7 @@ export class LiteSnapOverlayLifecycleService {
       frameReady = await this.waitForFrameReady(window);
     }
     if (window.isDestroyed()) return;
+    if (!frameReady) throw new Error("截图画面未就绪，请重新截图");
     window.setOpacity(1);
     window.focus();
     window.moveTop();
@@ -96,19 +111,20 @@ export class LiteSnapOverlayLifecycleService {
 
   private async waitForFrameReady(window: BrowserWindow): Promise<boolean> {
     if (window.isDestroyed() || window.webContents.isDestroyed()) return false;
-    const result = await window.webContents.executeJavaScript(
+    const result = await evaluateLiteSnapWindowScript(window,
       `new Promise((resolve) => {
-        const settle = () => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)));
+        // A transparent/occluded window may never receive animation frames.
+        const settle = () => setTimeout(() => resolve(true), 32);
         const start = Date.now();
         const poll = () => {
           const node = document.getElementById("litesnap-overlay");
           if (node && node.dataset.ready === "true") { settle(); return; }
           if (Date.now() - start > 2500) { resolve(false); return; }
-          requestAnimationFrame(poll);
+          setTimeout(poll, 16);
         };
         poll();
       });`,
-      true
+      3000
     ).catch(() => false);
     return result === true;
   }

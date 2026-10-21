@@ -1655,7 +1655,16 @@ export function registerIpcHandlers(
       if (!selection) {
         return { ok: false, message: "请先框选截图区域。" };
       }
-      return options.liteSnapProvider.startLongCapture({ selection });
+      const result = await options.liteSnapProvider.startLongCapture({ selection });
+      // A failed startup may already have hidden/destroyed the screenshot
+      // overlay. Its renderer status text is then invisible to the user.
+      if (!result.ok && !result.cancelled && !(await options.liteSnapProvider.getOverlayState())) {
+        void dialog.showMessageBox({
+          type: "warning", title: "长截图未启动", message: result.message,
+          buttons: ["知道了"], noLink: true
+        }).catch(error => console.warn("[litesnap] could not show startup failure", error));
+      }
+      return result;
     }
   );
 
@@ -1669,7 +1678,7 @@ export function registerIpcHandlers(
 
   ipcMain.handle(IPC_CHANNELS.liteSnapControlLongCapture, async (_, controlInput: unknown) => {
     const control =
-      controlInput === "capture" || controlInput === "finish" || controlInput === "cancel"
+      controlInput === "capture" || controlInput === "finish" || controlInput === "cancel" || controlInput === "copy" || controlInput === "save"
         ? controlInput
         : "cancel";
     return options.liteSnapProvider.controlLongCapture(control);

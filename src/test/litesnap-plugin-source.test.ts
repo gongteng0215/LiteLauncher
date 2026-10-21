@@ -1865,8 +1865,8 @@ test("LiteSnap long capture, history editing, and anonymous diagnostics are wire
   assert.match(captureSource, /pendingFrame/);
   assert.match(captureSource, /LONG_CAPTURE_STABILITY_CONFIRM_MS = 80/);
   assert.doesNotMatch(captureSource, /flushLongCapturePendingFrame/);
-  assert.doesNotMatch(captureSource, /LONG_CAPTURE_FINISH_SETTLE_TIMEOUT_MS/);
-  assert.match(captureSource, /Finish is an explicit user command/);
+  assert.match(captureSource, /LONG_CAPTURE_FINAL_SAMPLE_MS = 1500/);
+  assert.match(captureSource, /Completion is an explicit user command/);
   assert.match(captureSource, /longCapture\.samplingBurstRemaining = 0/);
   assert.match(longCaptureCoordinatorSource, /pollDueAt/);
   assert.match(longCaptureCoordinatorSource, /resetBaseline/);
@@ -1884,14 +1884,15 @@ test("LiteSnap long capture, history editing, and anonymous diagnostics are wire
   assert.match(captureSource, /LONG_CAPTURE_MAX_POLLS_PER_SCROLL = 8/);
   assert.match(captureSource, /LONG_CAPTURE_PASSIVE_POLL_MS = 120/);
   assert.doesNotMatch(captureSource, /LONG_CAPTURE_MANUAL_POLL_MS/);
-  assert.match(captureSource, /Long capture is wheel-event driven/);
+  assert.match(captureSource, /this\.scheduleLongCapturePoll\(LONG_CAPTURE_PASSIVE_POLL_MS\)/);
   assert.match(captureSource, /Some Windows layered-window combinations/);
   assert.match(captureSource, /Passive observation ignores those/);
-  assert.match(captureSource, /Prefer the last accepted/);
+  assert.match(captureSource, /Re-check both directions/);
   assert.match(
     captureSource,
-    /knownMatch \?\? matchLiteSnapVerticalFramesBidirectional\([\s\S]*?longCapture\.expectedDirection \?\? longCapture\.lastDirection/
+    /knownMatch \?\? matchLiteSnapVerticalFramesBidirectional\([\s\S]*?longCapture\.expectedDirection/
   );
+  assert.doesNotMatch(captureSource, /longCapture\.expectedDirection \?\? longCapture\.lastDirection/);
   assert.match(captureSource, /first post-scroll frame safely matches/);
   assert.match(captureSource, /longCapture\.expectedDirection = deltaY > 0 \? "down" : "up"/);
   assert.match(longCaptureCoordinatorSource, /session\.expectedDirection = null/);
@@ -1908,7 +1909,9 @@ test("LiteSnap long capture, history editing, and anonymous diagnostics are wire
   assert.match(windowCoordinatorSource, /GUIDE_BORDER_OUTSET = 4/);
   assert.match(windowCoordinatorSource, /setIgnoreMouseEvents\(false\)/);
   assert.match(windowCoordinatorSource, /STACK_WATCH_INTERVAL_MS = 750/);
-  assert.match(windowCoordinatorSource, /requestAnimationFrame\(\(\) => requestAnimationFrame/);
+  assert.match(windowCoordinatorSource, /evaluateLiteSnapWindowScript/);
+  assert.match(windowCoordinatorSource, /setTimeout\(\(\) => resolve\(true\), 32\)/);
+  assert.doesNotMatch(windowCoordinatorSource, /requestAnimationFrame/);
   assert.match(captureSource, /longCaptureSelection/);
   assert.match(windowCoordinatorSource, /guide\.showInactive\(\)/);
   assert.match(
@@ -1933,7 +1936,7 @@ test("LiteSnap long capture, history editing, and anonymous diagnostics are wire
     /finishLongCapture\("已达到长截图安全上限/,
     "safety limits must never complete or save a capture without an explicit user action"
   );
-  assert.match(controllerSource, /程序不会判断是否到底，也不会自动完成/);
+  assert.match(controllerSource, /双击选区即可复制，点“保存”才保存文件，不会自动完成/);
   assert.match(captureSource, /A screenshot shortcut pressed while long capture is active/);
   assert.match(captureSource, /this\.disableLongCapture\(targetChanged/);
   assert.doesNotMatch(captureSource, /长截图会保持显示并继续重试/);
