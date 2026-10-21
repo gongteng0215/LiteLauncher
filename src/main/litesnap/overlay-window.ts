@@ -28,13 +28,16 @@ export function createLiteSnapOverlayWindow(display: Display): BrowserWindow {
       preload: path.join(__dirname, "../../preload/index.js"),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false
+      sandbox: false,
+      // Readiness and cancellation must also run while the overlay is transparent.
+      backgroundThrottling: false
     }
   });
 
   window.setMenuBarVisibility(false);
   window.setIgnoreMouseEvents(true);
-  window.loadFile(path.join(__dirname, "../../renderer/litesnap-overlay.html"));
+  void window.loadFile(path.join(__dirname, "../../renderer/litesnap-overlay.html"))
+    .catch(error => console.warn("[litesnap] overlay failed to load", error));
 
   return window;
 }
@@ -68,7 +71,8 @@ export function createLiteSnapLongCaptureController(display: Display): BrowserWi
   window.setMenuBarVisibility(false);
   window.setContentProtection(true);
   window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-  window.loadFile(path.join(__dirname, "../../renderer/litesnap-long-capture.html"));
+  void window.loadFile(path.join(__dirname, "../../renderer/litesnap-long-capture.html"))
+    .catch(error => console.warn("[litesnap] controller failed to load", error));
   return window;
 }
 
@@ -107,6 +111,7 @@ export function createLiteSnapLongCaptureGuide(bounds: {
   window.setMenuBarVisibility(false);
   window.setContentProtection(true);
   window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-  window.loadFile(path.join(__dirname, "../../renderer/litesnap-long-capture-guide.html"));
+  void window.loadFile(path.join(__dirname, "../../renderer/litesnap-long-capture-guide.html"))
+    .catch(error => console.warn("[litesnap] guide failed to load", error));
   return window;
 }

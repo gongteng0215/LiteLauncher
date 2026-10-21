@@ -1,6 +1,7 @@
 import { BrowserWindow, type Display } from "electron";
 
 import type { LiteSnapOverlaySelection } from "../../shared/litesnap";
+import { evaluateLiteSnapWindowScript } from "./overlay-lifecycle-service";
 import {
   createLiteSnapLongCaptureController,
   createLiteSnapLongCaptureGuide
@@ -29,16 +30,31 @@ export class LiteSnapLongCaptureWindowCoordinator {
     return this.maskReady;
   }
 
-  public open(
+  public async open(
     display: Display,
     selection: LiteSnapOverlaySelection,
     onUnexpectedClose?: (failed?: boolean) => void
-  ): void {
+  ): Promise<void> {
     this.stopWatch();
     this.maskReady = false;
     this.onUnexpectedClose = onUnexpectedClose ?? null;
     this.showGuide(display, selection);
     this.showController(display, selection);
+    // A native HWND existing is not sufficient: the visible controls and their
+    // preload bridge must finish loading before startup can report success.
+    await Promise.all([this.guideWindow!, this.controllerWindow!].map(async window => {
+      const ready = await evaluateLiteSnapWindowScript(window, `new Promise(resolve => {
+        const startedAt = Date.now();
+        const poll = () => {
+          if (document.documentElement.dataset.longCaptureReady === "true" &&
+              typeof window.launcher?.liteSnapControlLongCapture === "function") { resolve(true); return; }
+          if (Date.now() - startedAt >= 1500) { resolve(false); return; }
+          setTimeout(poll, 16);
+        };
+        poll();
+      })`, 2500);
+      if (ready !== true) throw new Error("长截图控制界面未就绪");
+    }));
   }
 
   public async revealMask(
@@ -52,8 +68,7 @@ export class LiteSnapLongCaptureWindowCoordinator {
     overlayWindow.setFocusable(false);
     overlayWindow.setOpacity(0);
     overlayWindow.showInactive();
-    let deadline: NodeJS.Timeout | undefined;
-    const ready = await Promise.race([overlayWindow.webContents.executeJavaScript(
+    const ready = await evaluateLiteSnapWindowScript(overlayWindow,
       `new Promise((resolve) => {
         const startedAt = Date.now();
         const poll = () => {
@@ -74,21 +89,19 @@ export class LiteSnapLongCaptureWindowCoordinator {
             !dim.hidden &&
             partsPainted
           ) {
-            requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)));
+            setTimeout(() => resolve(true), 32);
             return;
           }
           if (Date.now() - startedAt >= 1500) {
             resolve(false);
             return;
           }
-          requestAnimationFrame(poll);
+          setTimeout(poll, 16);
         };
         poll();
       });`,
-      true
-    ).catch(() => false), new Promise<boolean>((resolve) => {
-      deadline = setTimeout(() => resolve(false), 2000);
-    })]).finally(() => clearTimeout(deadline));
+      2000
+    ).catch(() => false);
     if (!isSessionActive()) return false;
     if (ready !== true || overlayWindow.isDestroyed()) {
       this.maskReady = false;

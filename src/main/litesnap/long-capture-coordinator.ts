@@ -6,6 +6,9 @@ import type {
 } from "../../shared/litesnap";
 import {
   prepareLiteSnapStitchFrame,
+  createLiteSnapViewportSignature,
+  matchLiteSnapVisitedViewport,
+  type LiteSnapViewportSignature,
   type LiteSnapPreparedStitchFrame,
   type LiteSnapStitchDirection
 } from "../../shared/litesnap-stitch";
@@ -31,6 +34,8 @@ export type LiteSnapLongCaptureSessionState = {
   phase: LiteSnapLongCaptureProgress["phase"];
   frames: LiteSnapLongCaptureFrameSegment[];
   currentFrame: LiteSnapLongCaptureObservedFrame;
+  visitedViewports: Array<{ top: number; signature: LiteSnapViewportSignature }>;
+  reusedViewportCount: number;
   pendingFrame: LiteSnapLongCaptureObservedFrame | null;
   currentTop: number;
   capturedTop: number;
@@ -70,6 +75,7 @@ export type LiteSnapLongCaptureSessionState = {
   pollTimer: NodeJS.Timeout | null;
   pollDueAt: number;
   captureInFlight: Promise<void> | null;
+  completionRequested: boolean;
   scrollRelayInFlight: boolean;
   queuedScrollDelta: number;
 };
@@ -80,6 +86,37 @@ export class LiteSnapLongCaptureCoordinator {
 
   public get lastComposeFailure(): string {
     return this.composeFailure;
+  }
+
+  public async settleForCompletion(
+    session: LiteSnapLongCaptureSessionState,
+    observe: () => Promise<void>,
+    timeoutMs: number
+  ): Promise<boolean> {
+    const startedAt = Date.now();
+    let deadline: NodeJS.Timeout | undefined;
+    let timedOut = false;
+    try {
+      if (session.phase === "capturing") await Promise.race([
+        observe(),
+        new Promise<void>(resolve => { deadline = setTimeout(() => { timedOut = true; resolve(); }, timeoutMs); })
+      ]);
+    } finally {
+      if (deadline) clearTimeout(deadline);
+      session.finishSettleMs = Date.now() - startedAt;
+    }
+    return !timedOut && (session.phase === "paused" || !session.finalFrameUnsafe);
+  }
+
+  public toProgress(session: LiteSnapLongCaptureSessionState | null): LiteSnapLongCaptureProgress | null {
+    if (!session) return null;
+    return {
+      phase: session.phase,
+      frameCount: Math.max(1, session.acceptedFrameCount + 1),
+      stitchedHeight: session.stitchedHeight,
+      elapsedMs: Math.max(0, Date.now() - session.startedAt),
+      message: session.message
+    };
   }
 
   public createSession(
@@ -111,6 +148,8 @@ export class LiteSnapLongCaptureCoordinator {
       phase: "capturing",
       frames: [{ image: initial, appendFrom: 0, appendTo: size.height }],
       currentFrame: initialObserved,
+      visitedViewports: [{ top: 0, signature: createLiteSnapViewportSignature(initialObserved.frame) }],
+      reusedViewportCount: 0,
       pendingFrame: null,
       currentTop: 0,
       capturedTop: 0,
@@ -150,6 +189,7 @@ export class LiteSnapLongCaptureCoordinator {
       pollTimer: null,
       pollDueAt: 0,
       captureInFlight: null,
+      completionRequested: false,
       scrollRelayInFlight: false,
       queuedScrollDelta: 0
     };
@@ -194,6 +234,8 @@ export class LiteSnapLongCaptureCoordinator {
     }
     session.frames = [{ image, appendFrom: 0, appendTo: size.height }];
     session.currentFrame = observed;
+    session.visitedViewports = [{ top: 0, signature: createLiteSnapViewportSignature(observed.frame) }];
+    session.reusedViewportCount = 0;
     session.pendingFrame = null;
     session.currentTop = 0;
     session.capturedTop = 0;
@@ -307,6 +349,31 @@ export class LiteSnapLongCaptureCoordinator {
     session.noProgressFrames = 0;
     session.pendingConfirmationCount = 0;
     session.finalFrameUnsafe = false;
+    const entry = { top: nextTop, signature: createLiteSnapViewportSignature(next.frame) };
+    const existing = session.visitedViewports.findIndex(view => Math.abs(view.top - nextTop) <= 2);
+    if (existing >= 0) session.visitedViewports[existing] = entry;
+    else session.visitedViewports.push(entry);
+    if (session.visitedViewports.length > 8) session.visitedViewports.splice(1, session.visitedViewports.length - 8);
+  }
+
+  public restoreVisitedFrame(session: LiteSnapLongCaptureSessionState, next: LiteSnapLongCaptureObservedFrame): boolean {
+    if (session.visitedViewports.length < 2) return false;
+    const matches = session.visitedViewports.map(view => ({ ...view, score: matchLiteSnapVisitedViewport(view.signature, next.frame) }))
+      .filter(view => Number.isFinite(view.score)).sort((left, right) => left.score - right.score);
+    const best = matches[0];
+    if (!best || (matches[1] && matches[1].score - best.score < 1.5)) return false;
+    if (Math.abs(best.top - session.currentTop) <= 2) {
+      session.pendingFrame = null;
+      session.pendingConfirmationCount = 0;
+      session.expectedDirection = null;
+      session.finalFrameUnsafe = false;
+      session.noProgressFrames++;
+      return true;
+    }
+    this.acceptFrame(session, next, best.top > session.currentTop ? "down" : "up", best.top);
+    session.reusedViewportCount++;
+    session.message = "已回到采集过的位置，不会重复拼接。";
+    return true;
   }
 
   public recordInputDirection(
@@ -398,13 +465,17 @@ export class LiteSnapLongCaptureCoordinator {
     const largestViewportBytes = Math.max(currentBytes, pendingBytes, candidateBytes);
     const featureBytes = [session.currentFrame, session.pendingFrame, candidate].reduce(
       (total, observed) => observed
-        ? total + observed.frame.rowLuminance.byteLength +
-          observed.frame.rowMinimum.byteLength + observed.frame.rowMaximum.byteLength
+        ? total + [observed.frame, observed.frame.smoothed].reduce((bytes, frame) => frame
+          ? bytes + frame.rowLuminance.byteLength + frame.rowMinimum.byteLength + frame.rowMaximum.byteLength +
+            frame.rowBackground.byteLength + frame.rowColors.byteLength : bytes, 0)
         : total,
       0
     );
+    const visitedFeatureBytes = session.visitedViewports.reduce((total, view) => total +
+      [view.signature.exact, view.signature.smooth].reduce((bytes, frame) => bytes + frame.rowColors.byteLength +
+        frame.rowLuminance.byteLength + frame.rowMinimum.byteLength + frame.rowMaximum.byteLength + frame.rowBackground.byteLength, 0), 0);
     return storedOutputBytes + currentBytes + pendingBytes + candidateBytes +
-      largestViewportBytes + featureBytes;
+      largestViewportBytes + featureBytes + visitedFeatureBytes;
   }
 
   public compose(
@@ -468,6 +539,7 @@ export class LiteSnapLongCaptureCoordinator {
       sampleFrames: session.sampleCount,
       changedFrames: session.changedFrameCount,
       acceptedFrames: session.acceptedFrameCount,
+      reusedViewports: session.reusedViewportCount,
       rejectedFrames: session.rejectedFrameCount,
       lastRejectReason: session.lastRejectReason,
       lastMatchScore: Number.isFinite(session.lastMatchScore)
@@ -477,6 +549,10 @@ export class LiteSnapLongCaptureCoordinator {
       lastMatchAppend: session.lastMatchAppend,
       lastMatchDirection: session.lastMatchDirection,
       outputSegments: session.frames.length,
+      seamRows: session.frames.slice(0, -1).reduce<number[]>((rows, frame) => {
+        rows.push((rows.at(-1) ?? 0) + frame.appendTo - frame.appendFrom);
+        return rows;
+      }, []).slice(0, 64).join(","),
       directionSwitches: session.directionSwitches,
       targetWindowMisses: session.targetWindowMisses,
       stitchedHeight: session.stitchedHeight,

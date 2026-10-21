@@ -23,9 +23,10 @@
   <body>
     <main>
       <div class="top"><span class="title">长截图（手动滚动）</span><span id="meta" class="meta">准备中…</span></div>
-      <div class="hint">可向上或向下滚动；程序不会判断是否到底，也不会自动完成，只有你点击“完成并保存”才会结束。</div>
+      <div class="hint">可向上或向下滚动；双击选区即可复制，点“保存”才保存文件，不会自动完成。</div>
       <div class="actions">
-        <button id="finish" class="primary" type="button">完成并保存</button>
+        <button id="copy" class="primary" type="button">复制</button>
+        <button id="finish" type="button">保存</button>
         <button id="cancel" class="danger" type="button">取消</button>
       </div>
     </main>
@@ -33,20 +34,24 @@
       (() => {
         const meta = document.getElementById("meta");
         const finish = document.getElementById("finish");
+        const copy = document.getElementById("copy");
         const cancel = document.getElementById("cancel");
         const render = (state) => {
           const progress = state && state.longCapture;
           if (!progress) return;
           meta.textContent = `${progress.message} · ${progress.frameCount} 帧 · ${progress.stitchedHeight}px`;
           finish.disabled = progress.phase === "finishing" || progress.frameCount < 1;
+          copy.disabled = finish.disabled;
           cancel.disabled = progress.phase === "finishing";
         };
-        finish.addEventListener("click", () => window.launcher.liteSnapControlLongCapture("finish"));
+        copy.addEventListener("click", () => window.launcher.liteSnapControlLongCapture("copy"));
+        finish.addEventListener("click", () => window.launcher.liteSnapControlLongCapture("save"));
         cancel.addEventListener("click", () => window.launcher.liteSnapControlLongCapture("cancel"));
         window.launcher.onLiteSnapOverlayStateChanged(render);
         window.launcher.liteSnapGetLongCaptureProgress()
           .then((progress) => render({ longCapture: progress }))
           .catch(() => undefined);
+        document.documentElement.dataset.longCaptureReady = "true";
       })();
     </script>
   </body>

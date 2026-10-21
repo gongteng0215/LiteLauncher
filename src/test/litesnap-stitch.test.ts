@@ -279,6 +279,93 @@ test("LiteSnap stitcher rejects invalid frame data", () => {
   assert.equal(match.confident, false);
 });
 
+function makeWatermarkedFormFrame(offset: number): LiteSnapStitchFrame {
+  const width = 960;
+  const height = 600;
+  const data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      // A fixed, pale watermark covers most of a sparse nested form. Its
+      // pixels do not move when the form's own scrollbar moves.
+      let value = (x + y * 2) % 137 < 5 ? 237 : 255;
+      if (y >= 80 && y < height - 80) {
+        const row = y + offset;
+        const field = Math.floor(row / 113);
+        const line = row % 113;
+        if (line >= 20 && line < 29 && x >= 105 && x < 235 &&
+            ((x * 13 + field * 17 + line * 7) % 19 < 6)) value = 70;
+        if (line === 38 && x >= 260 && x < 900) value = 218;
+      }
+      const pixel = (y * width + x) * 4;
+      data[pixel] = data[pixel + 1] = data[pixel + 2] = value;
+      data[pixel + 3] = 255;
+    }
+  }
+  return { width, height, data };
+}
+
+test("LiteSnap stitcher follows sparse form text instead of a fixed browser watermark", () => {
+  for (const offset of [43, 101, 167]) {
+    const match = matchLiteSnapVerticalFrames(makeWatermarkedFormFrame(0), makeWatermarkedFormFrame(offset));
+    assert.equal(match.confident, true, JSON.stringify({ offset, ...match }));
+    assert.equal(match.appendedHeight, offset, JSON.stringify(match));
+  }
+});
+
+function resampleRemoteFrame(source: LiteSnapStitchFrame): LiteSnapStitchFrame {
+  const data = source.data.slice();
+  for (let y = 0; y < source.height - 1; y++) {
+    for (let x = 0; x < source.width - 1; x++) {
+      const pixel = (y * source.width + x) * 4;
+      for (let channel = 0; channel < 3; channel++) {
+        const value = source.data[pixel + channel] * .45 +
+          source.data[pixel + 4 + channel] * .3 +
+          source.data[pixel + source.width * 4 + channel] * .25;
+        data[pixel + channel] = Math.min(255, Math.round(value / 8) * 8);
+      }
+    }
+  }
+  return { ...source, data };
+}
+
+test("LiteSnap stitcher retains form overlap after remote-stream subpixel resampling", () => {
+  const initial = makeWatermarkedFormFrame(0);
+  const match = matchLiteSnapVerticalFrames(initial, resampleRemoteFrame(makeWatermarkedFormFrame(101)));
+  assert.equal(match.confident, true, JSON.stringify(match));
+  assert.ok(Math.abs(match.appendedHeight - 101) <= 1, JSON.stringify(match));
+});
+
+test("LiteSnap stitcher treats remote re-encoding of a stationary form as zero movement", () => {
+  const source = makeWatermarkedFormFrame(0);
+  const match = matchLiteSnapVerticalFramesBidirectional(source, resampleRemoteFrame(source));
+  assert.equal(match.confident, true, JSON.stringify(match));
+  assert.equal(match.appendedHeight, 0, JSON.stringify(match));
+});
+
+test("LiteSnap stitcher revisits a remote form with a fixed scrollbar without extending its range", () => {
+  const frameAt = (offset: number) => {
+    const frame = makeWatermarkedFormFrame(offset);
+    for (let y = 80; y < frame.height - 80; y++) for (let x = frame.width - 24; x < frame.width; x++) {
+      const pixel = (y * frame.width + x) * 4;
+      frame.data[pixel] = frame.data[pixel + 1] = frame.data[pixel + 2] = 150;
+    }
+    return resampleRemoteFrame(frame);
+  };
+  let previous = frameAt(0);
+  let range = { currentTop: 0, capturedTop: 0, capturedBottom: previous.height };
+  for (const offset of [43, 101, 43, 0, 101, 0]) {
+    const next = frameAt(offset);
+    const match = matchLiteSnapVerticalFramesBidirectional(previous, next);
+    assert.equal(match.confident, true, JSON.stringify({ offset, ...match }));
+    const step = advanceLiteSnapStitchRange(range, match.direction, match.appendedHeight, next.height);
+    assert.ok(Math.abs(step.nextTop - offset) <= 1, JSON.stringify({ offset, step, match }));
+    range = { currentTop: step.nextTop, capturedTop: Math.min(range.capturedTop, step.nextTop), capturedBottom: Math.max(range.capturedBottom, step.nextBottom) };
+    assert.ok(range.capturedTop >= -1, "returning to the initial viewport must not prepend its fixed header");
+    assert.ok(range.capturedBottom <= next.height + 102, "visiting existing rows must not duplicate them");
+    previous = next;
+  }
+});
+
 test("LiteSnap prepared frames reuse one bitmap and one set of row features", () => {
   const previous = prepareLiteSnapStitchFrame(makeFrame(0, 0, 324));
   const next = prepareLiteSnapStitchFrame(makeFrame(101, 0, 324));

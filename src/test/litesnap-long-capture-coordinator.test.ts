@@ -67,6 +67,34 @@ test("long-capture coordinator releases the wheel direction after accepting a fr
   assert.equal(session.expectedDirection, null);
 });
 
+test("long-capture coordinator restores a known viewport without extending output or retaining full bitmap history", () => {
+  const coordinator = new LiteSnapLongCaptureCoordinator();
+  const imageAt = (variant: number): NativeImage => {
+    const bitmap = Buffer.alloc(80 * 60 * 4, 255);
+    for (let y = 0; y < 60; y++) for (let x = 0; x < 80; x++) {
+      const pixel = (y * 80 + x) * 4;
+      bitmap[pixel] = bitmap[pixel + 1] = bitmap[pixel + 2] = (x * 17 + y * 31 + variant) % 251;
+    }
+    return { isEmpty: () => false, getSize: () => ({ width: 80, height: 60 }), toBitmap: () => bitmap } as unknown as NativeImage;
+  };
+  const session = coordinator.createSession({ x: 0, y: 0, width: 80, height: 60 }, imageAt(0), "visited");
+  assert.ok(session);
+  coordinator.acceptFrame(session, coordinator.prepareObservedFrame(imageAt(47))!, "down", 40);
+  assert.equal(coordinator.restoreVisitedFrame(session, coordinator.prepareObservedFrame(imageAt(0))!), true);
+  assert.equal(session.currentTop, 0);
+  assert.equal(session.stitchedHeight, 60);
+  assert.equal(session.reusedViewportCount, 1);
+  const accepted = session.acceptedFrameCount;
+  session.finalFrameUnsafe = true;
+  assert.equal(coordinator.restoreVisitedFrame(session, coordinator.prepareObservedFrame(imageAt(0))!), true);
+  assert.equal(session.acceptedFrameCount, accepted);
+  assert.equal(session.finalFrameUnsafe, false);
+  for (let index = 1; index < 100; index++) coordinator.acceptFrame(session, coordinator.prepareObservedFrame(imageAt(index))!, "down", index * 10);
+  assert.equal(session.visitedViewports.length, 8);
+  assert.equal(session.visitedViewports[0].top, 0);
+  assert.ok(session.visitedViewports.every(view => view.signature.exact.data.byteLength === 0 && view.signature.smooth.data.byteLength === 0));
+});
+
 test("long-capture coordinator records successful user input direction changes", () => {
   const coordinator = new LiteSnapLongCaptureCoordinator();
   const session = coordinator.createSession(
