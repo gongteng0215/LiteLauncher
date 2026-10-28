@@ -5,28 +5,69 @@ function toRecord(value: unknown): Record<string, unknown> | null {
   return value as Record<string, unknown>;
 }
 
-const pendingLaunchTargets = new Set<string>();
+const pendingLaunchTargets = new Map<string, { timedOut: boolean }>();
+type LaunchRequestResult = ExecuteResult & { superseded?: boolean };
 
-async function executeLaunchItem(item: LaunchItem): Promise<ExecuteResult> {
+async function executeLaunchItem(item: LaunchItem): Promise<LaunchRequestResult> {
   const key = `${item.type}:${item.target}`;
-  if (pendingLaunchTargets.has(key)) {
-    return { ok: false, keepOpen: true, message: `正在打开：${item.title}，请稍候` };
+  const existing = pendingLaunchTargets.get(key);
+  if (existing) {
+    const message = existing.timedOut
+      ? `后台尚未确认：${item.title}；为避免重复打开，请稍后再试。`
+      : `正在打开：${item.title}，请稍候`;
+    setStatus(message);
+    commandCenterUi.showToast(message);
+    return { ok: false, keepOpen: true, message };
   }
   const launcher = getLauncherApi();
-  if (!launcher) return { ok: false, keepOpen: true, message: "桥接层未加载，无法执行" };
-  pendingLaunchTargets.add(key);
-  setStatus(item.target.startsWith("command:runas:") ? `正在等待管理员授权：${item.title}` : `正在打开：${item.title}`);
+  if (!launcher) {
+    commandCenterUi.showToast("桥接层未加载，无法执行");
+    return { ok: false, keepOpen: true, message: "桥接层未加载，无法执行" };
+  }
+  const intentId = advanceLauncherIntent();
+  const pending = { timedOut: false };
+  pendingLaunchTargets.set(key, pending);
+  const message = item.target.startsWith("command:runas:") ? `正在等待管理员授权：${item.title}` : `正在打开：${item.title}`;
+  setStatus(message);
+  commandCenterUi.showToast(message);
+  let timer: number | undefined;
+  const operation = Promise.resolve().then(() => launcher.execute(item,
+    launcher.noteLauncherInteraction ? { interactionId: intentId } : undefined
+  )).finally(() => {
+    if (pendingLaunchTargets.get(key) === pending) pendingLaunchTargets.delete(key);
+  });
+  // Interactive plugins and catalog rebuilds have their own long-running UI.
+  // Bound ordinary system launches without retrying an unresolved OS request.
+  const waitMs = item.target.startsWith("command:runas:") ? 65000
+    : item.type !== "command" || /^command:(?:run|apps-folder|reveal):/i.test(item.target) ? 12000 : null;
   try {
-    const result = await launcher.execute(item);
+    const result = await (waitMs === null ? operation : Promise.race([
+      operation,
+      new Promise<ExecuteResult>(resolve => {
+        timer = window.setTimeout(() => {
+          pending.timedOut = true;
+          resolve({ ok: false, keepOpen: true, message: "启动请求未及时确认，已停止等待，可继续操作。目标应用仍可能稍后打开，请勿重复启动。" });
+        }, waitMs);
+      })
+    ]));
+    if (launcherIntentId !== intentId) {
+      if (result.ok) markHomeSectionsDirty();
+      return { ...result, superseded: true };
+    }
+    if (pending.timedOut) {
+      advanceLauncherIntent();
+      void reportErrorLog({ scope: "execute", level: "warn", message: "启动请求等待超时，未重复提交", context: `itemId=${item.id}; timeoutMs=${waitMs}` });
+    }
     if (!result.ok) commandCenterUi.showToast(result.message || "打开失败，请重试");
     return result;
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     void reportErrorLog({ scope: "execute", level: "error", message: "启动请求失败", context: `itemId=${item.id}`, detail });
+    if (launcherIntentId !== intentId) return { ok: false, keepOpen: true, superseded: true };
     commandCenterUi.showToast("启动请求失败，请重试；诊断已记录到错误日志。");
     return { ok: false, keepOpen: true, message: "启动请求失败，请重试；诊断已记录到错误日志。" };
   } finally {
-    pendingLaunchTargets.delete(key);
+    window.clearTimeout(timer);
   }
 }
 
@@ -212,6 +253,7 @@ async function handleSidebarAction(action: {
       keywords: ["sidebar"]
     };
     const result = await executeLaunchItem(commandItem);
+    if (result.superseded) return;
     if (result.ok) {
       markHomeSectionsDirty();
       commandCenterUi.showToast(`已打开：${commandItem.title}`);
@@ -234,6 +276,7 @@ async function handleSidebarAction(action: {
   }
 
   const result = await executeLaunchItem(item);
+  if (result.superseded) return;
   if (!result.ok) {
     setStatus(result.message ?? "执行失败");
     return;
@@ -542,12 +585,13 @@ function syncPinnedManageButton(): void {
   manageButton.setAttribute("aria-pressed", pinnedManageMode ? "true" : "false");
 }
 
-function setPinnedManageMode(next: boolean): void {
+function setPinnedManageMode(next: boolean, options?: { preserveIntent?: boolean }): void {
   if (pinnedManageMode === next) {
     syncPinnedManageButton();
     renderPinnedSectionActions();
     return;
   }
+  if (!options?.preserveIntent) advanceLauncherIntent();
   pinnedManageMode = next;
   if (!pinnedManageMode) {
     pinnedManageSelectedIds.clear();
@@ -583,6 +627,7 @@ function getPinnedSectionEntries(): Array<{ index: number; item: LaunchItem }> {
 }
 
 function togglePinnedManageSelection(itemId: string): void {
+  advanceLauncherIntent();
   if (pinnedManageSelectedIds.has(itemId)) {
     pinnedManageSelectedIds.delete(itemId);
   } else {
@@ -598,6 +643,7 @@ function togglePinnedManageSelection(itemId: string): void {
 }
 
 function selectAllPinnedForManage(): void {
+  advanceLauncherIntent();
   for (const entry of getPinnedSectionEntries()) {
     pinnedManageSelectedIds.add(entry.item.id);
   }
@@ -610,6 +656,7 @@ function selectAllPinnedForManage(): void {
 }
 
 function clearPinnedManageSelection(): void {
+  advanceLauncherIntent();
   pinnedManageSelectedIds.clear();
   renderPinnedSectionActions();
   document
@@ -834,6 +881,7 @@ async function runAsAdmin(item: LaunchItem): Promise<void> {
   };
 
   const result = await executeLaunchItem(commandItem);
+  if (result.superseded) return;
   if (!result.ok) {
     setStatus(result.message ?? `管理员运行失败：${item.title}`);
     return;
@@ -868,6 +916,7 @@ async function revealItemLocation(item: LaunchItem): Promise<void> {
   };
 
   const result = await executeLaunchItem(commandItem);
+  if (result.superseded) return;
   if (!result.ok) {
     setStatus(result.message ?? `打开所在位置失败：${item.title}`);
     return;
@@ -884,6 +933,7 @@ function openSearchContextMenu(
   if (entry.kind !== "launch") {
     return;
   }
+  advanceLauncherIntent();
 
   closeSearchContextMenu();
 
@@ -956,6 +1006,11 @@ function bindResultInteractions(
   index: number,
   entry: ResultEntry
 ): void {
+  // Bind activation to the item represented by this tile. The global entries
+  // array also serves search/plugin views and can change while home DOM stays.
+  const displayedEntry: ResultEntry = entry.kind === "launch"
+    ? { kind: "launch", item: { ...entry.item } }
+    : { kind: "clip", item: { ...entry.item } };
   element.addEventListener("mouseenter", () => {
     if (pinnedManageMode) {
       return;
@@ -983,7 +1038,7 @@ function bindResultInteractions(
     if (canUpdateSelectionHighlightInPlace()) {
       updateSelectionHighlight(previousIndex, selectedIndex);
     }
-    void executeSelected(index);
+    void executeSelected(index, displayedEntry);
   });
 
   element.addEventListener("contextmenu", (event) => {
@@ -1033,6 +1088,7 @@ function changeSearchResultPage(delta: number): void {
     return;
   }
 
+  advanceLauncherIntent();
   searchResultPage = nextPage;
   if (cachedSearchLaunchItems.length > 0 && pagedSearchQueryKey) {
     applyCachedSearchPage();
@@ -1111,6 +1167,7 @@ function changePluginResultPage(delta: number): void {
     return;
   }
 
+  advanceLauncherIntent();
   pluginResultPage = nextPage;
   void refreshEntries(currentQuery);
 }
@@ -1635,6 +1692,7 @@ function moveSelection(delta: number): void {
   if (entries.length === 0) {
     return;
   }
+  advanceLauncherIntent();
 
   const previousIndex = selectedIndex;
   selectedIndex = (selectedIndex + delta + entries.length) % entries.length;
@@ -1801,7 +1859,9 @@ async function refreshEntries(query: string): Promise<void> {
       searchResultPage = 0;
       cachedSearchLaunchItems = [];
 
-      if (tryRestoreCachedHomeSections()) {
+      // Restore visible tile data synchronously even when it is stale. Dirty
+      // snapshots still continue into the fresh fetch below.
+      if (tryRestoreCachedHomeSections({ allowStale: true }) && !homeSectionsDirty) {
         return;
       }
 
@@ -1875,28 +1935,37 @@ async function refreshEntries(query: string): Promise<void> {
   }
 }
 
-async function executeSelected(index = selectedIndex): Promise<void> {
+async function executeSelected(index = selectedIndex, displayedEntry?: ResultEntry): Promise<void> {
   const launcher = getLauncherApi();
   if (!launcher) {
     setStatus("\u6865\u63a5\u5c42\u672a\u52a0\u8f7d\uff0c\u65e0\u6cd5\u6267\u884c");
+    commandCenterUi.showToast("桥接层未加载，无法执行");
     return;
   }
 
-  if (index < 0 || index >= entries.length) {
-    return;
-  }
-
-  selectedIndex = index;
-  const selected = entries[index];
+  const selected = displayedEntry ?? entries[index];
   if (!selected) {
+    void reportErrorLog({ scope: "execute", level: "warn", message: "启动条目缺失，正在恢复列表", context: `index=${index}; entries=${entries.length}` });
+    setStatus("列表正在恢复，请稍后重试");
+    commandCenterUi.showToast("列表正在恢复，请稍后重试");
+    if (mode === "search" && !currentQuery.trim()) {
+      markHomeSectionsDirty();
+      void refreshEntries("");
+    }
     return;
   }
+
+  if (displayedEntry && (entries[index]?.kind !== displayedEntry.kind || entries[index]?.item.id !== displayedEntry.item.id)) {
+    void reportErrorLog({ scope: "execute", level: "warn", message: "可见图标与列表不同步，已使用图标对应条目", context: `index=${index}; entries=${entries.length}; itemId=${displayedEntry.item.id}` });
+  }
+  if (index >= 0 && index < entries.length) selectedIndex = index;
 
   if (selected.kind === "launch") {
     if (mode === "search") rememberSearchHistory(currentQuery);
     const modeBeforeExecute = mode;
     const queryBeforeExecute = currentQuery;
     const result = await executeLaunchItem(selected.item);
+    if (result.superseded) return;
     if (!result.ok) {
       setStatus(result.message ?? "\u6267\u884c\u5931\u8d25");
       return;

@@ -348,6 +348,7 @@ interface RendererCommandCenterUi {
   initCommandCenterUi: (hooks: {
     onSidebarAction: (action: RendererCommandCenterConfig["quickEntries"][number]["action"]) => void;
     onTogglePinnedManage?: () => void;
+    onSettingsOverlayClosed?: (preserveIntent?: boolean) => void;
   }) => void;
   syncHomeChromeVisibility: (
     mode: "search" | "clip" | "settings" | "password" | "cashflow" | "plugin"
@@ -365,7 +366,7 @@ interface RendererCommandCenterUi {
   appendPluginAddChip: (onClick: () => void) => void;
   scrollToPlugins: () => void;
   openSettingsOverlay: (render: (container: HTMLElement) => void) => void;
-  closeSettingsOverlay: () => void;
+  closeSettingsOverlay: (options?: { preserveIntent?: boolean }) => void;
   isSettingsOverlayOpen: () => boolean;
   getPinnedActionsHost: () => HTMLElement | null;
   getPluginPagerHost: () => HTMLElement | null;
@@ -593,7 +594,8 @@ declare global {
       addCustomPinnedPath(rawPath: string): Promise<PinToggleResult>;
       search(query: string, options?: SearchRequestOptions): Promise<LaunchItem[]>;
       resolveCommandQuery(query: string): Promise<LaunchItem[]>;
-      execute(item: LaunchItem): Promise<ExecuteResult>;
+      execute(item: LaunchItem, context?: { interactionId: number }): Promise<ExecuteResult>;
+      noteLauncherInteraction?(interactionId: number): void;
       setWindowSizePreset(preset: "compact" | "cashflow"): Promise<boolean>;
       setAutoHideSuspended(suspended: boolean): Promise<boolean>;
       pickFilePath(): Promise<string | null>;
@@ -609,8 +611,8 @@ declare global {
       clearErrorLogs(): Promise<number>;
       onFocusInput(handler: () => void): () => void;
       onClearInput(handler: () => void): () => void;
-      onPrepareHide?(handler: (requestId: number) => void): () => void;
-      ackPrepareHide?(requestId: number): void;
+      onPrepareHide?(handler: (requestId: number, interactionId?: number, deadline?: number) => void): () => void;
+      ackPrepareHide?(requestId: number, accepted?: boolean): void;
       onOpenPanel(handler: (panelPayload: unknown) => void): () => void;
       onDebugKey(handler: (event: DebugKeyEvent) => void): () => void;
     };
