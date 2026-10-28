@@ -396,8 +396,11 @@ const api = {
   resolveCommandQuery(query: string): Promise<LaunchItem[]> {
     return ipcRenderer.invoke(IPC_CHANNELS.resolveCommandQuery, query);
   },
-  execute(item: LaunchItem): Promise<ExecuteResult> {
-    return ipcRenderer.invoke(IPC_CHANNELS.execute, item);
+  execute(item: LaunchItem, context?: { interactionId: number }): Promise<ExecuteResult> {
+    return ipcRenderer.invoke(IPC_CHANNELS.execute, item, context);
+  },
+  noteLauncherInteraction(interactionId: number): void {
+    ipcRenderer.send(IPC_CHANNELS.launcherInteraction, interactionId);
   },
   setWindowSizePreset(preset: "compact" | "cashflow"): Promise<boolean> {
     return ipcRenderer.invoke(IPC_CHANNELS.setWindowSizePreset, preset);
@@ -444,13 +447,13 @@ const api = {
   onClearInput(handler: () => void): Cleanup {
     return on(IPC_CHANNELS.clearInput, handler);
   },
-  onPrepareHide(handler: (requestId: number) => void): Cleanup {
-    return on(IPC_CHANNELS.prepareHide, (requestId) => {
-      handler(typeof requestId === "number" ? requestId : Number(requestId));
+  onPrepareHide(handler: (requestId: number, interactionId?: number, deadline?: number) => void): Cleanup {
+    return on(IPC_CHANNELS.prepareHide, (requestId, interactionId, deadline) => {
+      handler(typeof requestId === "number" ? requestId : Number(requestId), typeof interactionId === "number" ? interactionId : undefined, typeof deadline === "number" ? deadline : undefined);
     });
   },
-  ackPrepareHide(requestId: number): void {
-    ipcRenderer.send(IPC_CHANNELS.prepareHideAck, requestId);
+  ackPrepareHide(requestId: number, accepted = true): void {
+    ipcRenderer.send(IPC_CHANNELS.prepareHideAck, requestId, accepted);
   },
   onOpenPanel(handler: (panelPayload: unknown) => void): Cleanup {
     return on(IPC_CHANNELS.openPanel, (panelPayload) => handler(panelPayload));

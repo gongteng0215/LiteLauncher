@@ -2123,8 +2123,23 @@ function renderSettingsPanel(
   settingsFocusHint = undefined;
 }
 
-function dismissSettingsOverlay(): void {
-  commandCenterUi.closeSettingsOverlay();
+type SettingsOpenRequest = { cancel: () => void };
+let pendingSettingsOpen: SettingsOpenRequest | null = null;
+const SETTINGS_OPEN_TIMEOUT_MS = 8000;
+
+function cancelPendingSettingsOpen(): void {
+  const request = pendingSettingsOpen;
+  if (!request) return;
+  pendingSettingsOpen = null;
+  settingsFocusHint = undefined;
+  request.cancel();
+  syncAutoHideSuspension();
+}
+
+function dismissSettingsOverlay(options?: { preserveIntent?: boolean }): void {
+  if (!options?.preserveIntent) advanceLauncherIntent();
+  else cancelPendingSettingsOpen();
+  commandCenterUi.closeSettingsOverlay({ preserveIntent: true });
   settingsFocusHint = undefined;
   activeSettingsTab = "appearance";
   syncAutoHideSuspension();
@@ -2139,7 +2154,7 @@ function refreshOpenSettingsOverlay(): void {
   });
 }
 
-async function loadSettingsPanelData(): Promise<boolean> {
+async function loadSettingsPanelData(isCurrent: () => boolean = () => true): Promise<boolean> {
   const launcher = getLauncherApi();
   if (!launcher) {
     return false;
@@ -2170,6 +2185,7 @@ async function loadSettingsPanelData(): Promise<boolean> {
       launcher.getErrorLogs(40).catch(() => [])
     ]);
 
+    if (!isCurrent()) return false;
     searchDisplayConfig = nextSearchConfig;
     applyUiThemeConfig(nextUiThemeConfig);
     catalogScanConfig = nextCatalogScanConfig;
@@ -2198,19 +2214,54 @@ async function loadSettingsPanelData(): Promise<boolean> {
 }
 
 async function openSettingsPanel(): Promise<void> {
-  if (commandCenterUi.isSettingsOverlayOpen()) {
+  if (commandCenterUi.isSettingsOverlayOpen() || pendingSettingsOpen) {
     return;
   }
-  setAutoHideSuspended(true);
-  const loaded = await loadSettingsPanelData();
-  if (!loaded) {
-    setStatus(
-      "桥接层未加载，请先彻底退出 LiteLauncher 后再执行 pnpm start"
-    );
-    syncAutoHideSuspension();
-    return;
-  }
-  commandCenterUi.openSettingsOverlay((container) => {
-    renderSettingsPanel(container, { listItemWrap: false });
+  const intentId = advanceLauncherIntent();
+  const deadline = Date.now() + SETTINGS_OPEN_TIMEOUT_MS;
+  let timer: number | undefined;
+  const request: SettingsOpenRequest = { cancel: () => undefined };
+  const interrupted = new Promise<"cancelled" | "timeout">((resolve) => {
+    request.cancel = () => { window.clearTimeout(timer); resolve("cancelled"); };
+    timer = window.setTimeout(() => resolve("timeout"), SETTINGS_OPEN_TIMEOUT_MS);
   });
+  pendingSettingsOpen = request;
+  const ownsRequest = (): boolean => pendingSettingsOpen === request && launcherIntentId === intentId;
+  const isCurrent = (): boolean => ownsRequest() && !document.hidden && Date.now() < deadline;
+  commandCenterUi.showToast("正在加载设置…");
+  try {
+    // Loading is still the home/plugin view: do not acquire a new auto-hide
+    // lock until the settings overlay is actually ready to be displayed.
+    const result = await Promise.race([
+      loadSettingsPanelData(isCurrent).then(loaded => loaded ? "ready" as const : "failed" as const),
+      interrupted
+    ]);
+    if (!ownsRequest() || document.hidden || result === "cancelled") return;
+    if (result !== "ready" || Date.now() >= deadline) {
+      const timedOut = result === "timeout" || Date.now() >= deadline;
+      const message = timedOut ? "设置加载超时，已停止等待，请重试。" : "设置加载失败，请重试。";
+      setStatus(message);
+      commandCenterUi.showToast(message);
+      void reportErrorLog({ scope: "renderer", level: "warn", message, context: `timeoutMs=${SETTINGS_OPEN_TIMEOUT_MS}` });
+      return;
+    }
+    pendingSettingsOpen = null;
+    setAutoHideSuspended(true);
+    commandCenterUi.openSettingsOverlay((container) => {
+      renderSettingsPanel(container, { listItemWrap: false });
+    });
+  } catch (error) {
+    if (launcherIntentId === intentId) {
+      commandCenterUi.closeSettingsOverlay({ preserveIntent: true });
+      commandCenterUi.showToast("设置界面打开失败，请重试。");
+    }
+    void reportErrorLog({ scope: "renderer", level: "error", message: "设置界面打开失败", detail: error instanceof Error ? error.message : String(error) });
+  } finally {
+    window.clearTimeout(timer);
+    if (pendingSettingsOpen === request) {
+      pendingSettingsOpen = null;
+      settingsFocusHint = undefined;
+    }
+    syncAutoHideSuspension();
+  }
 }

@@ -403,7 +403,8 @@ interface LauncherApi {
   addCustomPinnedPath(rawPath: string): Promise<PinToggleResult>;
   search(query: string, options?: SearchRequestOptions): Promise<LaunchItem[]>;
   resolveCommandQuery(query: string): Promise<LaunchItem[]>;
-  execute(item: LaunchItem): Promise<ExecuteResult>;
+  execute(item: LaunchItem, context?: { interactionId: number }): Promise<ExecuteResult>;
+  noteLauncherInteraction?(interactionId: number): void;
   setWindowSizePreset(preset: "compact" | "cashflow"): Promise<boolean>;
   setAutoHideSuspended(suspended: boolean): Promise<boolean>;
   pickFilePath(): Promise<string | null>;
@@ -419,8 +420,8 @@ interface LauncherApi {
   clearErrorLogs(): Promise<number>;
   onFocusInput(handler: () => void): () => void;
   onClearInput(handler: () => void): () => void;
-  onPrepareHide(handler: (requestId: number) => void): () => void;
-  ackPrepareHide(requestId: number): void;
+  onPrepareHide(handler: (requestId: number, interactionId?: number, deadline?: number) => void): () => void;
+  ackPrepareHide(requestId: number, accepted?: boolean): void;
   onOpenPanel(handler: (panelPayload: unknown) => void): () => void;
   onDebugKey(handler: (event: DebugKeyEvent) => void): () => void;
   getTranslateToolSettings?(): Promise<{

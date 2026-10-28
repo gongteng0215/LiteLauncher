@@ -58,8 +58,9 @@ import {
 import { executeItem } from "./actions";
 import { getDynamicSearchItems } from "./search";
 import { UsageStore } from "./usage-store";
-import { setWindowAutoHideSuspended } from "./window-auto-hide";
+import { acquireWindowAutoHideSuspension, setWindowAutoHideSuspended } from "./window-auto-hide";
 import { applyLauncherWindowSizePreset, hideLauncherWindow } from "./window";
+import { advanceLauncherWindowIntent, isCurrentLauncherWindowIntent, noteRendererLauncherIntent } from "./launcher-intent";
 
 type SearchProvider = {
   getInitialItems: (limit: number) => Promise<LaunchItem[]>;
@@ -1369,6 +1370,12 @@ export function registerIpcHandlers(
   for (const channel of HANDLED_CHANNELS) {
     ipcMain.removeHandler(channel);
   }
+  ipcMain.removeAllListeners(IPC_CHANNELS.launcherInteraction);
+  const onLauncherInteraction = (event: Electron.IpcMainEvent, interactionId: unknown): void => {
+    if (!window.isDestroyed() && event.sender === window.webContents) noteRendererLauncherIntent(window, interactionId);
+  };
+  ipcMain.on(IPC_CHANNELS.launcherInteraction, onLauncherInteraction);
+  window.once("closed", () => ipcMain.removeListener(IPC_CHANNELS.launcherInteraction, onLauncherInteraction));
 
   ipcMain.handle(IPC_CHANNELS.getInitialItems, async () => {
     const items = await options.searchProvider.getInitialItems(
@@ -1820,7 +1827,7 @@ export function registerIpcHandlers(
 
   ipcMain.handle(IPC_CHANNELS.exportDictionaryFavoritesCsv, async () => {
     const csv = await options.dictionaryProvider.buildFavoritesCsv();
-    setWindowAutoHideSuspended(window, true);
+    const releaseAutoHide = acquireWindowAutoHideSuspension(window);
     try {
       const result = await dialog.showSaveDialog(window, {
         title: "导出词典收藏",
@@ -1838,7 +1845,7 @@ export function registerIpcHandlers(
         path: result.filePath
       };
     } finally {
-      setWindowAutoHideSuspended(window, false);
+      releaseAutoHide();
     }
   });
 
@@ -2077,7 +2084,11 @@ export function registerIpcHandlers(
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.execute, async (_, itemInput: LaunchItem) => {
+  ipcMain.handle(IPC_CHANNELS.execute, async (event, itemInput: LaunchItem, contextInput?: { interactionId?: unknown }) => {
+    const generation = advanceLauncherWindowIntent(window);
+    const rawInteractionId = contextInput?.interactionId;
+    const interactionId = event.sender === window.webContents && typeof rawInteractionId === "number" && Number.isSafeInteger(rawInteractionId) && rawInteractionId >= 0
+      ? rawInteractionId : undefined;
     const startedAt = Date.now();
     let stage = "launch";
     const context = (): string => `stage=${stage}; durationMs=${Date.now() - startedAt}; itemId=${String(itemInput?.id ?? "").slice(0, 500)}; title=${String(itemInput?.title ?? "").slice(0, 120)}`;
@@ -2087,7 +2098,7 @@ export function registerIpcHandlers(
     try {
       const selected = itemInput;
       if (!selected) {
-        await persistErrorLog({
+        void persistErrorLog({
           scope: "execute",
           level: "warn",
           message: "执行失败：未选中条目",
@@ -2105,7 +2116,7 @@ export function registerIpcHandlers(
         stage = "reindex";
         const rebuildResult = await options.catalogProvider.rebuildCatalog();
         if (!rebuildResult.ok) {
-          await persistErrorLog({
+          void persistErrorLog({
             scope: "execute",
             level: "error",
             message: "执行重建索引失败",
@@ -2127,16 +2138,26 @@ export function registerIpcHandlers(
 
       const result = await executeItem(selected, window);
       if (result.ok) {
-        options.usageStore.markUsed(selected.id);
         stage = "record-usage";
-        if (!result.keepOpen) {
-          void hideLauncherWindow(window);
+        try { options.usageStore.markUsed(selected.id); }
+        catch (error) {
+          void persistErrorLog({ scope: "execute", level: "warn", message: "应用已启动，但使用记录更新失败", context: context(), detail: String(error) });
         }
-        if (options.onItemUsed) {
-          await options.onItemUsed(selected.id);
+        if (!result.keepOpen) {
+          void hideLauncherWindow(window, {
+            isCurrent: () => isCurrentLauncherWindowIntent(window, generation, interactionId),
+            interactionId
+          }).catch(error => { void persistErrorLog({ scope: "execute", level: "warn", message: "应用已启动，但窗口隐藏失败", detail: String(error) }); });
+        }
+        const onItemUsed = options.onItemUsed;
+        if (onItemUsed) {
+          // Persistence is best effort and must not change the launch result.
+          void Promise.resolve().then(() => onItemUsed(selected.id)).catch(error => {
+            void persistErrorLog({ scope: "execute", level: "warn", message: "应用已启动，但使用记录保存失败", context: `itemId=${selected.id}`, detail: String(error) });
+          });
         }
       } else {
-        await persistErrorLog({
+        void persistErrorLog({
           scope: "execute",
           level: "error",
           message: result.message || "执行失败",
@@ -2147,7 +2168,7 @@ export function registerIpcHandlers(
     } catch (error) {
       const detail =
         error instanceof Error ? `${error.message}\n${error.stack ?? ""}` : String(error);
-      await persistErrorLog({
+      void persistErrorLog({
         scope: "execute",
         level: "error",
         message: "执行过程异常",
@@ -2187,10 +2208,8 @@ export function registerIpcHandlers(
       return null;
     }
 
-    // Suspend auto-hide for the dialog. Callers must restore via
-    // syncAutoHideSuspension / plugin native-interaction release — unsuspending
-    // here races with blur and can clear plugin/settings suspension.
-    setWindowAutoHideSuspended(window, true);
+    // Releasing this dialog must not release the renderer's plugin/settings lock.
+    const releaseAutoHide = acquireWindowAutoHideSuspension(window);
     try {
       const result = await dialog.showOpenDialog(window, {
         title: "选择文件",
@@ -2203,6 +2222,8 @@ export function registerIpcHandlers(
       return typeof selected === "string" && selected.trim() ? selected : null;
     } catch {
       return null;
+    } finally {
+      releaseAutoHide();
     }
   });
 
@@ -2211,7 +2232,7 @@ export function registerIpcHandlers(
       return null;
     }
 
-    setWindowAutoHideSuspended(window, true);
+    const releaseAutoHide = acquireWindowAutoHideSuspension(window);
     try {
       const result = await dialog.showOpenDialog(window, {
         title: "选择文件夹",
@@ -2224,6 +2245,8 @@ export function registerIpcHandlers(
       return typeof selected === "string" && selected.trim() ? selected : null;
     } catch {
       return null;
+    } finally {
+      releaseAutoHide();
     }
   });
 

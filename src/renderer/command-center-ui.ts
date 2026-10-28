@@ -20,6 +20,7 @@ let toastTimer: number | null = null;
 let hooks: {
   onSidebarAction: (action: CcAction) => void;
   onTogglePinnedManage?: () => void;
+  onSettingsOverlayClosed?: (preserveIntent?: boolean) => void;
 } | null = null;
 
 const launcherShell = document.getElementById("launcher-shell");
@@ -149,6 +150,7 @@ function setRecentExpanded(next: boolean): void {
 function initCommandCenterUi(nextHooks: {
   onSidebarAction: (action: CcAction) => void;
   onTogglePinnedManage?: () => void;
+  onSettingsOverlayClosed?: (preserveIntent?: boolean) => void;
 }): void {
   hooks = nextHooks;
   const config = getConfig();
@@ -380,12 +382,14 @@ function openSettingsOverlay(render: (container: HTMLElement) => void): void {
   render(dialog);
 }
 
-function closeSettingsOverlay(): void {
+function closeSettingsOverlay(options?: { preserveIntent?: boolean }): void {
+  const wasOpen = settingsOverlayOpen;
   settingsOverlayOpen = false;
   if (settingsOverlayRoot) {
     settingsOverlayRoot.hidden = true;
     settingsOverlayRoot.replaceChildren();
   }
+  if (wasOpen) hooks?.onSettingsOverlayClosed?.(options?.preserveIntent);
 }
 
 function isSettingsOverlayOpen(): boolean {

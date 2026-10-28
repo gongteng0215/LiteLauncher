@@ -4,6 +4,7 @@ import path from "node:path";
 import { IPC_CHANNELS } from "../shared/channels";
 import { resolveBundledAppIconPath } from "./app-icon";
 import { reportMainErrorLog } from "./error-log-reporter";
+import { advanceLauncherWindowIntent, getRendererLauncherIntent, isCurrentLauncherWindowIntent } from "./launcher-intent";
 
 const COMPACT_WINDOW_WIDTH = 960;
 const COMPACT_WINDOW_HEIGHT = 640;
@@ -301,6 +302,7 @@ export function showLauncherWindow(
 }
 
 let lastHomeResetTimeoutLogAt = 0;
+let launcherPrepareRequestId = 0;
 
 /**
  * Ask the renderer to restore Command Center home synchronously.
@@ -308,39 +310,43 @@ let lastHomeResetTimeoutLogAt = 0;
  * BrowserWindow is hidden, which would permanently block the next show().
  */
 export async function prepareLauncherHomeBeforeHide(
-  window: BrowserWindow
-): Promise<void> {
+  window: BrowserWindow,
+  interactionId?: number
+): Promise<boolean> {
   if (window.isDestroyed() || window.webContents.isDestroyed()) {
-    return;
+    return false;
   }
 
-  const requestId = Date.now() + Math.floor(Math.random() * 1000);
-  const requestDeadline = Date.now() + 80;
-  const ackPromise = new Promise<boolean>((resolve) => {
+  const requestId = ++launcherPrepareRequestId;
+  const expectedIntentId = interactionId ?? getRendererLauncherIntent(window);
+  const timeoutMs = interactionId === undefined ? 80 : 250;
+  const requestDeadline = Date.now() + timeoutMs;
+  const ackPromise = new Promise<boolean | null>((resolve) => {
     const timer = setTimeout(() => {
       ipcMain.removeListener(IPC_CHANNELS.prepareHideAck, onAck);
-      resolve(false);
-    }, 80);
+      resolve(null);
+    }, timeoutMs);
 
     const onAck = (
       event: Electron.IpcMainEvent,
-      ackId: unknown
+      ackId: unknown,
+      accepted?: unknown
     ): void => {
       if (event.sender !== window.webContents || ackId !== requestId) {
         return;
       }
       clearTimeout(timer);
       ipcMain.removeListener(IPC_CHANNELS.prepareHideAck, onAck);
-      resolve(true);
+      resolve(accepted !== false);
     };
 
     ipcMain.on(IPC_CHANNELS.prepareHideAck, onAck);
     try {
-      window.webContents.send(IPC_CHANNELS.prepareHide, requestId);
+      window.webContents.send(IPC_CHANNELS.prepareHide, requestId, expectedIntentId, requestDeadline);
     } catch {
       clearTimeout(timer);
       ipcMain.removeListener(IPC_CHANNELS.prepareHideAck, onAck);
-      resolve(false);
+      resolve(null);
     }
   });
 
@@ -354,7 +360,7 @@ export async function prepareLauncherHomeBeforeHide(
         if (Date.now() > ${requestDeadline}) return false;
         try {
           if (typeof window.__LL_PREPARE_HIDE__ === "function") {
-            window.__LL_PREPARE_HIDE__();
+            window.__LL_PREPARE_HIDE__(${expectedIntentId ?? "undefined"}, ${requestDeadline});
           }
         } catch (_) {}
         return true;
@@ -366,10 +372,15 @@ export async function prepareLauncherHomeBeforeHide(
   });
 
   const acknowledged = await ackPromise;
-  if (!acknowledged && !window.isDestroyed() && window.isVisible() && Date.now() - lastHomeResetTimeoutLogAt > 30_000) {
+  if (acknowledged === null && !window.isDestroyed() && window.isVisible() && Date.now() - lastHomeResetTimeoutLogAt > 30_000) {
     lastHomeResetTimeoutLogAt = Date.now();
-    reportMainErrorLog({ scope: "main", level: "warn", message: "启动器界面复位超时，已跳过等待", context: `windowId=${window.id}; timeoutMs=80` });
+    reportMainErrorLog({ scope: "main", level: "warn", message: "启动器界面复位超时，已结束等待并校验当前操作", context: `windowId=${window.id}; timeoutMs=${timeoutMs}` });
   }
+  // A rejection vetoes hiding. A busy renderer must not strand a successful
+  // launch: on timeout the caller still checks the main-process generation and
+  // renderer interaction ID before hiding. Expired reset messages cannot later
+  // reset a reopened view.
+  return acknowledged !== false;
 }
 
 function setWindowOpacitySafe(window: BrowserWindow, opacity: number): void {
@@ -383,43 +394,49 @@ function setWindowOpacitySafe(window: BrowserWindow, opacity: number): void {
   }
 }
 
-let hideLauncherWindowInFlight: Promise<void> | null = null;
+const launcherHidesInFlight = new WeakMap<BrowserWindow, Promise<void>>();
 
 /**
  * Reset renderer to home, then hide. Always restore opacity to 1 before hide —
  * on Windows, a window hidden at opacity 0 often cannot be shown again.
  */
-export async function hideLauncherWindow(window: BrowserWindow): Promise<void> {
-  if (window.isDestroyed()) {
+export async function hideLauncherWindow(
+  window: BrowserWindow,
+  guard?: { isCurrent: () => boolean; interactionId?: number }
+): Promise<void> {
+  if (window.isDestroyed()) return;
+  const generation = guard ? undefined : advanceLauncherWindowIntent(window);
+  const mayHide = (): boolean => !window.isDestroyed() && (guard
+    ? guard.isCurrent()
+    : isCurrentLauncherWindowIntent(window, generation!));
+  if (!mayHide()) {
     return;
   }
-  if (hideLauncherWindowInFlight) {
-    await hideLauncherWindowInFlight;
-    if (!window.isDestroyed() && window.isVisible()) {
-      setWindowOpacitySafe(window, 1);
-      window.hide();
+  const pendingHide = launcherHidesInFlight.get(window);
+  if (pendingHide) {
+    await pendingHide;
+    if (!mayHide()) return;
+  }
+
+  const hideOperation = (async () => {
+    const prepared = await prepareLauncherHomeBeforeHide(window, guard?.interactionId);
+    if (!mayHide() || !prepared) {
+      return;
     }
-    return;
-  }
 
-  hideLauncherWindowInFlight = (async () => {
-    try {
-      await prepareLauncherHomeBeforeHide(window);
-      if (window.isDestroyed()) {
-        return;
-      }
-
-      applyLauncherWindowSizePreset(window, "compact");
-      setWindowOpacitySafe(window, 1);
-      if (!window.isDestroyed() && window.isVisible()) {
-        window.hide();
-      }
-    } finally {
-      hideLauncherWindowInFlight = null;
+    applyLauncherWindowSizePreset(window, "compact");
+    setWindowOpacitySafe(window, 1);
+    if (!window.isDestroyed() && window.isVisible()) {
+      window.hide();
     }
   })();
 
-  await hideLauncherWindowInFlight;
+  launcherHidesInFlight.set(window, hideOperation);
+  try {
+    await hideOperation;
+  } finally {
+    if (launcherHidesInFlight.get(window) === hideOperation) launcherHidesInFlight.delete(window);
+  }
 }
 
 /**
@@ -433,10 +450,10 @@ export async function showLauncherWindowAsync(
   if (window.isDestroyed()) {
     return;
   }
+  advanceLauncherWindowIntent(window);
 
-  if (hideLauncherWindowInFlight) {
-    await hideLauncherWindowInFlight;
-  }
+  const pendingHide = launcherHidesInFlight.get(window);
+  if (pendingHide) await pendingHide;
   if (window.isDestroyed()) {
     return;
   }

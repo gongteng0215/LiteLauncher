@@ -1,3 +1,13 @@
+let launcherIntentId = 0;
+
+function advanceLauncherIntent(): number {
+  launcherIntentId++;
+  if (typeof cancelPendingSettingsOpen === "function") cancelPendingSettingsOpen();
+  try { getLauncherApi()?.noteLauncherInteraction?.(launcherIntentId); }
+  catch { /* A notification failure must not interrupt local view changes. */ }
+  return launcherIntentId;
+}
+
 function focusInput(selectAll = false): void {
   input.focus();
   if (selectAll) {
@@ -56,9 +66,9 @@ function clearSearchInputDebounceTimer(): void {
 
 function markHomeSectionsDirty(): void {
   homeSectionsDirty = true;
-  cachedHomeEntries = null;
-  cachedHomeSections = null;
-  cachedHomeStatus = "";
+  // Keep the last rendered snapshot for synchronous hide/show restoration.
+  // Dirty data must be refreshed, but its still-visible tiles need their
+  // matching entries until that refresh commits a new home view.
 }
 
 function cacheHomeSectionsSnapshot(statusText: string): void {
@@ -71,9 +81,9 @@ function cacheHomeSectionsSnapshot(statusText: string): void {
   homeSectionsDirty = false;
 }
 
-function tryRestoreCachedHomeSections(): boolean {
+function tryRestoreCachedHomeSections(options?: { allowStale?: boolean }): boolean {
   if (
-    homeSectionsDirty ||
+    (homeSectionsDirty && !options?.allowStale) ||
     !cachedHomeEntries ||
     !cachedHomeSections ||
     mode !== "search"
@@ -81,8 +91,19 @@ function tryRestoreCachedHomeSections(): boolean {
     return false;
   }
 
-  const recentGrid = commandCenterUi.getSectionGrid("recent");
-  const hasHomeDom = Boolean(recentGrid && recentGrid.children.length > 0);
+  const snapshotEntries = cachedHomeEntries;
+  const hasHomeDom = cachedHomeSections.every((section) => {
+    if (section.id === "search") return false;
+    const grid = commandCenterUi.getSectionGrid(section.id);
+    if (!grid) return false;
+    const tiles = Array.from(grid.querySelectorAll<HTMLElement>(".result-item[data-index]"));
+    return tiles.length === section.indexes.length && tiles.every((tile, offset) => {
+      const index = section.indexes[offset];
+      const entry = snapshotEntries[index];
+      return Number(tile.dataset.index) === index && entry?.kind === "launch" &&
+        tile.dataset.itemId === entry.item.id && tile.title === entry.item.title;
+    });
+  });
   entries = cachedHomeEntries;
   searchSections = cachedHomeSections;
   selectedIndex = 0;
@@ -98,6 +119,12 @@ function tryRestoreCachedHomeSections(): boolean {
   commandCenterUi.setCommandSearchStatus(null);
 
   if (hasHomeDom) {
+    for (const section of searchSections) {
+      if (section.id === "search") continue;
+      commandCenterUi.getSectionGrid(section.id)?.querySelectorAll<HTMLElement>(".result-item[data-index]").forEach((tile) => {
+        tile.classList.toggle("active", Number(tile.dataset.index) === selectedIndex);
+      });
+    }
     renderPinnedSectionActions();
     setStatus(cachedHomeStatus || "可以开始搜索");
     return true;
@@ -113,6 +140,7 @@ function tryRestoreCachedHomeSections(): boolean {
  * home data. Used on window hide / Esc so reopen never flashes the last search.
  */
 function resetLauncherToHomeState(options?: { refreshHome?: boolean }): void {
+  if (typeof cancelPendingSettingsOpen === "function") cancelPendingSettingsOpen();
   const hadNonHomeSurface =
     mode !== "search" ||
     Boolean(input.value.trim()) ||
@@ -127,10 +155,10 @@ function resetLauncherToHomeState(options?: { refreshHome?: boolean }): void {
   closeSearchContextMenu();
 
   if (pinnedManageMode) {
-    setPinnedManageMode(false);
+    setPinnedManageMode(false, { preserveIntent: true });
   }
   if (commandCenterUi.isSettingsOverlayOpen()) {
-    dismissSettingsOverlay();
+    dismissSettingsOverlay({ preserveIntent: true });
   }
 
   input.value = "";
@@ -142,7 +170,7 @@ function resetLauncherToHomeState(options?: { refreshHome?: boolean }): void {
   cachedSearchLaunchItems = [];
 
   if (mode !== "search") {
-    setMode("search");
+    setMode("search", { preserveIntent: true });
   } else {
     input.readOnly = false;
     input.placeholder = "输入命令、搜索应用或插件…";
@@ -167,13 +195,13 @@ function resetLauncherToHomeState(options?: { refreshHome?: boolean }): void {
   syncWindowSizePreset("search", true);
 
   // Always try a sync home restore so hide freezes on initialized home tiles.
-  const restored = tryRestoreCachedHomeSections();
+  const restored = tryRestoreCachedHomeSections({ allowStale: true });
 
   if (options?.refreshHome === false) {
     return;
   }
 
-  if (!hadNonHomeSurface || restored) {
+  if (!homeSectionsDirty && (!hadNonHomeSurface || restored)) {
     return;
   }
 
@@ -181,22 +209,25 @@ function resetLauncherToHomeState(options?: { refreshHome?: boolean }): void {
 }
 
 /** Called from main via executeJavaScript / prepareHide IPC before hide/show. */
-function prepareLauncherHide(): void {
+function prepareLauncherHide(expectedIntentId?: number, deadline?: number): boolean {
+  if (deadline !== undefined && Date.now() > deadline) return false;
+  if (expectedIntentId !== undefined && expectedIntentId !== launcherIntentId) return false;
   resetLauncherToHomeState({ refreshHome: false });
+  return true;
 }
 
-function ackPrepareHideAfterPaint(requestId: number): void {
+function ackPrepareHideAfterPaint(requestId: number, accepted = true, expectedIntentId?: number): void {
   const launcher = getLauncherApi();
   // Prefer setTimeout over rAF: rAF may never run while the BrowserWindow is
   // hidden, which would block the main-process prepare/show handshake.
   window.setTimeout(() => {
-    launcher?.ackPrepareHide?.(requestId);
+    launcher?.ackPrepareHide?.(requestId, accepted && (expectedIntentId === undefined || expectedIntentId === launcherIntentId));
   }, 0);
 }
 
 (
   window as Window & {
-    __LL_PREPARE_HIDE__?: () => void;
+    __LL_PREPARE_HIDE__?: (expectedIntentId?: number, deadline?: number) => boolean;
   }
 ).__LL_PREPARE_HIDE__ = prepareLauncherHide;
 
@@ -217,6 +248,7 @@ function scheduleSearchRefreshFromInput(
   nextQuery: string,
   options?: { fromKeyboard?: boolean }
 ): void {
+  advanceLauncherIntent();
   closeSearchContextMenu();
   currentQuery = nextQuery;
 
@@ -314,7 +346,8 @@ function syncWindowSizePreset(nextMode: PanelMode, force = false): void {
   requestWindowSizePreset(preset, force ? 2 : 1);
 }
 
-function setMode(nextMode: PanelMode): void {
+function setMode(nextMode: PanelMode, options?: { preserveIntent?: boolean }): void {
+  if (!options?.preserveIntent) advanceLauncherIntent();
   clearSearchInputDebounceTimer();
   if (nextMode !== "plugin") {
     panelImplsSafe.cleanupPluginPanelTransientState(null);
@@ -365,6 +398,7 @@ function setMode(nextMode: PanelMode): void {
 }
 
 function backToSearch(): void {
+  advanceLauncherIntent();
   clearSearchInputDebounceTimer();
   if (commandCenterUi.isSettingsOverlayOpen()) {
     dismissSettingsOverlay();
@@ -392,6 +426,7 @@ function backToSearch(): void {
 }
 
 function handleLauncherOpenPanel(panelPayload: unknown): void {
+  advanceLauncherIntent();
   const genericPluginOpen = panelImplsSafe.handleGenericPluginPanelPayload(panelPayload);
   if (genericPluginOpen) {
     pushDebugLog(`renderer openPanel=plugin:${genericPluginOpen}`);
@@ -637,6 +672,7 @@ function handleKeydown(event: KeyboardEvent): void {
 
   if (isEscape) {
     event.preventDefault();
+    advanceLauncherIntent();
     pushDebugLog("renderer action: escape pressed");
     if (pinnedManageMode) {
       setPinnedManageMode(false);
@@ -734,10 +770,12 @@ function registerEvents(): void {
   }
 
   if (launcher?.onPrepareHide) {
-    launcher.onPrepareHide((requestId) => {
+    launcher.onPrepareHide((requestId, interactionId, deadline) => {
+      // An expired request is a timeout, not a rejection of the current intent.
+      if (deadline !== undefined && Date.now() > deadline) return;
       pushDebugLog("renderer prepareHide received");
-      prepareLauncherHide();
-      ackPrepareHideAfterPaint(requestId);
+      const accepted = prepareLauncherHide(interactionId, deadline);
+      ackPrepareHideAfterPaint(requestId, accepted, interactionId);
     });
   }
 
@@ -805,6 +843,13 @@ function bootstrap(): void {
     },
     onTogglePinnedManage: () => {
       togglePinnedManageMode();
+    },
+    onSettingsOverlayClosed: (preserveIntent) => {
+      if (!preserveIntent) advanceLauncherIntent();
+      else cancelPendingSettingsOpen();
+      settingsFocusHint = undefined;
+      activeSettingsTab = "appearance";
+      syncAutoHideSuspension();
     }
   });
   if (commandCenterIcons) {

@@ -2485,12 +2485,12 @@ async function bootstrap(): Promise<void> {
         passthroughWindows: launcherWindow.isDestroyed() ? [] : [launcherWindow],
         onOpen: () => {
           if (!launcherWindow.isDestroyed()) {
-            setWindowAutoHideSuspended(launcherWindow, true);
+            setWindowAutoHideSuspended(launcherWindow, true, "selection-translate");
           }
         },
         onClose: () => {
           if (!launcherWindow.isDestroyed()) {
-            setWindowAutoHideSuspended(launcherWindow, false);
+            setWindowAutoHideSuspended(launcherWindow, false, "selection-translate");
           }
         }
       };

@@ -89,6 +89,7 @@ export const IPC_CHANNELS = {
   search: "launcher:search",
   resolveCommandQuery: "launcher:resolve-command-query",
   execute: "launcher:execute",
+  launcherInteraction: "launcher:interaction",
   setWindowSizePreset: "launcher:set-window-size-preset",
   setAutoHideSuspended: "launcher:set-auto-hide-suspended",
   pickFilePath: "launcher:pick-file-path",
