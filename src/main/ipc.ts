@@ -251,6 +251,7 @@ type IpcOptions = {
   errorLogProvider: ErrorLogProvider;
   pinProvider: PinProvider;
   usageStore: UsageStore;
+  onUsageChanged?: () => void;
   onItemUsed?: (itemId: string) => Promise<void>;
 };
 
@@ -2142,6 +2143,12 @@ export function registerIpcHandlers(
         try { options.usageStore.markUsed(selected.id); }
         catch (error) {
           void persistErrorLog({ scope: "execute", level: "warn", message: "应用已启动，但使用记录更新失败", context: context(), detail: String(error) });
+        }
+        // Make the in-memory usage change visible to the search worker before
+        // a renderer can request home again; disk persistence remains separate.
+        try { options.onUsageChanged?.(); }
+        catch (error) {
+          void persistErrorLog({ scope: "execute", level: "warn", message: "应用已启动，但最近访问刷新通知失败", context: context(), detail: String(error) });
         }
         if (!result.keepOpen) {
           void hideLauncherWindow(window, {

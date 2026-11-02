@@ -2959,9 +2959,9 @@ async function bootstrap(): Promise<void> {
         setItemPinned(activeDatabase, itemId, pinned, item),
       addCustomPinnedPath: (rawPath) => addCustomPinnedPath(activeDatabase, rawPath)
     },
+    onUsageChanged: markSearchWorkerStateDirty,
     onItemUsed: async (itemId) => {
       await database?.recordUsage(itemId);
-      markSearchWorkerStateDirty();
     }
   });
 

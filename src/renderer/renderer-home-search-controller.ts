@@ -1865,9 +1865,16 @@ async function refreshEntries(query: string): Promise<void> {
         return;
       }
 
+      const homeRevision = homeSectionsRevision;
       const homeSections = await launcher.getHomeSections();
       void ensurePluginCatalogLoaded();
       if (token !== latestSearchToken) {
+        return;
+      }
+      if (homeRevision !== homeSectionsRevision) {
+        // A launch/pin change arrived during this fetch. Do not cache its older
+        // data as clean and lose the new recent entry until another action.
+        await refreshEntries("");
         return;
       }
 
@@ -1977,6 +1984,7 @@ async function executeSelected(index = selectedIndex, displayedEntry?: ResultEnt
     }
     markHomeSectionsDirty();
     if (!result.keepOpen) {
+      refreshDirtyHomeSectionsWhenVisible();
       return;
     }
     if (isPanelOpeningLaunchItem(selected.item)) {

@@ -71,6 +71,8 @@ export type LiteSnapLongCaptureSessionState = {
   failureReported: boolean;
   maskReady: boolean;
   maskFailureReason: string;
+  controlsReady: boolean;
+  controlsFailureReason: string;
   message: string;
   pollTimer: NodeJS.Timeout | null;
   pollDueAt: number;
@@ -185,6 +187,8 @@ export class LiteSnapLongCaptureCoordinator {
       failureReported: false,
       maskReady: false,
       maskFailureReason: "",
+      controlsReady: false,
+      controlsFailureReason: "",
       message,
       pollTimer: null,
       pollDueAt: 0,
@@ -567,6 +571,8 @@ export class LiteSnapLongCaptureCoordinator {
       exportMs: session.exportMs,
       maskReady: session.maskReady,
       maskState: session.maskReady ? "ready" : session.maskFailureReason || "hidden",
+      controlsReady: session.controlsReady,
+      controlsState: session.controlsReady ? "ready" : session.controlsFailureReason || "hidden",
       capturePath: "windows-native-region",
       ...extra
     };

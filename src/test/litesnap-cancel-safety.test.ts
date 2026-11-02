@@ -117,7 +117,7 @@ test("long capture starts when optional global Escape is unavailable and reports
     },
     tryRegisterLongCaptureEscape: () => { manager.longCaptureEscapeRegistered = false; },
     longCaptureCoordinator: { createSession: () => ({ token: 1, phase: "capturing" }) },
-    longCaptureWindows: { open() {}, revealMask: async () => true, startWatch() {} },
+    longCaptureWindows: { open() {}, revealMask: async () => true, revealControls: async () => true, startWatch() {} },
     getOverlayState: async () => null,
     emitOverlayStateChanged: async () => {},
     keepLongCaptureWindowsVisible() {},

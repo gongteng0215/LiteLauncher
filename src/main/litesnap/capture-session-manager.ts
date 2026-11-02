@@ -1,6 +1,7 @@
 import {
   BrowserWindow,
   clipboard,
+  dialog,
   nativeImage,
   globalShortcut,
   screen,
@@ -91,6 +92,11 @@ export class LiteSnapCaptureSessionManager {
   private idleFrameCachePaused = false;
   private longCapture: LongCaptureSession | null = null;
   private longCaptureDisabledReason = "";
+  private readonly notifyLongCaptureUnavailable = (message: string): void => {
+    // Called only after cancelCapture has synchronously released desktop input.
+    void dialog.showMessageBox({ type: "warning", title: "长截图已停止", message })
+      .catch(error => console.warn("[litesnap] unavailable message failed", error));
+  };
   private readonly captureProvider: LiteSnapCaptureProvider;
   private readonly frameCacheService: LiteSnapFrameCacheService;
   private readonly imageService = new LiteSnapCaptureImageService();
@@ -559,6 +565,20 @@ export class LiteSnapCaptureSessionManager {
           this.disableLongCapture("长截图遮罩显示异常", session);
           return { ok: false, message: this.longCaptureDisabledReason };
         }
+        if (!this.isCurrentLongCapture(longCapture, session)) return { ok: false, message: "长截图已取消。", cancelled: true };
+        stage = "显示长截图控制条";
+        longCapture.controlsReady = await this.longCaptureWindows.revealControls(
+          session.display,
+          () => this.isCurrentLongCapture(longCapture, session) && longCapture.phase === "capturing"
+        );
+        if (!this.isCurrentLongCapture(longCapture, session) || longCapture.phase !== "capturing") {
+          return { ok: false, message: "长截图已结束或取消。", cancelled: true };
+        }
+        if (!longCapture.controlsReady) {
+          longCapture.controlsFailureReason = "controls-not-visible";
+          this.disableLongCapture("长截图控制条未能正常显示", session);
+          return { ok: false, message: this.longCaptureDisabledReason };
+        }
         // Establish the stitch baseline only after Windows has applied display
         // affinity to the mask, guide, and controller. Comparing the pre-overlay
         // frame with the first protected composite can otherwise look like a fake
@@ -618,6 +638,7 @@ export class LiteSnapCaptureSessionManager {
     this.longCaptureDisabledReason = `${reason}。长截图已停用，请使用普通截图；重启应用后可重新检查。`;
     // cancelCapture releases input synchronously, before any diagnostic/IPC await.
     void this.cancelCapture().catch((error) => console.warn("[litesnap] emergency cleanup diagnostics failed", error));
+    this.notifyLongCaptureUnavailable?.(this.longCaptureDisabledReason);
     this.reportError?.({ scope: "main", level: "error", message: "长截图异常，已停用", context: "litesnap-long-capture-disabled", detail: reason });
   }
 
