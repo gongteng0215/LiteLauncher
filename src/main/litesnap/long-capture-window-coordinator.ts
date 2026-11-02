@@ -38,8 +38,8 @@ export class LiteSnapLongCaptureWindowCoordinator {
     this.stopWatch();
     this.maskReady = false;
     this.onUnexpectedClose = onUnexpectedClose ?? null;
-    this.showGuide(display, selection);
-    this.showController(display, selection);
+    this.prepareGuide(display, selection);
+    this.prepareController(display, selection);
     // A native HWND existing is not sufficient: the visible controls and their
     // preload bridge must finish loading before startup can report success.
     await Promise.all([this.guideWindow!, this.controllerWindow!].map(async window => {
@@ -115,6 +115,48 @@ export class LiteSnapLongCaptureWindowCoordinator {
     return true;
   }
 
+  public async revealControls(display: Display, isSessionActive: () => boolean): Promise<boolean> {
+    const guide = this.guideWindow;
+    const controller = this.controllerWindow;
+    if (!isSessionActive() || !guide || !controller || guide.isDestroyed() || controller.isDestroyed()) return false;
+
+    // One presentation after the full-screen mask, never periodic focus/raise.
+    guide.setOpacity(1);
+    guide.setIgnoreMouseEvents(false);
+    guide.setAlwaysOnTop(true, "screen-saver");
+    guide.showInactive();
+    guide.moveTop();
+    controller.setOpacity(1);
+    controller.setIgnoreMouseEvents(false);
+    controller.setAlwaysOnTop(true, "screen-saver");
+    controller.show();
+    controller.moveTop();
+
+    const painted = await evaluateLiteSnapWindowScript(controller, `new Promise(resolve => {
+      const panel = document.querySelector("main");
+      const buttons = ["copy", "finish", "cancel"].map(id => document.getElementById(id));
+      const visible = node => {
+        if (!node) return false;
+        const bounds = node.getBoundingClientRect();
+        const style = getComputedStyle(node);
+        return bounds.width > 0 && bounds.height > 0 && style.display !== "none" &&
+          style.visibility === "visible" && Number(style.opacity) > 0;
+      };
+      setTimeout(() => resolve(visible(panel) && buttons.every(visible)), 48);
+    })`, 1000).catch(() => false);
+
+    if (!isSessionActive() || guide !== this.guideWindow || controller !== this.controllerWindow ||
+        guide.isDestroyed() || controller.isDestroyed()) return false;
+    const bounds = controller.getBounds();
+    const workArea = display.workArea;
+    const onScreen = bounds.width > 0 && bounds.height > 0 &&
+      bounds.x >= workArea.x && bounds.y >= workArea.y &&
+      bounds.x + bounds.width <= workArea.x + workArea.width &&
+      bounds.y + bounds.height <= workArea.y + workArea.height;
+    return painted === true && onScreen && controller.isVisible() && !controller.isMinimized() &&
+      controller.getOpacity() > 0 && guide.isVisible() && !guide.isMinimized();
+  }
+
   public startWatch(
     overlayWindow: BrowserWindow,
     isSessionActive: () => boolean,
@@ -142,8 +184,8 @@ export class LiteSnapLongCaptureWindowCoordinator {
   public beginScrollRelay(): BrowserWindow | null {
     const guide = this.guideWindow;
     if (!guide || guide.isDestroyed()) return null;
-    // The guide owns focus for Esc. Yield foreground input routing while the
-    // native wheel batch runs, otherwise Windows can send it back to the guide.
+    // Yield guide hit testing while the native wheel batch runs, otherwise
+    // Windows can send the wheel straight back to the guide.
     guide.setIgnoreMouseEvents(true);
     guide.setFocusable(false);
     return guide;
@@ -154,6 +196,8 @@ export class LiteSnapLongCaptureWindowCoordinator {
     guide.setFocusable(true);
     guide.setIgnoreMouseEvents(false);
     guide.setAlwaysOnTop(true, "screen-saver");
+    const controller = this.controllerWindow;
+    if (controller && !controller.isDestroyed() && controller.isVisible()) controller.moveTop();
     // Restoring wheel hit testing must not steal keyboard focus.
   }
 
@@ -194,7 +238,7 @@ export class LiteSnapLongCaptureWindowCoordinator {
     });
   }
 
-  private showController(display: Display, selection: LiteSnapOverlaySelection): void {
+  private prepareController(display: Display, selection: LiteSnapOverlaySelection): void {
     let controller = this.controllerWindow;
     if (!controller || controller.isDestroyed()) {
       controller = createLiteSnapLongCaptureController(display);
@@ -240,13 +284,11 @@ export class LiteSnapLongCaptureWindowCoordinator {
     });
     controller.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
     // Apply after positioning: Windows can reset the initial topmost flag
-    // while creating/positioning a transparent helper. Do this only on open.
+    // while creating/positioning a helper. Do this only on open.
     controller.setAlwaysOnTop(true, "screen-saver");
-    controller.showInactive();
-    controller.moveTop();
   }
 
-  private showGuide(display: Display, selection: LiteSnapOverlaySelection): void {
+  private prepareGuide(display: Display, selection: LiteSnapOverlaySelection): void {
     const bounds = {
       x: display.bounds.x + selection.x,
       y: display.bounds.y + selection.y,
@@ -283,8 +325,5 @@ export class LiteSnapLongCaptureWindowCoordinator {
     guide.setIgnoreMouseEvents(false);
     guide.setAlwaysOnTop(true, "screen-saver");
     guide.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-    guide.showInactive();
-    guide.focus();
-    guide.moveTop();
   }
 }

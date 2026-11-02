@@ -64,11 +64,33 @@ function clearSearchInputDebounceTimer(): void {
   }
 }
 
+let homeSectionsRevision = 0;
+let dirtyHomeRefreshInFlight: Promise<void> | null = null;
+
 function markHomeSectionsDirty(): void {
+  homeSectionsRevision++;
   homeSectionsDirty = true;
   // Keep the last rendered snapshot for synchronous hide/show restoration.
   // Dirty data must be refreshed, but its still-visible tiles need their
   // matching entries until that refresh commits a new home view.
+}
+
+function refreshDirtyHomeSectionsWhenVisible(): void {
+  if (!homeSectionsDirty || dirtyHomeRefreshInFlight || document.hidden || mode !== "search" ||
+      currentQuery.trim() || input.value.trim() || pinnedManageMode || commandCenterUi.isSettingsOverlayOpen()) {
+    return;
+  }
+  const request = refreshEntries("");
+  const requestToken = latestSearchToken;
+  dirtyHomeRefreshInFlight = request;
+  void request.finally(() => {
+    if (dirtyHomeRefreshInFlight === request) dirtyHomeRefreshInFlight = null;
+    // A synchronous hide/show reset can invalidate this fetch after focus.
+    // Retry only that cancellation, never a failed fetch in a tight loop.
+    if (homeSectionsDirty && requestToken !== latestSearchToken) refreshDirtyHomeSectionsWhenVisible();
+  }).catch(() => {
+    // refreshEntries reports its own failures; retain the dirty flag for retry.
+  });
 }
 
 function cacheHomeSectionsSnapshot(statusText: string): void {
@@ -752,6 +774,7 @@ function registerEvents(): void {
   const launcher = getLauncherApi();
   if (launcher?.onFocusInput) {
     launcher.onFocusInput(() => {
+      refreshDirtyHomeSectionsWhenVisible();
       if (document.activeElement === input) {
         return;
       }
@@ -786,6 +809,7 @@ function registerEvents(): void {
   window.addEventListener("focus", () => {
     pushDebugLog("renderer window focus");
     syncWindowSizePreset(mode, false);
+    refreshDirtyHomeSectionsWhenVisible();
     if (pluginNativeInteractionLocked) {
       schedulePluginNativeInteractionRelease();
     }

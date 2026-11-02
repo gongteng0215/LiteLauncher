@@ -49,7 +49,9 @@ export function createLiteSnapLongCaptureController(display: Display): BrowserWi
     width: 360,
     height: 132,
     frame: false,
-    transparent: true,
+    // Only the guide/mask need per-pixel transparency. A normal opaque HWND
+    // gives the controls a stable first paint during the overlay handoff.
+    transparent: false,
     backgroundColor: "#151023",
     show: false,
     resizable: false,
