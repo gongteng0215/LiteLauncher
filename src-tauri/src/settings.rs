@@ -25,7 +25,7 @@ impl AppSettings {
         let accent = db
             .get_setting("accent")
             .filter(|v| is_valid_hex_color(v))
-            .unwrap_or_else(|| "#2563eb".to_string());
+            .unwrap_or_else(|| "#9333ea".to_string());
         let result_limit = db
             .get_setting("result_limit")
             .and_then(|v| v.parse::<usize>().ok())
@@ -69,7 +69,7 @@ impl AppSettings {
         let accent = if is_valid_hex_color(&self.accent) {
             self.accent.clone()
         } else {
-            "#2563eb".to_string()
+            "#9333ea".to_string()
         };
         let result_limit = self.result_limit.clamp(5, 100);
         let recent_limit = self.recent_limit.clamp(5, 50);
