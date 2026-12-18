@@ -1,0 +1,429 @@
+import { invoke } from "@tauri-apps/api/core";
+import { useCallback, useEffect, useState } from "react";
+import { interpolate, type Messages } from "../i18n";
+import type { AppSettings, ErrorLogEntry, ThemeMode } from "../types";
+
+type TabId = "appearance" | "search" | "system" | "logs";
+
+const ACCENT_PRESETS = ["#2563eb", "#4f46e5", "#059669", "#e11d48", "#d97706", "#0891b2"];
+
+interface SettingsPanelProps {
+  t: Messages;
+  settings: AppSettings;
+  shortcut: string | null;
+  everythingRunning: boolean;
+  totalIndexed: number;
+  indexing: boolean;
+  onUpdate: (next: AppSettings) => void;
+  onReindex: () => void;
+  onPickPin: (pickFolder: boolean) => void;
+  onRefreshEverything: () => void;
+  onToast: (msg: string) => void;
+  onClose: () => void;
+}
+
+export function SettingsPanel({
+  t,
+  settings,
+  shortcut,
+  everythingRunning,
+  totalIndexed,
+  indexing,
+  onUpdate,
+  onReindex,
+  onPickPin,
+  onRefreshEverything,
+  onToast,
+  onClose,
+}: SettingsPanelProps) {
+  const [tab, setTab] = useState<TabId>("appearance");
+  const [logs, setLogs] = useState<ErrorLogEntry[]>([]);
+
+  const loadLogs = useCallback(() => {
+    invoke<ErrorLogEntry[]>("get_error_logs", { limit: 100 })
+      .then((list) => setLogs(list))
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (tab === "logs") loadLogs();
+    if (tab === "search") onRefreshEverything();
+  }, [tab, loadLogs, onRefreshEverything]);
+
+  const togglePlugin = (id: string) => {
+    const disabled = new Set(settings.disabledPlugins);
+    if (disabled.has(id)) disabled.delete(id);
+    else disabled.add(id);
+    onUpdate({ ...settings, disabledPlugins: Array.from(disabled) });
+  };
+
+  const tabs: { id: TabId; label: string }[] = [
+    { id: "appearance", label: t.settings.tabAppearance },
+    { id: "search", label: t.settings.tabSearch },
+    { id: "system", label: t.settings.tabSystem },
+    { id: "logs", label: t.settings.tabLogs },
+  ];
+
+  const themeOptions: { value: ThemeMode; label: string }[] = [
+    { value: "system", label: t.settings.themeSystem },
+    { value: "light", label: t.settings.themeLight },
+    { value: "dark", label: t.settings.themeDark },
+  ];
+
+  return (
+    <div className="flex h-full flex-col bg-[var(--bg)] text-[var(--fg)]">
+      {/* Header */}
+      <header className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--surface)] px-4 py-3">
+        <div className="flex items-center gap-3">
+          <h1 data-tauri-drag-region className="text-sm font-semibold">
+            {t.settings.title}
+          </h1>
+          <nav className="flex items-center gap-1 rounded-lg bg-[var(--surface-subtle)] p-0.5 text-xs">
+            {tabs.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setTab(item.id)}
+                className={`rounded-md px-2.5 py-1 cursor-pointer transition-colors ${
+                  tab === item.id
+                    ? "bg-[var(--surface)] font-medium text-[var(--fg)] shadow-xs"
+                    : "text-[var(--fg-muted)] hover:text-[var(--fg)]"
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </nav>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          className="rounded-md border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-1 text-xs text-[var(--fg)] hover:opacity-85 cursor-pointer"
+        >
+          {t.settings.back}
+        </button>
+      </header>
+
+      {/* Body */}
+      <main className="flex-1 overflow-y-auto p-4 space-y-3 text-xs">
+        {tab === "appearance" && (
+          <>
+            <div className="flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5">
+              <div>
+                <div className="text-sm font-medium">{t.settings.language}</div>
+                <div className="text-[var(--fg-muted)] mt-0.5">{t.settings.languageDesc}</div>
+              </div>
+              <div className="flex items-center gap-1 rounded-lg bg-[var(--surface-subtle)] p-0.5">
+                {[
+                  { code: "zh-CN", label: "简体中文" },
+                  { code: "en-US", label: "English" },
+                ].map((opt) => (
+                  <button
+                    key={opt.code}
+                    type="button"
+                    onClick={() => onUpdate({ ...settings, locale: opt.code })}
+                    className={`rounded-md px-2.5 py-1 cursor-pointer ${
+                      settings.locale === opt.code
+                        ? "bg-[var(--accent)] text-white font-medium"
+                        : "text-[var(--fg-muted)] hover:text-[var(--fg)]"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5">
+              <div className="text-sm font-medium">{t.settings.theme}</div>
+              <div className="flex items-center gap-1 rounded-lg bg-[var(--surface-subtle)] p-0.5">
+                {themeOptions.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => onUpdate({ ...settings, theme: opt.value })}
+                    className={`rounded-md px-2.5 py-1 cursor-pointer ${
+                      settings.theme === opt.value
+                        ? "bg-[var(--accent)] text-white font-medium"
+                        : "text-[var(--fg-muted)] hover:text-[var(--fg)]"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5">
+              <div className="text-sm font-medium">{t.settings.accent}</div>
+              <div className="flex items-center gap-2">
+                {ACCENT_PRESETS.map((hex) => (
+                  <button
+                    key={hex}
+                    type="button"
+                    onClick={() => onUpdate({ ...settings, accent: hex })}
+                    aria-label={hex}
+                    style={{ backgroundColor: hex }}
+                    className={`h-6 w-6 rounded-full cursor-pointer transition-transform ${
+                      settings.accent.toLowerCase() === hex
+                        ? "ring-2 ring-offset-2 ring-offset-[var(--surface)] ring-[var(--fg)] scale-110"
+                        : "opacity-80 hover:opacity-100"
+                    }`}
+                  />
+                ))}
+                <input
+                  type="color"
+                  value={settings.accent}
+                  onChange={(e) => onUpdate({ ...settings, accent: e.target.value })}
+                  className="h-6 w-7 cursor-pointer rounded border border-[var(--border)] bg-transparent p-0"
+                />
+              </div>
+            </div>
+          </>
+        )}
+
+        {tab === "search" && (
+          <>
+            <label className="flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5 cursor-pointer">
+              <div className="min-w-0 pr-3">
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-medium">{t.settings.everything}</span>
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                      everythingRunning
+                        ? "bg-[var(--success)]/15 text-[var(--success)]"
+                        : "bg-[var(--surface-subtle)] text-[var(--fg-muted)]"
+                    }`}
+                  >
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        everythingRunning ? "bg-[var(--success)]" : "bg-[var(--fg-muted)]"
+                      }`}
+                    />
+                    {everythingRunning ? t.settings.statusRunning : t.settings.statusStopped}
+                  </span>
+                </div>
+                <div className="text-[var(--fg-muted)] mt-0.5">{t.settings.everythingDesc}</div>
+              </div>
+              <input
+                type="checkbox"
+                checked={settings.enableEverything}
+                onChange={(e) => onUpdate({ ...settings, enableEverything: e.target.checked })}
+                className="h-4 w-4 accent-[var(--accent)] cursor-pointer"
+              />
+            </label>
+
+            <label className="flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5 cursor-pointer">
+              <div className="pr-3">
+                <div className="text-sm font-medium">{t.settings.windowSwitch}</div>
+                <div className="text-[var(--fg-muted)] mt-0.5">{t.settings.windowSwitchDesc}</div>
+              </div>
+              <input
+                type="checkbox"
+                checked={settings.enableWindowSwitch}
+                onChange={(e) => onUpdate({ ...settings, enableWindowSwitch: e.target.checked })}
+                className="h-4 w-4 accent-[var(--accent)] cursor-pointer"
+              />
+            </label>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-medium">{t.settings.resultLimit}</span>
+                  <span className="font-mono">{settings.resultLimit}</span>
+                </div>
+                <input
+                  type="range"
+                  min={5}
+                  max={100}
+                  step={5}
+                  value={settings.resultLimit}
+                  onChange={(e) =>
+                    onUpdate({ ...settings, resultLimit: Number(e.target.value) })
+                  }
+                  className="w-full accent-[var(--accent)]"
+                />
+              </div>
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-medium">{t.settings.recentLimit}</span>
+                  <span className="font-mono">{settings.recentLimit}</span>
+                </div>
+                <input
+                  type="range"
+                  min={5}
+                  max={50}
+                  step={1}
+                  value={settings.recentLimit}
+                  onChange={(e) =>
+                    onUpdate({ ...settings, recentLimit: Number(e.target.value) })
+                  }
+                  className="w-full accent-[var(--accent)]"
+                />
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5 space-y-2.5">
+              <div className="text-sm font-medium">{t.settings.builtinPlugins}</div>
+              {[
+                {
+                  id: "calculator",
+                  name: t.settings.pluginCalculator,
+                  desc: t.settings.pluginCalculatorDesc,
+                },
+                {
+                  id: "web-search",
+                  name: t.settings.pluginWebSearch,
+                  desc: t.settings.pluginWebSearchDesc,
+                },
+              ].map((plugin) => (
+                <label
+                  key={plugin.id}
+                  className="flex items-center justify-between rounded-lg bg-[var(--surface-subtle)] px-3 py-2 cursor-pointer"
+                >
+                  <div>
+                    <div className="font-medium">{plugin.name}</div>
+                    <div className="text-[var(--fg-muted)]">{plugin.desc}</div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={!settings.disabledPlugins.includes(plugin.id)}
+                    onChange={() => togglePlugin(plugin.id)}
+                    className="h-4 w-4 accent-[var(--accent)] cursor-pointer"
+                  />
+                </label>
+              ))}
+            </div>
+          </>
+        )}
+
+        {tab === "system" && (
+          <>
+            <label className="flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5 cursor-pointer">
+              <div>
+                <div className="text-sm font-medium">{t.settings.autostart}</div>
+                <div className="text-[var(--fg-muted)] mt-0.5">{t.settings.autostartDesc}</div>
+              </div>
+              <input
+                type="checkbox"
+                checked={settings.autostart}
+                onChange={(e) => onUpdate({ ...settings, autostart: e.target.checked })}
+                className="h-4 w-4 accent-[var(--accent)] cursor-pointer"
+              />
+            </label>
+
+            <div className="flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5">
+              <div>
+                <div className="text-sm font-medium">{t.settings.shortcut}</div>
+                <div className="text-[var(--fg-muted)] mt-0.5">{t.settings.shortcutDesc}</div>
+              </div>
+              <kbd className="rounded-md border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-1 font-mono text-xs font-medium">
+                {shortcut ?? t.settings.shortcutUnbound}
+              </kbd>
+            </div>
+
+            <div className="flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5 gap-3">
+              <div>
+                <div className="text-sm font-medium">{t.settings.customPins}</div>
+                <div className="text-[var(--fg-muted)] mt-0.5">{t.settings.customPinsDesc}</div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onPickPin(false)}
+                  className="rounded-md border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-1.5 font-medium hover:opacity-85 cursor-pointer"
+                >
+                  {t.home.pinFile}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onPickPin(true)}
+                  className="rounded-md border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-1.5 font-medium hover:opacity-85 cursor-pointer"
+                >
+                  {t.home.pinFolder}
+                </button>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5">
+              <div>
+                <div className="text-sm font-medium">{t.settings.indexSection}</div>
+                <div className="text-[var(--fg-muted)] mt-0.5">
+                  {indexing
+                    ? t.footer.indexing
+                    : interpolate(t.footer.indexed, { count: totalIndexed })}
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={indexing}
+                onClick={onReindex}
+                className="rounded-md bg-[var(--accent)] px-3 py-1.5 font-medium text-white hover:opacity-90 disabled:opacity-50 cursor-pointer"
+              >
+                {t.footer.reindex}
+              </button>
+            </div>
+          </>
+        )}
+
+        {tab === "logs" && (
+          <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] overflow-hidden">
+            <div className="flex items-center justify-between border-b border-[var(--border)] px-3.5 py-2.5">
+              <span className="font-medium">
+                {t.settings.tabLogs} ({logs.length})
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={loadLogs}
+                  className="rounded border border-[var(--border)] bg-[var(--surface-subtle)] px-2 py-1 hover:opacity-85 cursor-pointer"
+                >
+                  {t.settings.logsRefresh}
+                </button>
+                <button
+                  type="button"
+                  disabled={logs.length === 0}
+                  onClick={() => {
+                    invoke("clear_error_logs")
+                      .then(() => {
+                        setLogs([]);
+                        onToast(t.toast.logsCleared);
+                      })
+                      .catch(() => {});
+                  }}
+                  className="rounded border border-[var(--border)] px-2 py-1 text-[var(--danger)] hover:bg-[var(--surface-subtle)] disabled:opacity-40 cursor-pointer"
+                >
+                  {t.settings.logsClear}
+                </button>
+              </div>
+            </div>
+            {logs.length === 0 ? (
+              <div className="p-8 text-center text-[var(--fg-muted)]">{t.settings.logsEmpty}</div>
+            ) : (
+              <div className="divide-y divide-[var(--border)] max-h-72 overflow-y-auto">
+                {logs.map((entry) => (
+                  <div key={entry.id} className="px-3.5 py-2 space-y-0.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="rounded bg-[var(--surface-subtle)] px-1.5 py-0.5 font-mono text-[11px] font-medium">
+                        {entry.source}
+                      </span>
+                      <span className="font-mono text-[11px] text-[var(--fg-muted)]">
+                        {new Date(entry.createdAt * 1000).toLocaleString()}
+                      </span>
+                    </div>
+                    <div className="text-xs font-medium break-all">{entry.message}</div>
+                    {entry.detail && (
+                      <div className="text-[11px] text-[var(--fg-muted)] break-all">
+                        {entry.detail}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}

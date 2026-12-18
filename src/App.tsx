@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActionPanel, buildActionsForItem } from "./components/ActionPanel";
+import { SettingsPanel } from "./components/SettingsPanel";
 import {
   getMessages,
   interpolate,
@@ -11,6 +12,7 @@ import {
 } from "./i18n";
 import type {
   ActionKind,
+  AppSettings,
   ExecuteResponse,
   HomeData,
   LaunchItem,
@@ -18,17 +20,52 @@ import type {
   ShellState,
 } from "./types";
 
-function ItemGlyph({ item }: { item: LaunchItem }) {
-  if (item.providerId === "calculator") {
-    return <span className="font-mono text-xs font-bold">=</span>;
+const DEFAULT_SETTINGS: AppSettings = {
+  locale: "zh-CN",
+  theme: "system",
+  accent: "#2563eb",
+  resultLimit: 30,
+  recentLimit: 12,
+  enableEverything: true,
+  enableWindowSwitch: true,
+  disabledPlugins: [],
+  autostart: false,
+};
+
+function ItemIcon({ item, iconUrl, active }: { item: LaunchItem; iconUrl?: string; active: boolean }) {
+  if (iconUrl) {
+    return (
+      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--surface-subtle)]/70">
+        <img src={iconUrl} alt="" className="h-5 w-5 object-contain" draggable={false} />
+      </div>
+    );
   }
-  const letter = (item.title.trim()[0] ?? "?").toUpperCase();
-  return <span className="text-xs font-semibold">{letter}</span>;
+  const glyph =
+    item.providerId === "calculator"
+      ? "="
+      : (item.title.trim()[0] ?? "?").toUpperCase();
+  return (
+    <div
+      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${
+        active
+          ? "border-[var(--accent)]/30 bg-[var(--accent)] text-white"
+          : "border-[var(--border)] bg-[var(--surface-subtle)] text-[var(--fg-muted)]"
+      }`}
+    >
+      <span className={item.providerId === "calculator" ? "font-mono text-xs font-bold" : "text-xs font-semibold"}>
+        {glyph}
+      </span>
+    </div>
+  );
 }
 
 export default function App() {
-  const [locale, setLocale] = useState<Locale>(() => normalizeLocale(navigator.language));
+  const [settings, setSettings] = useState<AppSettings>(() => ({
+    ...DEFAULT_SETTINGS,
+    locale: normalizeLocale(navigator.language),
+  }));
   const [shortcut, setShortcut] = useState<string | null>("Ctrl+Space");
+  const [everythingRunning, setEverythingRunning] = useState(false);
   const [query, setQuery] = useState("");
   const [home, setHome] = useState<HomeData>({
     pinned: [],
@@ -37,16 +74,20 @@ export default function App() {
     indexing: false,
   });
   const [results, setResults] = useState<LaunchItem[]>([]);
+  const [iconMap, setIconMap] = useState<Record<string, string>>({});
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [actionsOpen, setActionsOpen] = useState(false);
   const [actionIndex, setActionIndex] = useState(0);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const requestIdRef = useRef(0);
+  const requestedIconsRef = useRef<Set<string>>(new Set());
   const toastTimerRef = useRef<number | null>(null);
 
+  const locale: Locale = normalizeLocale(settings.locale);
   const t = getMessages(locale);
 
   const showToast = useCallback((msg: string) => {
@@ -63,39 +104,53 @@ export default function App() {
       .catch(() => {});
   }, []);
 
-  const runSearch = useCallback((rawQuery: string) => {
-    const nextId = ++requestIdRef.current;
-    if (!rawQuery.trim()) {
-      invoke("cancel_search", { nextId }).catch(() => {});
-      setResults([]);
-      setSelectedIndex(0);
-      return;
-    }
-    invoke<SearchResponse>("search_items", {
-      query: rawQuery,
-      requestId: nextId,
-      limit: 30,
-    })
-      .then((res) => {
-        if (res.cancelled || res.requestId !== requestIdRef.current) return;
-        setResults(res.items);
-        setSelectedIndex(0);
-        setHome((prev) => ({ ...prev, totalIndexed: res.totalIndexed }));
-      })
+  const refreshEverything = useCallback(() => {
+    invoke<boolean>("get_everything_status")
+      .then((running) => setEverythingRunning(running))
       .catch(() => {});
   }, []);
 
+  const runSearch = useCallback(
+    (rawQuery: string) => {
+      const nextId = ++requestIdRef.current;
+      if (!rawQuery.trim()) {
+        invoke("cancel_search", { nextId }).catch(() => {});
+        setResults([]);
+        setSelectedIndex(0);
+        return;
+      }
+      invoke<SearchResponse>("search_items", {
+        query: rawQuery,
+        requestId: nextId,
+        limit: settings.resultLimit,
+      })
+        .then((res) => {
+          if (res.cancelled || res.requestId !== requestIdRef.current) return;
+          setResults(res.items);
+          setSelectedIndex(0);
+          setHome((prev) => ({ ...prev, totalIndexed: res.totalIndexed }));
+        })
+        .catch(() => {});
+    },
+    [settings.resultLimit]
+  );
+
+  // Sync language, theme, and accent CSS variables.
   useEffect(() => {
-    document.documentElement.lang = locale;
-  }, [locale]);
+    const root = document.documentElement;
+    root.lang = locale;
+    root.setAttribute("data-theme", settings.theme);
+    root.style.setProperty("--accent", settings.accent);
+  }, [locale, settings.theme, settings.accent]);
 
   useEffect(() => {
     let active = true;
     invoke<ShellState>("get_shell_state")
       .then((state) => {
         if (!active) return;
-        setLocale(normalizeLocale(state.locale));
+        setSettings(state.settings);
         setShortcut(state.shortcut);
+        setEverythingRunning(state.everythingRunning);
         setHome((prev) => ({
           ...prev,
           totalIndexed: state.totalIndexed,
@@ -108,19 +163,26 @@ export default function App() {
     const unlistenPromises = [
       listen("launcher:shown", () => {
         refreshHome();
+        refreshEverything();
         requestAnimationFrame(() => inputRef.current?.focus());
       }),
       listen("launcher:hidden", () => {
         setActionsOpen(false);
+        setSettingsOpen(false);
         setQuery("");
         setResults([]);
         setSelectedIndex(0);
       }),
       listen<string>("locale:changed", (event) => {
-        setLocale(normalizeLocale(event.payload));
+        setSettings((prev) => ({ ...prev, locale: normalizeLocale(event.payload) }));
         refreshHome();
       }),
+      listen<AppSettings>("launcher:settings-updated", (event) => {
+        setSettings(event.payload);
+      }),
       listen<number>("launcher:catalog-updated", (event) => {
+        requestedIconsRef.current.clear();
+        setIconMap({});
         setHome((prev) => ({ ...prev, totalIndexed: event.payload, indexing: false }));
         refreshHome();
       }),
@@ -137,18 +199,44 @@ export default function App() {
         promise.then((unlisten) => unlisten()).catch(() => {});
       }
     };
-  }, [refreshHome]);
+  }, [refreshHome, refreshEverything]);
 
-  // Re-run search whenever query or locale changes.
+  // Re-run search when query or search-affecting settings change.
   useEffect(() => {
     runSearch(query);
-  }, [query, locale, runSearch]);
+  }, [
+    query,
+    locale,
+    settings.enableEverything,
+    settings.enableWindowSwitch,
+    settings.disabledPlugins,
+    runSearch,
+  ]);
 
   const isSearching = query.trim().length > 0;
   const visibleItems = useMemo(
     () => (isSearching ? results : [...home.pinned, ...home.recent]),
     [isSearching, results, home.pinned, home.recent]
   );
+
+  // Asynchronously fetch native Windows icons for visible items not yet cached.
+  useEffect(() => {
+    const missing: string[] = [];
+    for (const item of visibleItems) {
+      if (item.iconPath && !requestedIconsRef.current.has(item.iconPath)) {
+        requestedIconsRef.current.add(item.iconPath);
+        missing.push(item.iconPath);
+      }
+    }
+    if (missing.length === 0) return;
+    invoke<Record<string, string>>("get_item_icons", { paths: missing })
+      .then((fetched) => {
+        if (Object.keys(fetched).length > 0) {
+          setIconMap((prev) => ({ ...prev, ...fetched }));
+        }
+      })
+      .catch(() => {});
+  }, [visibleItems]);
 
   const clampedIndex =
     visibleItems.length === 0 ? 0 : Math.min(selectedIndex, visibleItems.length - 1);
@@ -165,8 +253,45 @@ export default function App() {
 
   const hideWindow = useCallback(() => {
     setActionsOpen(false);
+    setSettingsOpen(false);
     invoke("hide_window").catch(() => {});
   }, []);
+
+  const updateSettings = useCallback(
+    (next: AppSettings) => {
+      setSettings(next);
+      invoke<AppSettings>("save_settings", { settings: next })
+        .then((saved) => setSettings(saved))
+        .catch((err) => {
+          showToast(`${t.toast.actionFailed}: ${String(err)}`);
+        });
+    },
+    [showToast, t]
+  );
+
+  const handleReindex = useCallback(() => {
+    setHome((prev) => ({ ...prev, indexing: true }));
+    invoke<ExecuteResponse>("rebuild_index")
+      .then((res) => {
+        if (res.messageKey) showToast(lookupKey(t, res.messageKey));
+      })
+      .catch(() => {});
+  }, [showToast, t]);
+
+  const handlePickPin = useCallback(
+    (pickFolder: boolean) => {
+      invoke<ExecuteResponse>("pick_and_pin_custom", { pickFolder })
+        .then((res) => {
+          if (res.messageKey) {
+            const label = lookupKey(t, res.messageKey);
+            showToast(res.messageDetail ? `${label}: ${res.messageDetail}` : label);
+          }
+          refreshHome();
+        })
+        .catch((err) => showToast(`${t.toast.actionFailed}: ${String(err)}`));
+    },
+    [refreshHome, showToast, t]
+  );
 
   const triggerAction = useCallback(
     (item: LaunchItem, kind: ActionKind) => {
@@ -177,6 +302,10 @@ export default function App() {
         query: query.trim() || null,
       })
         .then((res) => {
+          if (res.openSettings) {
+            setSettingsOpen(true);
+            return;
+          }
           if (res.messageKey) {
             const label = lookupKey(t, res.messageKey);
             showToast(res.messageDetail ? `${label}: ${res.messageDetail}` : label);
@@ -201,13 +330,23 @@ export default function App() {
     [triggerAction]
   );
 
-  const toggleLocale = () => {
-    const next: Locale = locale === "zh-CN" ? "en-US" : "zh-CN";
-    setLocale(next);
-    invoke("set_locale", { locale: next }).catch(() => {});
-  };
-
   const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.ctrlKey && e.key === ",") {
+      e.preventDefault();
+      setActionsOpen(false);
+      setSettingsOpen((v) => !v);
+      return;
+    }
+
+    if (settingsOpen) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setSettingsOpen(false);
+        requestAnimationFrame(() => inputRef.current?.focus());
+      }
+      return;
+    }
+
     if (actionsOpen) {
       if (e.key === "Escape" || (e.ctrlKey && e.key.toLowerCase() === "k")) {
         e.preventDefault();
@@ -256,9 +395,39 @@ export default function App() {
     }
   };
 
+  if (settingsOpen) {
+    return (
+      <div className="h-full border border-[var(--border)]" onKeyDown={handleKeyDown}>
+        <SettingsPanel
+          t={t}
+          settings={settings}
+          shortcut={shortcut}
+          everythingRunning={everythingRunning}
+          totalIndexed={home.totalIndexed}
+          indexing={home.indexing}
+          onUpdate={updateSettings}
+          onReindex={handleReindex}
+          onPickPin={handlePickPin}
+          onRefreshEverything={refreshEverything}
+          onToast={showToast}
+          onClose={() => {
+            setSettingsOpen(false);
+            requestAnimationFrame(() => inputRef.current?.focus());
+          }}
+        />
+        {toast && (
+          <div className="pointer-events-none fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-lg bg-[var(--fg)] px-3 py-1.5 text-xs font-medium text-[var(--bg)] shadow-lg">
+            {toast}
+          </div>
+        )}
+      </div>
+    );
+  }
+
   const renderRow = (item: LaunchItem, flatIdx: number) => {
     const active = flatIdx === clampedIndex;
     const typeLabel = t.types[item.itemType] ?? item.itemType;
+    const iconUrl = item.iconPath ? iconMap[item.iconPath] : undefined;
     return (
       <button
         key={`${item.providerId}:${item.id}:${flatIdx}`}
@@ -278,15 +447,7 @@ export default function App() {
             : "text-[var(--fg)] hover:bg-[var(--surface-subtle)]"
         }`}
       >
-        <div
-          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${
-            active
-              ? "border-[var(--accent)]/30 bg-[var(--accent)] text-white"
-              : "border-[var(--border)] bg-[var(--surface-subtle)] text-[var(--fg-muted)]"
-          }`}
-        >
-          <ItemGlyph item={item} />
-        </div>
+        <ItemIcon item={item} iconUrl={iconUrl} active={active} />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
             <span className="truncate text-sm font-medium">{item.title}</span>
@@ -311,7 +472,7 @@ export default function App() {
       onKeyDown={handleKeyDown}
     >
       {/* Search header */}
-      <header className="flex items-center gap-2.5 border-b border-[var(--border)] bg-[var(--surface)] px-4 py-3">
+      <header className="flex items-center gap-2 border-b border-[var(--border)] bg-[var(--surface)] px-4 py-3">
         <svg
           data-tauri-drag-region
           className="h-4.5 w-4.5 shrink-0 cursor-grab text-[var(--fg-muted)]"
@@ -352,15 +513,19 @@ export default function App() {
           </button>
         )}
 
-        <div data-tauri-drag-region className="h-5 w-2 shrink-0" />
+        <div data-tauri-drag-region className="h-5 w-1.5 shrink-0" />
 
         <button
           type="button"
-          onClick={toggleLocale}
-          title={t.header.switchLanguage}
-          className="rounded-md border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-1 text-xs font-medium text-[var(--fg)] hover:opacity-85 cursor-pointer"
+          onClick={() => setSettingsOpen(true)}
+          title={t.header.openSettings}
+          aria-label={t.header.openSettings}
+          className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--fg-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--fg)] cursor-pointer"
         >
-          {locale === "zh-CN" ? "EN" : "中文"}
+          <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+          </svg>
         </button>
 
         <button
@@ -391,8 +556,26 @@ export default function App() {
           <div className="space-y-3">
             {home.pinned.length > 0 && (
               <section>
-                <div className="px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--fg-muted)]">
-                  {t.home.pinned}
+                <div className="flex items-center justify-between px-3 py-1">
+                  <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--fg-muted)]">
+                    {t.home.pinned}
+                  </span>
+                  <div className="flex items-center gap-2 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => handlePickPin(false)}
+                      className="text-[var(--accent)] hover:underline cursor-pointer"
+                    >
+                      {t.home.pinFile}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handlePickPin(true)}
+                      className="text-[var(--accent)] hover:underline cursor-pointer"
+                    >
+                      {t.home.pinFolder}
+                    </button>
+                  </div>
                 </div>
                 <div className="space-y-0.5">
                   {home.pinned.map((item, idx) => renderRow(item, idx))}
@@ -423,6 +606,22 @@ export default function App() {
                 <li>• {t.home.tipScope}</li>
                 <li>• {t.home.tipActions}</li>
               </ul>
+              <div className="flex items-center gap-2 pt-1 text-xs">
+                <button
+                  type="button"
+                  onClick={() => handlePickPin(false)}
+                  className="rounded-md border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-1 hover:opacity-85 cursor-pointer"
+                >
+                  {t.home.pinFile}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handlePickPin(true)}
+                  className="rounded-md border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-1 hover:opacity-85 cursor-pointer"
+                >
+                  {t.home.pinFolder}
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -442,18 +641,17 @@ export default function App() {
           <button
             type="button"
             disabled={home.indexing}
-            onClick={() => {
-              setHome((prev) => ({ ...prev, indexing: true }));
-              invoke<ExecuteResponse>("rebuild_index")
-                .then((res) => {
-                  if (res.messageKey) showToast(lookupKey(t, res.messageKey));
-                })
-                .catch(() => {});
-            }}
+            onClick={handleReindex}
             className="text-xs text-[var(--accent)] hover:underline disabled:opacity-45 cursor-pointer"
           >
             {t.footer.reindex}
           </button>
+          {settings.enableEverything && everythingRunning && (
+            <span className="inline-flex items-center gap-1 text-[11px] text-[var(--success)]">
+              <span className="h-1.5 w-1.5 rounded-full bg-[var(--success)]" />
+              {t.footer.everythingOn}
+            </span>
+          )}
         </div>
 
         <div className="flex items-center gap-3 shrink-0">

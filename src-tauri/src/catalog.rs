@@ -152,13 +152,14 @@ pub fn scan_default_catalog() -> Vec<LaunchItem> {
                 id,
                 title,
                 subtitle: path_str.clone(),
-                target: path_str,
+                target: path_str.clone(),
                 item_type,
                 keywords,
                 pinned: false,
                 provider_id: "catalog".to_string(),
                 score: 0,
                 copy_value: None,
+                icon_path: Some(path_str),
             });
         }
     }

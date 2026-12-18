@@ -11,6 +11,7 @@ export interface LaunchItem {
   providerId: string;
   score: number;
   copyValue: string | null;
+  iconPath: string | null;
 }
 
 export type ActionKind =
@@ -20,7 +21,8 @@ export type ActionKind =
   | "copy_path"
   | "copy_value"
   | "pin"
-  | "unpin";
+  | "unpin"
+  | "close_window";
 
 export interface ActionOption {
   kind: ActionKind;
@@ -28,11 +30,27 @@ export interface ActionOption {
   shortcut?: string;
 }
 
+export type ThemeMode = "system" | "light" | "dark";
+
+export interface AppSettings {
+  locale: string;
+  theme: ThemeMode;
+  accent: string;
+  resultLimit: number;
+  recentLimit: number;
+  enableEverything: boolean;
+  enableWindowSwitch: boolean;
+  disabledPlugins: string[];
+  autostart: boolean;
+}
+
 export interface ShellState {
   locale: string;
   shortcut: string | null;
   totalIndexed: number;
   indexing: boolean;
+  everythingRunning: boolean;
+  settings: AppSettings;
 }
 
 export interface HomeData {
@@ -52,6 +70,15 @@ export interface SearchResponse {
 export interface ExecuteResponse {
   ok: boolean;
   hide: boolean;
+  openSettings: boolean;
   messageKey: string | null;
   messageDetail: string | null;
+}
+
+export interface ErrorLogEntry {
+  id: number;
+  source: string;
+  message: string;
+  detail: string | null;
+  createdAt: number;
 }

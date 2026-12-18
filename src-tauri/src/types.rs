@@ -52,6 +52,7 @@ pub struct LaunchItem {
     pub provider_id: String,
     pub score: i64,
     pub copy_value: Option<String>,
+    pub icon_path: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -64,6 +65,7 @@ pub enum ActionKind {
     CopyValue,
     Pin,
     Unpin,
+    CloseWindow,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -71,6 +73,7 @@ pub enum ActionKind {
 pub struct ExecuteResponse {
     pub ok: bool,
     pub hide: bool,
+    pub open_settings: bool,
     pub message_key: Option<String>,
     pub message_detail: Option<String>,
 }
@@ -80,6 +83,7 @@ impl ExecuteResponse {
         Self {
             ok: true,
             hide: true,
+            open_settings: false,
             message_key: None,
             message_detail: None,
         }
@@ -89,7 +93,18 @@ impl ExecuteResponse {
         Self {
             ok: true,
             hide: false,
+            open_settings: false,
             message_key: Some(message_key.to_string()),
+            message_detail: None,
+        }
+    }
+
+    pub fn ok_open_settings() -> Self {
+        Self {
+            ok: true,
+            hide: false,
+            open_settings: true,
+            message_key: None,
             message_detail: None,
         }
     }
@@ -98,6 +113,7 @@ impl ExecuteResponse {
         Self {
             ok: false,
             hide: false,
+            open_settings: false,
             message_key: Some(message_key.to_string()),
             message_detail: Some(detail.into()),
         }

@@ -9,6 +9,12 @@ export function buildActionsForItem(item: LaunchItem, t: Messages): ActionOption
     return options;
   }
 
+  if (item.itemType === "window") {
+    options.push({ kind: "open", label: t.actions.focusWindow, shortcut: "Enter" });
+    options.push({ kind: "close_window", label: t.actions.closeWindow });
+    return options;
+  }
+
   options.push({ kind: "open", label: t.actions.open, shortcut: "Enter" });
 
   const isFilesystem =

@@ -1949,8 +1949,10 @@ name = "litelauncher"
 version = "2.0.0-alpha.1"
 dependencies = [
  "arboard",
+ "base64 0.23.1",
  "meval",
  "pinyin",
+ "png",
  "rusqlite",
  "serde",
  "serde_json",

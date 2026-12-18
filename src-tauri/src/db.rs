@@ -150,17 +150,27 @@ impl Database {
         };
         stmt.query_map([], |row| {
             let item_type_raw: String = row.get(4)?;
+            let target: String = row.get(3)?;
+            let item_type = ItemType::from_str_lossy(&item_type_raw);
+            let icon_path = if matches!(item_type, ItemType::App | ItemType::File | ItemType::Folder)
+                && !target.starts_with("command:")
+            {
+                Some(target.clone())
+            } else {
+                None
+            };
             Ok(LaunchItem {
                 id: row.get(0)?,
                 title: row.get(1)?,
                 subtitle: row.get(2)?,
-                target: row.get(3)?,
-                item_type: ItemType::from_str_lossy(&item_type_raw),
+                target,
+                item_type,
                 keywords: row.get(5)?,
                 pinned: false,
                 provider_id: "catalog".to_string(),
                 score: 0,
                 copy_value: None,
+                icon_path,
             })
         })
         .ok()
@@ -294,7 +304,6 @@ impl Database {
         }
     }
 
-    #[allow(dead_code)]
     pub fn list_error_logs(&self, limit: i64) -> Vec<ErrorLogEntry> {
         let Ok(conn) = self.conn.lock() else {
             return Vec::new();
@@ -316,5 +325,11 @@ impl Database {
         .ok()
         .map(|rows| rows.filter_map(Result::ok).collect())
         .unwrap_or_default()
+    }
+
+    pub fn clear_error_logs(&self) -> rusqlite::Result<()> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.execute("DELETE FROM error_logs", [])?;
+        Ok(())
     }
 }
