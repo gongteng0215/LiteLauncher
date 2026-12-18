@@ -1,0 +1,39 @@
+{
+  "app": {
+    "name": "LiteLauncher",
+    "tooltip": "LiteLauncher — Click to toggle"
+  },
+  "tray": {
+    "show": "Show Launcher",
+    "quit": "Quit LiteLauncher"
+  },
+  "search": {
+    "placeholder": "Search apps, files, windows, or commands...",
+    "clear": "Clear",
+    "emptyQueryHint": "Type to search (M1 indexing & search coming next)",
+    "pendingQuery": "Search engine not wired yet. Current query: {{query}}"
+  },
+  "header": {
+    "switchLanguage": "Switch language",
+    "hideWindow": "Hide window (Esc)"
+  },
+  "shell": {
+    "stageBadge": "Rust M1 Shell",
+    "shortcutLabel": "Global Shortcut",
+    "shortcutUnbound": "Unregistered (conflict)",
+    "localeLabel": "Language",
+    "localeName": "English",
+    "statusLabel": "Backend",
+    "statusReady": "Tauri 2 + Rust Ready",
+    "nextTitle": "Next up in M1",
+    "nextIndex": "App & folder indexing with pinyin / bilingual matching",
+    "nextEverything": "Everything IPC file search & window/process switcher",
+    "nextActions": "Ctrl+K action panel, native icon cache & SQLite settings",
+    "nextPins": "Custom pins preserving original .lnk identity & arguments"
+  },
+  "footer": {
+    "toggleHint": "Toggle",
+    "escHint": "Esc to hide",
+    "actionsHint": "Ctrl+K actions (soon)"
+  }
+}

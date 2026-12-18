@@ -1,0 +1,23 @@
+[package]
+name = "litelauncher"
+version = "2.0.0-alpha.1"
+description = "LiteLauncher lightweight Windows desktop launcher"
+authors = ["LiteLauncher"]
+edition = "2021"
+
+[lib]
+name = "litelauncher_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sys-locale = "0.3"
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-single-instance = "2"
