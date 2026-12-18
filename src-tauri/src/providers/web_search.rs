@@ -76,6 +76,7 @@ impl CommandProvider for WebSearchProvider {
             provider_id: self.id().to_string(),
             score: 1100,
             copy_value: None,
+            icon_path: None,
         }]
     }
 }

@@ -56,6 +56,7 @@ impl CommandProvider for CalculatorProvider {
             provider_id: self.id().to_string(),
             score: 1200,
             copy_value: Some(formatted),
+            icon_path: None,
         }]
     }
 }
