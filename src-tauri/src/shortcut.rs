@@ -3,9 +3,10 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 use crate::window;
 
+// TODO(release): swap back to Alt+Space as primary once Rust edition replaces Electron.
 const FALLBACK_SHORTCUTS: &[&str] = &[
-    "Alt+Space",
     "Ctrl+Space",
+    "Alt+Space",
     "Alt+Shift+Space",
     "Ctrl+Alt+Space",
 ];
