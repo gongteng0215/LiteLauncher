@@ -23,7 +23,7 @@ import type {
 const DEFAULT_SETTINGS: AppSettings = {
   locale: "zh-CN",
   theme: "system",
-  accent: "#2563eb",
+  accent: "#9333ea",
   resultLimit: 30,
   recentLimit: 12,
   enableEverything: true,

@@ -5,7 +5,7 @@ import type { AppSettings, ErrorLogEntry, ThemeMode } from "../types";
 
 type TabId = "appearance" | "search" | "system" | "logs";
 
-const ACCENT_PRESETS = ["#2563eb", "#4f46e5", "#059669", "#e11d48", "#d97706", "#0891b2"];
+const ACCENT_PRESETS = ["#9333ea", "#a855f7", "#7c3aed", "#2563eb", "#059669", "#e11d48"];
 
 interface SettingsPanelProps {
   t: Messages;

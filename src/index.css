@@ -9,7 +9,7 @@ html[data-theme="light"] {
   --border: #dfe3ea;
   --fg: #14181f;
   --fg-muted: #5d6675;
-  --accent: #2563eb;
+  --accent: #9333ea;
   --accent-soft: color-mix(in srgb, var(--accent) 13%, transparent);
   --success: #16a34a;
   --danger: #dc2626;
