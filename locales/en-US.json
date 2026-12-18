@@ -8,32 +8,60 @@
     "quit": "Quit LiteLauncher"
   },
   "search": {
-    "placeholder": "Search apps, files, windows, or commands...",
+    "placeholder": "Search apps, commands, math, or g query...",
     "clear": "Clear",
-    "emptyQueryHint": "Type to search (M1 indexing & search coming next)",
-    "pendingQuery": "Search engine not wired yet. Current query: {{query}}"
+    "noResults": "No matching results",
+    "noResultsHint": "Try another keyword, or search the web with g / bd / gh"
   },
   "header": {
     "switchLanguage": "Switch language",
     "hideWindow": "Hide window (Esc)"
   },
-  "shell": {
-    "stageBadge": "Rust M1 Shell",
-    "shortcutLabel": "Global Shortcut",
-    "shortcutUnbound": "Unregistered (conflict)",
-    "localeLabel": "Language",
-    "localeName": "English",
-    "statusLabel": "Backend",
-    "statusReady": "Tauri 2 + Rust Ready",
-    "nextTitle": "Next up in M1",
-    "nextIndex": "App & folder indexing with pinyin / bilingual matching",
-    "nextEverything": "Everything IPC file search & window/process switcher",
-    "nextActions": "Ctrl+K action panel, native icon cache & SQLite settings",
-    "nextPins": "Custom pins preserving original .lnk identity & arguments"
+  "home": {
+    "pinned": "Pinned",
+    "recent": "Recent",
+    "emptyTitle": "Type anything to start",
+    "emptySubtitle": "Supports fuzzy & pinyin matching. Frequent items rise automatically.",
+    "tipCalc": "Quick math: type 12*(3+4) or calc 2^10",
+    "tipWeb": "Web search: g / bd / bing / gh + keyword",
+    "tipScope": "Scope filters: app: / cmd: / web:",
+    "tipActions": "More actions: press Ctrl+K or right-click"
+  },
+  "types": {
+    "app": "App",
+    "file": "File",
+    "folder": "Folder",
+    "web": "Web",
+    "command": "Cmd",
+    "plugin": "Plugin",
+    "window": "Window"
+  },
+  "actions": {
+    "title": "Actions",
+    "open": "Open",
+    "copyValue": "Copy Result",
+    "runAsAdmin": "Run as Administrator",
+    "openLocation": "Open File Location",
+    "copyPath": "Copy Path",
+    "pin": "Pin to Home",
+    "unpin": "Unpin"
   },
   "footer": {
-    "toggleHint": "Toggle",
-    "escHint": "Esc to hide",
-    "actionsHint": "Ctrl+K actions (soon)"
+    "indexed": "{{count}} indexed",
+    "indexing": "Indexing...",
+    "reindex": "Reindex",
+    "actionsHint": "Actions",
+    "escHint": "Hide"
+  },
+  "toast": {
+    "pinned": "Pinned to home",
+    "unpinned": "Unpinned",
+    "copied": "Copied to clipboard",
+    "reindexing": "Rebuilding index...",
+    "reindexDone": "Index updated",
+    "localeChanged": "Language updated",
+    "launchFailed": "Failed to launch",
+    "actionFailed": "Action failed",
+    "unknownCommand": "Unknown command"
   }
 }

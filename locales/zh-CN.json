@@ -8,32 +8,60 @@
     "quit": "退出 LiteLauncher"
   },
   "search": {
-    "placeholder": "搜索应用、文件、窗口或命令...",
+    "placeholder": "搜索应用、命令，或输入算式 / g 关键词...",
     "clear": "清空",
-    "emptyQueryHint": "输入关键词开始检索（M1 索引与搜索接入中）",
-    "pendingQuery": "暂未接入搜索引擎，当前输入：{{query}}"
+    "noResults": "没有找到匹配项",
+    "noResultsHint": "试试输入拼音首字母，或用 g / bd / gh 网页搜索"
   },
   "header": {
     "switchLanguage": "切换语言",
     "hideWindow": "隐藏窗口 (Esc)"
   },
-  "shell": {
-    "stageBadge": "Rust M1 骨架",
-    "shortcutLabel": "全局热键",
-    "shortcutUnbound": "未注册（可能与其他应用冲突）",
-    "localeLabel": "当前语言",
-    "localeName": "简体中文",
-    "statusLabel": "后端状态",
-    "statusReady": "Tauri 2 + Rust 已就绪",
-    "nextTitle": "接下来将按 M1 顺序接入",
-    "nextIndex": "应用与目录索引 + 中文拼音/双语检索",
-    "nextEverything": "Everything IPC 全盘搜索 + 窗口/进程切换",
-    "nextActions": "Ctrl+K 二级动作面板 + 原生图标缓存 + SQLite 设置",
-    "nextPins": "自定义置顶（保留 .lnk 原始身份与参数）"
+  "home": {
+    "pinned": "已置顶",
+    "recent": "最近使用",
+    "emptyTitle": "输入关键词立即开始",
+    "emptySubtitle": "支持中文拼音与首字母检索，常用项会按使用频次自动靠前。",
+    "tipCalc": "即时计算：直接输入 12*(3+4) 或 calc 2^10",
+    "tipWeb": "网页搜索：g / bd / bing / gh + 关键词",
+    "tipScope": "范围过滤：app: / cmd: / web:",
+    "tipActions": "更多操作：选中后按 Ctrl+K 或右键"
+  },
+  "types": {
+    "app": "应用",
+    "file": "文件",
+    "folder": "文件夹",
+    "web": "网页",
+    "command": "命令",
+    "plugin": "插件",
+    "window": "窗口"
+  },
+  "actions": {
+    "title": "操作",
+    "open": "打开",
+    "copyValue": "复制结果",
+    "runAsAdmin": "以管理员身份运行",
+    "openLocation": "打开所在位置",
+    "copyPath": "复制路径",
+    "pin": "置顶到首页",
+    "unpin": "取消置顶"
   },
   "footer": {
-    "toggleHint": "唤起/隐藏",
-    "escHint": "Esc 隐藏",
-    "actionsHint": "Ctrl+K 动作（即将支持）"
+    "indexed": "已索引 {{count}} 项",
+    "indexing": "正在索引...",
+    "reindex": "重建索引",
+    "actionsHint": "动作",
+    "escHint": "隐藏"
+  },
+  "toast": {
+    "pinned": "已置顶到首页",
+    "unpinned": "已取消置顶",
+    "copied": "已复制到剪贴板",
+    "reindexing": "正在后台重建索引...",
+    "reindexDone": "索引更新完成",
+    "localeChanged": "已切换语言",
+    "launchFailed": "启动失败",
+    "actionFailed": "操作失败",
+    "unknownCommand": "未知命令"
   }
 }

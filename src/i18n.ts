@@ -18,6 +18,18 @@ export function getMessages(locale: Locale): Messages {
   return DICTS[locale];
 }
 
-export function interpolate(template: string, vars: Record<string, string>): string {
-  return template.replace(/\{\{(\w+)\}\}/g, (_, key: string) => vars[key] ?? "");
+export function interpolate(template: string, vars: Record<string, string | number>): string {
+  return template.replace(/\{\{(\w+)\}\}/g, (_, key: string) => String(vars[key] ?? ""));
+}
+
+export function lookupKey(messages: Messages, dottedKey: string): string {
+  let cur: unknown = messages;
+  for (const part of dottedKey.split(".")) {
+    if (cur && typeof cur === "object" && part in cur) {
+      cur = (cur as Record<string, unknown>)[part];
+    } else {
+      return dottedKey;
+    }
+  }
+  return typeof cur === "string" ? cur : dottedKey;
 }
