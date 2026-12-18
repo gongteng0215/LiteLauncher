@@ -3,33 +3,24 @@
 MSG_FILE="$1"
 [ -f "$MSG_FILE" ] || exit 0
 
-python - "$MSG_FILE" <<'PY'
-import sys
+node - "$MSG_FILE" <<'JS'
+const fs = require("fs");
+const path = process.argv[2];
+const lines = fs.readFileSync(path, "utf8").split(/\r?\n/);
 
-path = sys.argv[1]
-with open(path, encoding="utf-8") as handle:
-    lines = handle.readlines()
+function isAiTrailer(line) {
+  const lower = line.trim().toLowerCase();
+  return (
+    lower.startsWith("co-authored-by: cursor") ||
+    lower.startsWith("co-authored-by: claude") ||
+    lower.startsWith("made-with: cursor")
+  );
+}
 
-def is_ai_trailer(line: str) -> bool:
-    text = line.strip()
-    if not text:
-        return False
-    lower = text.lower()
-    if lower.startswith("co-authored-by: cursor"):
-        return True
-    if lower.startswith("co-authored-by: claude"):
-        return True
-    if lower.startswith("made-with: cursor"):
-        return True
-    return False
+const filtered = lines.filter((line) => !isAiTrailer(line));
+while (filtered.length > 0 && filtered[filtered.length - 1].trim() === "") {
+  filtered.pop();
+}
 
-filtered = [line for line in lines if not is_ai_trailer(line)]
-while filtered and filtered[-1].strip() == "":
-    filtered.pop()
-
-with open(path, "w", encoding="utf-8", newline="") as handle:
-    if filtered:
-        handle.writelines(filtered)
-        if not filtered[-1].endswith("\n"):
-            handle.write("\n")
-PY
+fs.writeFileSync(path, filtered.length > 0 ? filtered.join("\n") + "\n" : "", "utf8");
+JS
