@@ -31,6 +31,7 @@ export interface Annotation {
   y2: number;
   points?: Point[];
   text?: string;
+  maxWidth?: number;
   stepNum?: number;
 }
 
@@ -75,6 +76,46 @@ export function toolBrushRadiusImg(tool: DrawToolKind, width: number): number {
     default:
       return Math.max(2, width / 2);
   }
+}
+
+export function wrapTextLines(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth?: number
+): string[] {
+  const limit = maxWidth && maxWidth > 20 ? maxWidth : Infinity;
+  const out: string[] = [];
+  for (const para of text.split("\n")) {
+    if (!para) {
+      out.push("");
+      continue;
+    }
+    if (!Number.isFinite(limit) || ctx.measureText(para).width <= limit) {
+      out.push(para);
+      continue;
+    }
+    let current = "";
+    for (const ch of Array.from(para)) {
+      const candidate = current + ch;
+      if (current && ctx.measureText(candidate).width > limit) {
+        // Prefer breaking at the last ASCII space if one exists in the current line.
+        const lastSpace = current.lastIndexOf(" ");
+        if (lastSpace > 0 && ch !== " ") {
+          out.push(current.slice(0, lastSpace));
+          current = current.slice(lastSpace + 1) + ch;
+        } else {
+          out.push(current);
+          current = ch === " " ? "" : ch;
+        }
+      } else {
+        current = candidate;
+      }
+    }
+    if (current || out.length === 0) {
+      out.push(current);
+    }
+  }
+  return out;
 }
 
 export function drawAnnotation(
@@ -315,9 +356,9 @@ export function drawAnnotation(
         ctx.textBaseline = "top";
         ctx.shadowColor = "rgba(0,0,0,0.45)";
         ctx.shadowBlur = 4;
-        const lines = txt.split("\n");
+        const lines = wrapTextLines(ctx, txt, ann.maxWidth);
         lines.forEach((line, idx) => {
-          ctx.fillText(line, ann.x1, ann.y1 + idx * fontSize * 1.25);
+          ctx.fillText(line, ann.x1, ann.y1 + idx * fontSize * 1.28);
         });
       }
       break;
@@ -360,13 +401,31 @@ export function annotationBounds(ann: Annotation): { x: number; y: number; w: nu
   }
   if (ann.tool === "text") {
     const fontSize = Math.max(14, ann.width * 4.5);
-    const lines = (ann.text ?? "").split("\n");
+    const txt = ann.text ?? "";
+    const measureCanvas =
+      typeof document !== "undefined" ? document.createElement("canvas") : null;
+    const mctx = measureCanvas?.getContext("2d");
+    if (mctx) {
+      mctx.font = `600 ${fontSize}px "Segoe UI", "Microsoft YaHei UI", sans-serif`;
+      const lines = wrapTextLines(mctx, txt, ann.maxWidth);
+      const maxLineW = Math.max(
+        fontSize,
+        ...lines.map((l) => mctx.measureText(l).width)
+      );
+      return {
+        x: ann.x1,
+        y: ann.y1,
+        w: Math.ceil(maxLineW),
+        h: Math.ceil(Math.max(1, lines.length) * fontSize * 1.28),
+      };
+    }
+    const lines = txt.split("\n");
     const maxChars = Math.max(2, ...lines.map((l) => l.length));
     return {
       x: ann.x1,
       y: ann.y1,
-      w: maxChars * fontSize * 0.72,
-      h: lines.length * fontSize * 1.25,
+      w: ann.maxWidth ? Math.min(ann.maxWidth, maxChars * fontSize * 0.72) : maxChars * fontSize * 0.72,
+      h: lines.length * fontSize * 1.28,
     };
   }
   const x = Math.min(ann.x1, ann.x2);
