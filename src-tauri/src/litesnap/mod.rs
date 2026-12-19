@@ -121,6 +121,7 @@ pub fn start_capture_session(app: &AppHandle, mode: &str) -> Result<(), String> 
         height: frame.height,
         mode: mode.to_string(),
         seq,
+        window_rects: frame.window_rects.clone(),
     };
 
     if let Ok(mut guard) = snap.active_frame.lock() {
