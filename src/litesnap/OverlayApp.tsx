@@ -258,6 +258,7 @@ export default function OverlayApp() {
   const [textEditor, setTextEditor] = useState<{
     x: number;
     y: number;
+    maxWidth: number;
     value: string;
     editId: number | null;
     openedAt: number;
@@ -395,10 +396,20 @@ export default function OverlayApp() {
       if (el) {
         el.focus();
         el.setSelectionRange(el.value.length, el.value.length);
+        el.style.height = "auto";
+        el.style.height = `${el.scrollHeight}px`;
       }
     });
     return () => cancelAnimationFrame(id);
   }, [textEditor?.openedAt]);
+
+  // Auto-grow textarea height as wrapped/manual lines change.
+  useEffect(() => {
+    const el = textInputRef.current;
+    if (!el || !textEditor) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [textEditor?.value, textEditor?.maxWidth, toolWidths.text]);
 
   const toImgCoords = useCallback(
     (clientX: number, clientY: number) => {
@@ -581,14 +592,18 @@ export default function OverlayApp() {
 
   const commitTextEditor = useCallback((): Annotation[] | null => {
     if (!textEditor) return null;
-    const val = textEditor.value.trim();
+    const val = textEditor.value.replace(/\s+$/, "");
     let updated: Annotation[] = annotations;
     if (textEditor.editId !== null) {
-      updated = val
-        ? annotations.map((a) => (a.id === textEditor.editId ? { ...a, text: val } : a))
+      updated = val.trim()
+        ? annotations.map((a) =>
+            a.id === textEditor.editId
+              ? { ...a, text: val, maxWidth: textEditor.maxWidth, color, width: toolWidths.text }
+              : a
+          )
         : annotations.filter((a) => a.id !== textEditor.editId);
       commitAnnotations(updated);
-    } else if (val) {
+    } else if (val.trim()) {
       const next: Annotation = {
         id: nextIdRef.current++,
         tool: "text",
@@ -599,6 +614,7 @@ export default function OverlayApp() {
         x2: textEditor.x,
         y2: textEditor.y,
         text: val,
+        maxWidth: textEditor.maxWidth,
       };
       updated = [...annotations, next];
       commitAnnotations(updated);
@@ -887,16 +903,32 @@ export default function OverlayApp() {
       if (e.detail >= 2) return;
       const hit = hitTestAnnotation(annotations, pt.x, pt.y);
       const now = Date.now();
+      const pad = 8;
       if (hit && hit.tool === "text") {
+        const maxW = Math.max(48, sel.x + sel.w - hit.x1 - pad);
         setTextEditor({
           x: hit.x1,
           y: hit.y1,
+          maxWidth: hit.maxWidth ?? maxW,
           value: hit.text ?? "",
           editId: hit.id,
           openedAt: now,
         });
       } else {
-        setTextEditor({ x: pt.x, y: pt.y, value: "", editId: null, openedAt: now });
+        const minComfortableW = Math.min(Math.max(48, sel.w - pad * 2), 180);
+        const startX = Math.max(
+          sel.x + pad,
+          Math.min(pt.x, sel.x + sel.w - minComfortableW - pad)
+        );
+        const maxW = Math.max(48, sel.x + sel.w - startX - pad);
+        setTextEditor({
+          x: startX,
+          y: Math.max(sel.y + 4, pt.y),
+          maxWidth: maxW,
+          value: "",
+          editId: null,
+          openedAt: now,
+        });
       }
       return;
     }
@@ -1136,9 +1168,11 @@ export default function OverlayApp() {
           const pt = toImgCoords(e.clientX, e.clientY);
           const hit = hitTestAnnotation(annotations, pt.x, pt.y);
           if (hit && hit.tool === "text") {
+            const maxW = Math.max(48, sel.x + sel.w - hit.x1 - 8);
             setTextEditor({
               x: hit.x1,
               y: hit.y1,
+              maxWidth: hit.maxWidth ?? maxW,
               value: hit.text ?? "",
               editId: hit.id,
               openedAt: Date.now(),
@@ -1291,9 +1325,14 @@ export default function OverlayApp() {
       )}
 
       {/* Inline text editor */}
-      {textEditor && (() => {
+      {textEditor && sel && (() => {
         const pos = toCssCoords(textEditor.x, textEditor.y);
         const fontSizeCss = Math.max(13, Math.round(Math.max(14, toolWidths.text * 4.5) * cssScale));
+        const maxWidthCss = Math.max(60, Math.floor(textEditor.maxWidth * cssScale));
+        const maxHeightCss = Math.max(
+          fontSizeCss * 1.6,
+          Math.floor((sel.y + sel.h - textEditor.y - 6) * cssScale)
+        );
         return (
           <textarea
             ref={textInputRef}
@@ -1306,7 +1345,8 @@ export default function OverlayApp() {
             }}
             onKeyDown={(e) => {
               e.stopPropagation();
-              if (e.key === "Enter" && !e.shiftKey) {
+              if (e.nativeEvent.isComposing) return;
+              if (e.key === "Enter" && e.ctrlKey) {
                 e.preventDefault();
                 commitTextEditor();
               } else if (e.key === "Escape") {
@@ -1315,13 +1355,21 @@ export default function OverlayApp() {
               }
             }}
             rows={1}
-            placeholder={isZh ? "输入文字（回车完成）" : "Type text (Enter)"}
-            className="fixed z-35 min-w-[150px] rounded-[4px] border border-dashed border-[#9d63ff] bg-[rgba(15,23,42,0.68)] px-2 py-1 font-semibold leading-tight focus:outline-none select-text"
+            placeholder={
+              isZh
+                ? "输入文字（回车换行，点空白或 Ctrl+Enter 完成）"
+                : "Type text (Enter newline, click outside or Ctrl+Enter done)"
+            }
+            className="fixed z-35 resize-none overflow-hidden rounded-[4px] border border-dashed border-[#9d63ff] bg-[rgba(15,23,42,0.68)] px-1.5 py-0.5 font-semibold leading-[1.28] focus:outline-none select-text whitespace-pre-wrap break-words"
             style={{
               left: pos.x,
               top: pos.y,
+              width: `${maxWidthCss}px`,
+              maxWidth: `${maxWidthCss}px`,
+              maxHeight: `${maxHeightCss}px`,
               color,
               fontSize: `${fontSizeCss}px`,
+              overflowWrap: "anywhere",
             }}
           />
         );
