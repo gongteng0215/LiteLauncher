@@ -235,7 +235,7 @@ impl LongCaptureManager {
         progress
     }
 
-    pub fn finish(&self, app: &AppHandle) -> Option<LongCaptureResult> {
+    pub fn finish(&self, _app: &AppHandle) -> Option<LongCaptureResult> {
         let session = self.session.lock().ok().and_then(|mut g| g.take())?;
         session.running.store(false, Ordering::SeqCst);
         session.auto_scroll.store(false, Ordering::SeqCst);
@@ -243,7 +243,6 @@ impl LongCaptureManager {
         if let Some(hwnd) = session.guide_hwnd {
             win::close_guide(hwnd);
         }
-        hide_controls_window(app);
 
         let guard = session.buffer.lock().ok()?;
         Some(LongCaptureResult {
@@ -251,6 +250,10 @@ impl LongCaptureManager {
             height: guard.height,
             rgba: guard.rgba.clone(),
         })
+    }
+
+    pub fn hide_controls(&self, app: &AppHandle) {
+        hide_controls_window(app);
     }
 
     pub fn cancel(&self, app: &AppHandle) {
@@ -275,7 +278,7 @@ fn show_controls_window(
     width: i32,
     height: i32,
 ) -> Result<(), String> {
-    let ctrl_w = 450i32;
+    let ctrl_w = 510i32;
     let ctrl_h = 46i32;
 
     #[cfg(windows)]
