@@ -38,7 +38,7 @@ struct ActiveSession {
     auto_scroll: Arc<AtomicBool>,
     buffer: Arc<Mutex<StitchBuffer>>,
     #[cfg(windows)]
-    guide_hwnd: Option<isize>,
+    guide_hwnds: Option<(isize, isize)>,
 }
 
 #[derive(Default)]
@@ -115,7 +115,7 @@ impl LongCaptureManager {
         let buffer = Arc::new(Mutex::new(StitchBuffer::new(width, height, first_rgba)));
 
         #[cfg(windows)]
-        let guide_hwnd = win::spawn_guide_border(abs_x, abs_y, width as i32, height as i32).ok();
+        let guide_hwnds = win::spawn_guide_overlay(abs_x, abs_y, width as i32, height as i32).ok();
 
         if let Ok(mut guard) = self.session.lock() {
             *guard = Some(ActiveSession {
@@ -123,7 +123,7 @@ impl LongCaptureManager {
                 auto_scroll: Arc::clone(&auto_scroll),
                 buffer: Arc::clone(&buffer),
                 #[cfg(windows)]
-                guide_hwnd,
+                guide_hwnds,
             });
         }
 
@@ -240,8 +240,8 @@ impl LongCaptureManager {
         session.running.store(false, Ordering::SeqCst);
         session.auto_scroll.store(false, Ordering::SeqCst);
         #[cfg(windows)]
-        if let Some(hwnd) = session.guide_hwnd {
-            win::close_guide(hwnd);
+        if let Some(hwnds) = session.guide_hwnds {
+            win::close_guide_overlay(hwnds);
         }
 
         let guard = session.buffer.lock().ok()?;
@@ -262,8 +262,8 @@ impl LongCaptureManager {
                 session.running.store(false, Ordering::SeqCst);
                 session.auto_scroll.store(false, Ordering::SeqCst);
                 #[cfg(windows)]
-                if let Some(hwnd) = session.guide_hwnd {
-                    win::close_guide(hwnd);
+                if let Some(hwnds) = session.guide_hwnds {
+                    win::close_guide_overlay(hwnds);
                 }
             }
         }
@@ -308,6 +308,7 @@ fn show_controls_window(
         }
         let _ = win.set_position(PhysicalPosition::new(pos_x, pos_y));
         let _ = win.set_size(PhysicalSize::new(ctrl_w as u32, ctrl_h as u32));
+        let _ = win.set_always_on_top(true);
         let _ = win.show();
         return Ok(());
     }
@@ -391,7 +392,23 @@ mod win {
     };
 
     const GUIDE_CLASS: PCWSTR = w!("LiteLauncherLongCaptureGuide");
+    const SCRIM_CLASS: PCWSTR = w!("LiteLauncherLongCaptureScrim");
     static REGISTER_GUIDE: Once = Once::new();
+
+    fn monitor_full_rect_at(x: i32, y: i32) -> (i32, i32, i32, i32) {
+        unsafe {
+            let hmon = MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST);
+            let mut info = MONITORINFO {
+                cbSize: size_of::<MONITORINFO>() as u32,
+                ..Default::default()
+            };
+            if GetMonitorInfoW(hmon, &mut info).as_bool() {
+                let r = info.rcMonitor;
+                return (r.left, r.top, r.right, r.bottom);
+            }
+            (0, 0, 1920, 1080)
+        }
+    }
 
     pub fn monitor_work_area_at(x: i32, y: i32) -> (i32, i32, i32, i32) {
         unsafe {
@@ -503,6 +520,27 @@ mod win {
         }
     }
 
+    unsafe extern "system" fn scrim_proc(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        if msg == WM_PAINT {
+            let mut ps = PAINTSTRUCT::default();
+            let hdc = BeginPaint(hwnd, &mut ps);
+            let mut rect = RECT::default();
+            let _ = GetClientRect(hwnd, &mut rect);
+            // Dark scrim RGB(6, 8, 14) -> BGR 0x000E0806 (matches screenshot overlay scrim)
+            let brush = CreateSolidBrush(COLORREF(0x000E0806));
+            let _ = FillRect(hdc, &rect, brush);
+            let _ = DeleteObject(brush.into());
+            let _ = EndPaint(hwnd, &ps);
+            return LRESULT(0);
+        }
+        DefWindowProcW(hwnd, msg, wparam, lparam)
+    }
+
     unsafe extern "system" fn guide_proc(
         hwnd: HWND,
         msg: u32,
@@ -531,14 +569,17 @@ mod win {
         DefWindowProcW(hwnd, msg, wparam, lparam)
     }
 
-    pub fn spawn_guide_border(x: i32, y: i32, w: i32, h: i32) -> Result<isize, String> {
+    pub fn spawn_guide_overlay(x: i32, y: i32, w: i32, h: i32) -> Result<(isize, isize), String> {
         let border = 3i32;
         let gx = x - border;
         let gy = y - border;
         let gw = w + border * 2;
         let gh = h + border * 2;
+        let (mon_l, mon_t, mon_r, mon_b) = monitor_full_rect_at(x + w / 2, y + h / 2);
+        let mon_w = (mon_r - mon_l).max(1);
+        let mon_h = (mon_b - mon_t).max(1);
 
-        let (tx, rx) = mpsc::channel::<Result<isize, String>>();
+        let (tx, rx) = mpsc::channel::<Result<(isize, isize), String>>();
         std::thread::spawn(move || unsafe {
             let hinst = match GetModuleHandleW(None) {
                 Ok(h) => h,
@@ -548,17 +589,68 @@ mod win {
                 }
             };
             REGISTER_GUIDE.call_once(|| {
-                let wc = WNDCLASSW {
+                let wc_scrim = WNDCLASSW {
+                    lpfnWndProc: Some(scrim_proc),
+                    hInstance: hinst.into(),
+                    lpszClassName: SCRIM_CLASS,
+                    ..Default::default()
+                };
+                let _ = RegisterClassW(&wc_scrim);
+
+                let wc_guide = WNDCLASSW {
                     lpfnWndProc: Some(guide_proc),
                     hInstance: hinst.into(),
                     lpszClassName: GUIDE_CLASS,
                     ..Default::default()
                 };
-                let _ = RegisterClassW(&wc);
+                let _ = RegisterClassW(&wc_guide);
             });
 
-            let hwnd = match CreateWindowExW(
-                WS_EX_TOPMOST | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
+            let ex_style = WS_EX_TOPMOST
+                | WS_EX_TRANSPARENT
+                | WS_EX_LAYERED
+                | WS_EX_NOACTIVATE
+                | WS_EX_TOOLWINDOW;
+
+            // 1. Full-monitor dimmed scrim with a crystal-clear cutout for the live capture area.
+            let scrim_hwnd = match CreateWindowExW(
+                ex_style,
+                SCRIM_CLASS,
+                w!("LiteSnap Long Scrim"),
+                WS_POPUP | WS_VISIBLE,
+                mon_l,
+                mon_t,
+                mon_w,
+                mon_h,
+                None,
+                None,
+                Some(hinst.into()),
+                None,
+            ) {
+                Ok(h) => h,
+                Err(e) => {
+                    let _ = tx.send(Err(e.to_string()));
+                    return;
+                }
+            };
+            let scrim_outer = CreateRectRgn(0, 0, mon_w, mon_h);
+            let scrim_hole = CreateRectRgn(
+                gx - mon_l,
+                gy - mon_t,
+                gx + gw - mon_l,
+                gy + gh - mon_t,
+            );
+            let scrim_rgn = CreateRectRgn(0, 0, 0, 0);
+            let _ = CombineRgn(Some(scrim_rgn), Some(scrim_outer), Some(scrim_hole), RGN_DIFF);
+            let _ = SetWindowRgn(scrim_hwnd, Some(scrim_rgn), true);
+            let _ = DeleteObject(scrim_outer.into());
+            let _ = DeleteObject(scrim_hole.into());
+            let _ = SetLayeredWindowAttributes(scrim_hwnd, COLORREF(0), 107, LWA_ALPHA);
+            crate::litesnap::configure_native_window_attrs(scrim_hwnd.0 as isize, true);
+
+            // 2. Crisp 3px orchid-purple hollow border around the capture area.
+            let guide_hwnd = match CreateWindowExW(
+                ex_style,
                 GUIDE_CLASS,
                 w!("LiteSnap Guide"),
                 WS_POPUP | WS_VISIBLE,
@@ -573,23 +665,23 @@ mod win {
             ) {
                 Ok(h) => h,
                 Err(e) => {
+                    let _ = PostMessageW(Some(scrim_hwnd), WM_CLOSE, WPARAM(0), LPARAM(0));
                     let _ = tx.send(Err(e.to_string()));
                     return;
                 }
             };
 
-            // Cut out the interior so ONLY the 3px purple border outside the capture rect is drawn.
             let outer = CreateRectRgn(0, 0, gw, gh);
             let inner = CreateRectRgn(border, border, gw - border, gh - border);
             let ring = CreateRectRgn(0, 0, 0, 0);
             let _ = CombineRgn(Some(ring), Some(outer), Some(inner), RGN_DIFF);
-            let _ = SetWindowRgn(hwnd, Some(ring), true);
+            let _ = SetWindowRgn(guide_hwnd, Some(ring), true);
             let _ = DeleteObject(outer.into());
             let _ = DeleteObject(inner.into());
-            let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 235, LWA_ALPHA);
-            crate::litesnap::configure_native_window_attrs(hwnd.0 as isize, true);
+            let _ = SetLayeredWindowAttributes(guide_hwnd, COLORREF(0), 235, LWA_ALPHA);
+            crate::litesnap::configure_native_window_attrs(guide_hwnd.0 as isize, true);
 
-            let _ = tx.send(Ok(hwnd.0 as isize));
+            let _ = tx.send(Ok((guide_hwnd.0 as isize, scrim_hwnd.0 as isize)));
 
             let mut msg = MSG::default();
             while GetMessageW(&mut msg, None, 0, 0).as_bool() {
@@ -602,11 +694,15 @@ mod win {
             .map_err(|_| "guide window thread exited".to_string())?
     }
 
-    pub fn close_guide(hwnd_raw: isize) {
+    pub fn close_guide_overlay((guide_raw, scrim_raw): (isize, isize)) {
         unsafe {
-            let hwnd = HWND(hwnd_raw as *mut _);
-            if IsWindow(Some(hwnd)).as_bool() {
-                let _ = PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0));
+            let scrim = HWND(scrim_raw as *mut _);
+            if IsWindow(Some(scrim)).as_bool() {
+                let _ = PostMessageW(Some(scrim), WM_CLOSE, WPARAM(0), LPARAM(0));
+            }
+            let guide = HWND(guide_raw as *mut _);
+            if IsWindow(Some(guide)).as_bool() {
+                let _ = PostMessageW(Some(guide), WM_CLOSE, WPARAM(0), LPARAM(0));
             }
         }
     }
