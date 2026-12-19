@@ -57,6 +57,7 @@ export default function OverlayApp() {
   const [meta, setMeta] = useState<CaptureMeta | null>(null);
   const [mode, setMode] = useState<"capture" | "picker">("capture");
   const [sel, setSel] = useState<Rect | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
   const [tool, setTool] = useState<ToolKind>("select");
   const [color, setColor] = useState<string>("#ef4444");
   const [toolWidths, setToolWidths] = useState<Record<Exclude<ToolKind, "select">, number>>({
@@ -110,6 +111,7 @@ export default function OverlayApp() {
     setTextEditor(null);
     setOcrState(null);
     setBanner(null);
+    setIsDragging(false);
     stepCounterRef.current = 1;
     dragRef.current = null;
   }, []);
@@ -501,6 +503,7 @@ export default function OverlayApp() {
 
     if (!sel) {
       dragRef.current = { kind: "new-sel", startX: pt.x, startY: pt.y };
+      setIsDragging(true);
       setSel({ x: Math.round(pt.x), y: Math.round(pt.y), w: 0, h: 0 });
       return;
     }
@@ -517,10 +520,12 @@ export default function OverlayApp() {
       if (hit) {
         setSelectedAnnId(hit.id);
         dragRef.current = { kind: "move-ann", annId: hit.id, lastX: pt.x, lastY: pt.y };
+        setIsDragging(true);
         return;
       }
       setSelectedAnnId(null);
       dragRef.current = { kind: "move-sel", startX: pt.x, startY: pt.y, orig: { ...sel } };
+      setIsDragging(true);
       return;
     }
 
@@ -567,6 +572,7 @@ export default function OverlayApp() {
     };
     setDraftAnn(newAnn);
     dragRef.current = { kind: "draw-ann", ann: newAnn };
+    setIsDragging(true);
   };
 
   const onMouseMove = (e: React.MouseEvent) => {
@@ -613,18 +619,24 @@ export default function OverlayApp() {
     }
   };
 
-  const onMouseUp = () => {
+  const finishDrag = useCallback(() => {
     const d = dragRef.current;
     dragRef.current = null;
+    setIsDragging(false);
     if (!d) return;
     if (d.kind === "new-sel") {
-      setSel((cur) => (cur && cur.w >= 6 && cur.h >= 6 ? cur : null));
+      setSel((cur) => (cur && cur.w >= 6 && cur.h >= 6 ? { ...cur } : null));
     } else if (d.kind === "draw-ann") {
       setAnnotations((prev) => [...prev, d.ann]);
       setRedoStack([]);
       setDraftAnn(null);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    window.addEventListener("mouseup", finishDrag);
+    return () => window.removeEventListener("mouseup", finishDrag);
+  }, [finishDrag]);
 
   const activeStrokeWidth =
     tool === "select" ? 3 : toolWidths[tool];
@@ -646,15 +658,15 @@ export default function OverlayApp() {
 
   const toolbarPos = (() => {
     if (!selCss) return null;
-    const tbW = 660;
-    const tbH = 82;
+    const tbW = Math.min(680, window.innerWidth - 16);
+    const tbH = tool === "select" ? 46 : 86;
     const left = Math.max(8, Math.min(window.innerWidth - tbW - 8, selCss.x + selCss.w - tbW));
     let top = selCss.y + selCss.h + 10;
     if (top + tbH > window.innerHeight - 8) {
       top = selCss.y - tbH - 10;
     }
     if (top < 8) {
-      top = selCss.y + selCss.h - tbH - 10;
+      top = Math.max(8, Math.min(window.innerHeight - tbH - 8, selCss.y + selCss.h - tbH - 10));
     }
     return { left, top };
   })();
@@ -700,7 +712,7 @@ export default function OverlayApp() {
     <div
       className="fixed inset-0 overflow-hidden select-none bg-black"
       onMouseMove={onMouseMove}
-      onMouseUp={onMouseUp}
+      onMouseUp={finishDrag}
       onContextMenu={(e) => e.preventDefault()}
     >
       <canvas
@@ -750,6 +762,7 @@ export default function OverlayApp() {
                 startY: pt.y,
                 orig: { ...sel },
               };
+              setIsDragging(true);
             }}
             className="fixed z-20 h-2.5 w-2.5 rounded-xs border border-purple-500 bg-white"
             style={{ ...h.style, cursor: h.cursor }}
@@ -811,10 +824,10 @@ export default function OverlayApp() {
       })()}
 
       {/* Floating toolbar */}
-      {toolbarPos && !dragRef.current && (
+      {toolbarPos && !isDragging && (
         <div
           onMouseDown={(e) => e.stopPropagation()}
-          className="fixed z-30 flex flex-col gap-1.5 rounded-xl border border-white/15 bg-[#151120]/95 p-2 text-xs text-white shadow-2xl backdrop-blur"
+          className="fixed z-30 flex max-w-[calc(100vw-16px)] flex-col gap-1.5 rounded-xl border border-white/15 bg-[#151120]/95 p-2 text-xs text-white shadow-2xl backdrop-blur"
           style={{ left: toolbarPos.left, top: toolbarPos.top }}
         >
           {/* Row 1: 8 tools + undo/redo + actions */}
