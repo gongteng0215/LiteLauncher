@@ -1,0 +1,185 @@
+pub mod capture;
+pub mod ocr;
+pub mod pin_window;
+
+use std::{
+    path::PathBuf,
+    sync::Mutex,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder};
+
+use crate::{db::Database, window};
+
+use self::{
+    capture::{CaptureMeta, CapturedFrame},
+    pin_window::PinManager,
+};
+
+pub const OVERLAY_LABEL: &str = "litesnap-overlay";
+
+pub struct LiteSnapState {
+    pub active_frame: Mutex<Option<CapturedFrame>>,
+    pub active_mode: Mutex<String>,
+    pub pins: PinManager,
+}
+
+impl Default for LiteSnapState {
+    fn default() -> Self {
+        Self {
+            active_frame: Mutex::new(None),
+            active_mode: Mutex::new("capture".to_string()),
+            pins: PinManager::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LiteSnapStatus {
+    pub pin_count: usize,
+    pub pins_visible: bool,
+    pub click_through: bool,
+    pub ocr_languages: Vec<String>,
+    pub save_dir: String,
+    pub capture_shortcut: Option<String>,
+    pub pin_shortcut: Option<String>,
+}
+
+pub fn resolve_save_dir(app: &AppHandle, db: &Database) -> PathBuf {
+    if let Some(custom) = db.get_setting("litesnap_save_dir") {
+        let trimmed = custom.trim();
+        if !trimmed.is_empty() {
+            return PathBuf::from(trimmed);
+        }
+    }
+    app.path()
+        .picture_dir()
+        .unwrap_or_else(|_| {
+            app.path()
+                .app_data_dir()
+                .unwrap_or_else(|_| PathBuf::from("."))
+        })
+        .join("LiteSnap")
+}
+
+pub fn start_capture_session(app: &AppHandle, mode: &str) -> Result<(), String> {
+    // Hide the main launcher window briefly so it doesn't appear inside the screenshot.
+    let was_visible = app
+        .get_webview_window(window::MAIN_WINDOW_LABEL)
+        .and_then(|w| w.is_visible().ok())
+        .unwrap_or(false);
+    if was_visible {
+        window::hide_main_window(app);
+        std::thread::sleep(std::time::Duration::from_millis(90));
+    }
+
+    // Close existing overlay if open.
+    if let Some(existing) = app.get_webview_window(OVERLAY_LABEL) {
+        let _ = existing.hide();
+        std::thread::sleep(std::time::Duration::from_millis(40));
+    }
+
+    let frame = capture::capture_active_monitor()?;
+    let meta = CaptureMeta {
+        x: frame.x,
+        y: frame.y,
+        width: frame.width,
+        height: frame.height,
+        mode: mode.to_string(),
+    };
+
+    let snap = app.state::<LiteSnapState>();
+    if let Ok(mut guard) = snap.active_frame.lock() {
+        *guard = Some(frame);
+    }
+    if let Ok(mut guard) = snap.active_mode.lock() {
+        *guard = mode.to_string();
+    }
+
+    if let Some(overlay) = app.get_webview_window(OVERLAY_LABEL) {
+        let _ = overlay.set_position(PhysicalPosition::new(meta.x, meta.y));
+        let _ = overlay.set_size(PhysicalSize::new(meta.width, meta.height));
+        let _ = overlay.show();
+        let _ = overlay.set_focus();
+        let _ = app.emit_to(OVERLAY_LABEL, "litesnap:frame-ready", &meta);
+        return Ok(());
+    }
+
+    let win = WebviewWindowBuilder::new(
+        app,
+        OVERLAY_LABEL,
+        WebviewUrl::App("index.html#/litesnap-overlay".into()),
+    )
+    .title("LiteSnap")
+    .decorations(false)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .resizable(false)
+    .shadow(false)
+    .visible(false)
+    .build()
+    .map_err(|e| e.to_string())?;
+
+    let _ = win.set_position(PhysicalPosition::new(meta.x, meta.y));
+    let _ = win.set_size(PhysicalSize::new(meta.width, meta.height));
+    let _ = win.show();
+    let _ = win.set_focus();
+    Ok(())
+}
+
+pub fn close_overlay(app: &AppHandle) {
+    if let Some(overlay) = app.get_webview_window(OVERLAY_LABEL) {
+        let _ = overlay.hide();
+    }
+}
+
+pub fn copy_png_to_clipboard(png_bytes: &[u8]) -> Result<(), String> {
+    let (rgba, width, height) = capture::decode_png_to_rgba(png_bytes)?;
+    let mut clipboard = arboard::Clipboard::new().map_err(|e| e.to_string())?;
+    clipboard
+        .set_image(arboard::ImageData {
+            width: width as usize,
+            height: height as usize,
+            bytes: std::borrow::Cow::Owned(rgba),
+        })
+        .map_err(|e| e.to_string())
+}
+
+pub fn save_png_to_disk(app: &AppHandle, db: &Database, png_bytes: &[u8]) -> Result<String, String> {
+    let dir = resolve_save_dir(app, db);
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let path = dir.join(format!("LiteSnap_{}.png", ts));
+    std::fs::write(&path, png_bytes).map_err(|e| e.to_string())?;
+    Ok(path.to_string_lossy().to_string())
+}
+
+pub fn pin_png(
+    snap: &LiteSnapState,
+    png_bytes: &[u8],
+    screen_x: Option<i32>,
+    screen_y: Option<i32>,
+) -> Result<(), String> {
+    let (rgba, width, height) = capture::decode_png_to_rgba(png_bytes)?;
+    snap.pins.spawn_pin(rgba, width, height, screen_x, screen_y)
+}
+
+pub fn pin_from_clipboard(snap: &LiteSnapState) -> Result<(), String> {
+    let mut clipboard = arboard::Clipboard::new().map_err(|e| e.to_string())?;
+    let img = clipboard
+        .get_image()
+        .map_err(|_| "clipboard has no image".to_string())?;
+    snap.pins.spawn_pin(
+        img.bytes.into_owned(),
+        img.width as u32,
+        img.height as u32,
+        None,
+        None,
+    )
+}

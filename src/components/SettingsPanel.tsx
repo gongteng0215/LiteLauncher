@@ -1,9 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useState } from "react";
 import { interpolate, type Messages } from "../i18n";
-import type { AppSettings, ErrorLogEntry, ThemeMode } from "../types";
+import type { AppSettings, ErrorLogEntry, LiteSnapStatus, ThemeMode } from "../types";
 
-type TabId = "appearance" | "search" | "system" | "logs";
+type TabId = "appearance" | "search" | "litesnap" | "system" | "logs";
 
 const ACCENT_PRESETS = ["#9333ea", "#a855f7", "#7c3aed", "#2563eb", "#059669", "#e11d48"];
 
@@ -12,6 +12,7 @@ interface SettingsPanelProps {
   settings: AppSettings;
   shortcut: string | null;
   everythingRunning: boolean;
+  isDebugBuild: boolean;
   totalIndexed: number;
   indexing: boolean;
   onUpdate: (next: AppSettings) => void;
@@ -27,6 +28,7 @@ export function SettingsPanel({
   settings,
   shortcut,
   everythingRunning,
+  isDebugBuild,
   totalIndexed,
   indexing,
   onUpdate,
@@ -38,6 +40,7 @@ export function SettingsPanel({
 }: SettingsPanelProps) {
   const [tab, setTab] = useState<TabId>("appearance");
   const [logs, setLogs] = useState<ErrorLogEntry[]>([]);
+  const [snapStatus, setSnapStatus] = useState<LiteSnapStatus | null>(null);
 
   const loadLogs = useCallback(() => {
     invoke<ErrorLogEntry[]>("get_error_logs", { limit: 100 })
@@ -45,10 +48,17 @@ export function SettingsPanel({
       .catch(() => {});
   }, []);
 
+  const loadSnapStatus = useCallback(() => {
+    invoke<LiteSnapStatus>("litesnap_get_status")
+      .then((st) => setSnapStatus(st))
+      .catch(() => {});
+  }, []);
+
   useEffect(() => {
     if (tab === "logs") loadLogs();
     if (tab === "search") onRefreshEverything();
-  }, [tab, loadLogs, onRefreshEverything]);
+    if (tab === "litesnap") loadSnapStatus();
+  }, [tab, loadLogs, loadSnapStatus, onRefreshEverything]);
 
   const togglePlugin = (id: string) => {
     const disabled = new Set(settings.disabledPlugins);
@@ -60,6 +70,7 @@ export function SettingsPanel({
   const tabs: { id: TabId; label: string }[] = [
     { id: "appearance", label: t.settings.tabAppearance },
     { id: "search", label: t.settings.tabSearch },
+    { id: "litesnap", label: t.settings.tabLiteSnap },
     { id: "system", label: t.settings.tabSystem },
     { id: "logs", label: t.settings.tabLogs },
   ];
@@ -297,18 +308,165 @@ export function SettingsPanel({
           </>
         )}
 
+        {tab === "litesnap" && (
+          <>
+            <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-medium">{t.settings.litesnapShortcuts}</span>
+                <span className="text-[var(--fg-muted)]">
+                  {interpolate(t.settings.litesnapActivePins, {
+                    count: snapStatus?.pinCount ?? 0,
+                  })}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div className="flex items-center justify-between rounded-lg bg-[var(--surface-subtle)] px-3 py-2">
+                  <span>{t.settings.litesnapCapture}</span>
+                  <kbd className="rounded border border-[var(--border)] bg-[var(--surface)] px-1.5 py-0.5 font-mono text-[11px]">
+                    {snapStatus?.captureShortcut ?? t.settings.shortcutUnbound}
+                  </kbd>
+                </div>
+                <div className="flex items-center justify-between rounded-lg bg-[var(--surface-subtle)] px-3 py-2">
+                  <span>{t.settings.litesnapPin}</span>
+                  <kbd className="rounded border border-[var(--border)] bg-[var(--surface)] px-1.5 py-0.5 font-mono text-[11px]">
+                    {snapStatus?.pinShortcut ?? t.settings.shortcutUnbound}
+                  </kbd>
+                </div>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5 space-y-2.5">
+              <div className="text-sm font-medium">{t.settings.litesnapQuickActions}</div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => invoke("litesnap_start", { mode: "capture" }).catch(() => {})}
+                  className="rounded-md bg-[var(--accent)] px-3 py-1.5 font-medium text-white hover:opacity-90 cursor-pointer"
+                >
+                  {t.settings.litesnapBtnCapture}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => invoke("litesnap_start", { mode: "picker" }).catch(() => {})}
+                  className="rounded-md border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-1.5 font-medium hover:opacity-85 cursor-pointer"
+                >
+                  {t.settings.litesnapBtnPicker}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    invoke("litesnap_pin_clipboard")
+                      .then(loadSnapStatus)
+                      .catch(() => onToast(t.toast.pinClipboardEmpty))
+                  }
+                  className="rounded-md border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-1.5 font-medium hover:opacity-85 cursor-pointer"
+                >
+                  {t.settings.litesnapBtnPinClip}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    invoke<boolean>("litesnap_toggle_pins_visibility")
+                      .then((v) => {
+                        loadSnapStatus();
+                        onToast(v ? t.toast.pinsShown : t.toast.pinsHidden);
+                      })
+                      .catch(() => {})
+                  }
+                  className="rounded-md border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-1.5 hover:opacity-85 cursor-pointer"
+                >
+                  {t.settings.litesnapBtnTogglePins}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    invoke<boolean>("litesnap_toggle_pins_click_through")
+                      .then((on) => {
+                        loadSnapStatus();
+                        onToast(on ? t.toast.pinsClickThroughOn : t.toast.pinsClickThroughOff);
+                      })
+                      .catch(() => {})
+                  }
+                  className="rounded-md border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-1.5 hover:opacity-85 cursor-pointer"
+                >
+                  {t.settings.litesnapBtnClickThrough}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    invoke("litesnap_close_all_pins")
+                      .then(() => {
+                        loadSnapStatus();
+                        onToast(t.toast.pinsClosed);
+                      })
+                      .catch(() => {})
+                  }
+                  className="rounded-md border border-[var(--border)] px-3 py-1.5 text-[var(--danger)] hover:bg-[var(--surface-subtle)] cursor-pointer"
+                >
+                  {t.settings.litesnapBtnClosePins}
+                </button>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5">
+              <div className="min-w-0">
+                <div className="text-sm font-medium">{t.settings.litesnapSaveDir}</div>
+                <div className="truncate font-mono text-[11px] text-[var(--fg-muted)] mt-0.5">
+                  {snapStatus?.saveDir ?? "..."}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  invoke("litesnap_pick_save_dir")
+                    .then(loadSnapStatus)
+                    .catch(() => {})
+                }
+                className="shrink-0 rounded-md border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-1.5 font-medium hover:opacity-85 cursor-pointer"
+              >
+                {t.settings.litesnapChangeDir}
+              </button>
+            </div>
+
+            <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5 space-y-1.5">
+              <div className="text-sm font-medium">{t.settings.litesnapOcrLangs}</div>
+              <div className="flex flex-wrap gap-1.5">
+                {snapStatus && snapStatus.ocrLanguages.length > 0 ? (
+                  snapStatus.ocrLanguages.map((lang) => (
+                    <span
+                      key={lang}
+                      className="rounded bg-[var(--surface-subtle)] px-2 py-0.5 font-mono text-[11px]"
+                    >
+                      {lang}
+                    </span>
+                  ))
+                ) : (
+                  <span className="text-[var(--fg-muted)]">{t.settings.litesnapOcrNone}</span>
+                )}
+              </div>
+            </div>
+          </>
+        )}
+
         {tab === "system" && (
           <>
-            <label className="flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5 cursor-pointer">
-              <div>
+            <label
+              className={`flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5 ${
+                isDebugBuild ? "opacity-65 cursor-not-allowed" : "cursor-pointer"
+              }`}
+            >
+              <div className="pr-3">
                 <div className="text-sm font-medium">{t.settings.autostart}</div>
-                <div className="text-[var(--fg-muted)] mt-0.5">{t.settings.autostartDesc}</div>
+                <div className="text-[var(--fg-muted)] mt-0.5">
+                  {isDebugBuild ? t.settings.autostartDebugDisabled : t.settings.autostartDesc}
+                </div>
               </div>
               <input
                 type="checkbox"
-                checked={settings.autostart}
+                disabled={isDebugBuild}
+                checked={!isDebugBuild && settings.autostart}
                 onChange={(e) => onUpdate({ ...settings, autostart: e.target.checked })}
-                className="h-4 w-4 accent-[var(--accent)] cursor-pointer"
+                className="h-4 w-4 accent-[var(--accent)]"
               />
             </label>
 

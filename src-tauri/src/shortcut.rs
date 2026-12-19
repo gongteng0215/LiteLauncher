@@ -1,42 +1,82 @@
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
-use crate::window;
+use crate::{litesnap, window};
 
 // TODO(release): swap back to Alt+Space as primary once Rust edition replaces Electron.
-const FALLBACK_SHORTCUTS: &[&str] = &[
+const LAUNCHER_FALLBACKS: &[&str] = &[
     "Ctrl+Space",
     "Alt+Space",
     "Alt+Shift+Space",
     "Ctrl+Alt+Space",
 ];
 
-pub fn register_default_shortcut(app: &AppHandle) -> Option<String> {
-    let mut candidates: Vec<String> = Vec::new();
-    if let Ok(custom) = std::env::var("LITELAUNCHER_SHORTCUT") {
-        let trimmed = custom.trim();
-        if !trimmed.is_empty() {
-            candidates.push(trimmed.to_string());
-        }
-    }
-    for &shortcut in FALLBACK_SHORTCUTS {
-        if !candidates.iter().any(|c| c.eq_ignore_ascii_case(shortcut)) {
-            candidates.push(shortcut.to_string());
-        }
-    }
+// Avoid colliding with old Electron LiteLauncher's F1/F3 during parallel dev.
+const CAPTURE_FALLBACKS: &[&str] = &["Ctrl+Shift+A", "Alt+A", "F1"];
+const PIN_FALLBACKS: &[&str] = &["Ctrl+Shift+P", "Shift+F3", "F3"];
 
+#[derive(Debug, Clone, Default)]
+pub struct RegisteredShortcuts {
+    pub launcher: Option<String>,
+    pub capture: Option<String>,
+    pub pin: Option<String>,
+}
+
+fn register_first<F>(app: &AppHandle, candidates: &[String], handler: F) -> Option<String>
+where
+    F: Fn(&AppHandle) + Send + Sync + 'static + Clone,
+{
     for candidate in candidates {
+        let cb = handler.clone();
         let result = app
             .global_shortcut()
-            .on_shortcut(candidate.as_str(), |app_handle, _shortcut, event| {
+            .on_shortcut(candidate.as_str(), move |app_handle, _shortcut, event| {
                 if event.state() == ShortcutState::Pressed {
-                    window::toggle_main_window(app_handle);
+                    cb(app_handle);
                 }
             });
         if result.is_ok() {
-            return Some(candidate);
+            return Some(candidate.clone());
+        }
+    }
+    None
+}
+
+pub fn register_all_shortcuts(app: &AppHandle) -> RegisteredShortcuts {
+    let mut launcher_candidates: Vec<String> = Vec::new();
+    if let Ok(custom) = std::env::var("LITELAUNCHER_SHORTCUT") {
+        let trimmed = custom.trim();
+        if !trimmed.is_empty() {
+            launcher_candidates.push(trimmed.to_string());
+        }
+    }
+    for &s in LAUNCHER_FALLBACKS {
+        if !launcher_candidates.iter().any(|c| c.eq_ignore_ascii_case(s)) {
+            launcher_candidates.push(s.to_string());
         }
     }
 
-    None
+    let launcher = register_first(app, &launcher_candidates, |app_handle| {
+        window::toggle_main_window(app_handle);
+    });
+
+    let capture_candidates: Vec<String> = CAPTURE_FALLBACKS.iter().map(|s| s.to_string()).collect();
+    let capture = register_first(app, &capture_candidates, |app_handle| {
+        let handle = app_handle.clone();
+        std::thread::spawn(move || {
+            let _ = litesnap::start_capture_session(&handle, "capture");
+        });
+    });
+
+    let pin_candidates: Vec<String> = PIN_FALLBACKS.iter().map(|s| s.to_string()).collect();
+    let pin = register_first(app, &pin_candidates, |app_handle| {
+        let snap = app_handle.state::<litesnap::LiteSnapState>();
+        let _ = litesnap::pin_from_clipboard(&snap);
+    });
+
+    RegisteredShortcuts {
+        launcher,
+        capture,
+        pin,
+    }
 }
