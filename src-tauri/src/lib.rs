@@ -249,13 +249,24 @@ fn get_home_data(state: State<'_, AppState>) -> HomeData {
         .collect();
 
     let usage_map = state.usage.read().map(|g| g.clone()).unwrap_or_default();
+    let mut seen_recent_ids: HashSet<String> = HashSet::new();
     let mut recent: Vec<(i64, i64, LaunchItem)> = Vec::new();
     for entry in state.all_entries(locale) {
-        if pinned_ids.contains(&entry.item.id) {
+        if let Some(u) = usage_map.get(&entry.item.id) {
+            let mut item = entry.item;
+            item.pinned = pinned_ids.contains(&item.id);
+            seen_recent_ids.insert(item.id.clone());
+            recent.push((u.last_used_at, u.count, item));
+        }
+    }
+    for p in &pinned {
+        if seen_recent_ids.contains(&p.id) {
             continue;
         }
-        if let Some(u) = usage_map.get(&entry.item.id) {
-            recent.push((u.last_used_at, u.count, entry.item));
+        if let Some(u) = usage_map.get(&p.id) {
+            let mut item = p.clone();
+            item.provider_id = "recent".to_string();
+            recent.push((u.last_used_at, u.count, item));
         }
     }
     recent.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
