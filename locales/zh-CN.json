@@ -27,6 +27,8 @@
     "recentEmpty": "通过启动器打开过的应用与文件会自动记录在这里，按频次和最近访问排序。",
     "pinFile": "+ 文件/快捷方式",
     "pinFolder": "+ 文件夹",
+    "expandAll": "展开全部 ({{count}})",
+    "collapse": "收起",
     "emptyTitle": "输入关键词立即开始",
     "emptySubtitle": "支持中文拼音、Everything 全盘文件、窗口切换与常用项自动排序。",
     "tipCalc": "即时计算：直接输入 12*(3+4) 或 calc 2^10",
