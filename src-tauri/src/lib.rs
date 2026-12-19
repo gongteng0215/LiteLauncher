@@ -734,33 +734,80 @@ async fn litesnap_long_finish(
     state: State<'_, AppState>,
     snap: State<'_, LiteSnapState>,
     action: Option<String>,
-) -> Result<(), String> {
+) -> Result<Option<String>, String> {
     let Some(result) = snap.long_capture.finish(&app) else {
-        return Ok(());
+        snap.long_capture.hide_controls(&app);
+        return Ok(None);
     };
-    let png_bytes = litesnap::capture::encode_rgba_to_png(&result.rgba, result.width, result.height)?;
-    let _ = litesnap::history::record_snapshot(
-        &app,
-        &state.db,
-        &png_bytes,
-        result.width,
-        result.height,
-        "long",
-    );
 
-    match action.as_deref().unwrap_or("edit") {
+    let act = action.unwrap_or_else(|| "edit".to_string());
+    let width = result.width;
+    let height = result.height;
+
+    match act.as_str() {
         "copy" => {
-            let _ = litesnap::copy_png_to_clipboard(&png_bytes);
+            if let Err(e) = litesnap::copy_rgba_to_clipboard(&result.rgba, width, height) {
+                state
+                    .db
+                    .log_error("litesnap-long", "copy long image failed", Some(&e));
+                snap.long_capture.hide_controls(&app);
+                return Err(e);
+            }
+            snap.long_capture.hide_controls(&app);
+            // Encode PNG and record history in background so clipboard copy is instantaneous.
+            let handle = app.clone();
+            let db = Arc::clone(&state.db);
+            let rgba = result.rgba;
+            std::thread::spawn(move || {
+                if let Ok(png_bytes) = litesnap::capture::encode_rgba_to_png(&rgba, width, height) {
+                    let _ = litesnap::history::record_snapshot(
+                        &handle, &db, &png_bytes, width, height, "long",
+                    );
+                }
+            });
+            Ok(None)
         }
         "save" => {
-            let _ = litesnap::copy_png_to_clipboard(&png_bytes);
-            let _ = litesnap::save_png_to_disk(&app, &state.db, &png_bytes);
+            let _ = litesnap::copy_rgba_to_clipboard(&result.rgba, width, height);
+            let handle = app.clone();
+            let db = Arc::clone(&state.db);
+            let rgba = result.rgba;
+            let saved = tauri::async_runtime::spawn_blocking(move || -> Result<String, String> {
+                let png_bytes = litesnap::capture::encode_rgba_to_png(&rgba, width, height)?;
+                let _ = litesnap::history::record_snapshot(
+                    &handle, &db, &png_bytes, width, height, "long",
+                );
+                litesnap::save_png_to_disk(&handle, &db, &png_bytes)
+            })
+            .await
+            .map_err(|e| e.to_string())?;
+            snap.long_capture.hide_controls(&app);
+            match saved {
+                Ok(path) => Ok(Some(path)),
+                Err(e) => {
+                    state
+                        .db
+                        .log_error("litesnap-long", "save long image failed", Some(&e));
+                    Err(e)
+                }
+            }
         }
         _ => {
-            litesnap::open_rgba_in_editor(&app, &result.rgba, result.width, result.height)?;
+            snap.long_capture.hide_controls(&app);
+            litesnap::open_rgba_in_editor(&app, &result.rgba, width, height)?;
+            let handle = app.clone();
+            let db = Arc::clone(&state.db);
+            let rgba = result.rgba;
+            std::thread::spawn(move || {
+                if let Ok(png_bytes) = litesnap::capture::encode_rgba_to_png(&rgba, width, height) {
+                    let _ = litesnap::history::record_snapshot(
+                        &handle, &db, &png_bytes, width, height, "long",
+                    );
+                }
+            });
+            Ok(None)
         }
     }
-    Ok(())
 }
 
 #[tauri::command]

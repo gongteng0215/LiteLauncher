@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 interface LongCaptureProgress {
   active: boolean;
@@ -21,11 +21,27 @@ export default function LongControlsApp() {
     status: "capturing",
   });
   const [busy, setBusy] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const busyRef = useRef(false);
 
   const isZh = navigator.language.toLowerCase().startsWith("zh");
 
+  const finish = (action: "edit" | "copy" | "save") => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    setErrorMsg(null);
+    invoke<string | null>("litesnap_long_finish", { action })
+      .catch((e) => setErrorMsg(String(e)))
+      .finally(() => {
+        busyRef.current = false;
+        setBusy(false);
+      });
+  };
+
   useEffect(() => {
     const syncStatus = () => {
+      setErrorMsg(null);
       invoke<LongCaptureProgress>("litesnap_long_status")
         .then((p) => setProgress(p))
         .catch(() => {});
@@ -42,11 +58,15 @@ export default function LongControlsApp() {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         invoke("litesnap_long_cancel").catch(() => {});
+      } else if (e.ctrlKey && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        finish("save");
+      } else if (e.ctrlKey && e.key.toLowerCase() === "c") {
+        e.preventDefault();
+        finish("copy");
       } else if (e.key === "Enter") {
-        setBusy(true);
-        invoke("litesnap_long_finish", { action: "edit" })
-          .finally(() => setBusy(false))
-          .catch(() => {});
+        e.preventDefault();
+        finish("copy");
       }
     };
     window.addEventListener("keydown", onKey);
@@ -65,14 +85,6 @@ export default function LongControlsApp() {
       enabled: !progress.autoScroll,
     })
       .then((p) => setProgress(p))
-      .catch(() => {});
-  };
-
-  const finish = (action: "edit" | "copy") => {
-    if (busy) return;
-    setBusy(true);
-    invoke("litesnap_long_finish", { action })
-      .finally(() => setBusy(false))
       .catch(() => {});
   };
 
@@ -97,18 +109,18 @@ export default function LongControlsApp() {
 
   return (
     <div
-      data-tauri-drag-region
       className="flex h-full w-full items-center justify-between gap-2 rounded-[8px] border border-[#9d63ff]/50 bg-[#1a1624] px-3 text-xs text-[#f8fafc] select-none"
     >
-      <div className="flex items-center gap-2 min-w-0">
+      <div data-tauri-drag-region className="flex flex-1 items-center gap-2 min-w-0 h-full cursor-move">
         <span
           className={`h-2 w-2 shrink-0 rounded-full ${
             progress.autoScroll ? "bg-[#34c759] animate-pulse" : "bg-[#9d63ff]"
           }`}
         />
         <span className="font-mono text-[11px] truncate">
-          {progress.frames} {isZh ? "帧" : "f"} · {progress.width}×{progress.height}
-          {statusNote ? ` · ${statusNote}` : ""}
+          {errorMsg
+            ? errorMsg
+            : `${progress.frames} ${isZh ? "帧" : "f"} · ${progress.width}×${progress.height}${statusNote ? ` · ${statusNote}` : ""}`}
         </span>
       </div>
 
@@ -136,7 +148,17 @@ export default function LongControlsApp() {
         <button
           type="button"
           disabled={busy}
+          onClick={() => finish("save")}
+          title={isZh ? "保存到文件并复制 (Ctrl+S)" : "Save to file & copy (Ctrl+S)"}
+          className="rounded bg-white/10 px-2 py-1 text-[11px] font-medium text-white hover:bg-white/20 cursor-pointer"
+        >
+          {isZh ? "保存" : "Save"}
+        </button>
+        <button
+          type="button"
+          disabled={busy}
           onClick={() => finish("copy")}
+          title={isZh ? "复制到剪贴板 (Enter)" : "Copy to clipboard (Enter)"}
           className="rounded bg-[#9d63ff] px-2.5 py-1 text-[11px] font-semibold text-white hover:opacity-90 cursor-pointer"
         >
           {isZh ? "复制" : "Copy"}

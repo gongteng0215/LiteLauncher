@@ -289,17 +289,35 @@ pub fn close_overlay(app: &AppHandle) {
     }
 }
 
+pub fn copy_rgba_to_clipboard(rgba: &[u8], width: u32, height: u32) -> Result<(u32, u32), String> {
+    let expected = (width as usize).saturating_mul(height as usize).saturating_mul(4);
+    if width == 0 || height == 0 || rgba.len() < expected {
+        return Err("invalid image buffer for clipboard".to_string());
+    }
+    let mut last_err = String::new();
+    for attempt in 0..5 {
+        match arboard::Clipboard::new().and_then(|mut cb| {
+            cb.set_image(arboard::ImageData {
+                width: width as usize,
+                height: height as usize,
+                bytes: std::borrow::Cow::Borrowed(&rgba[..expected]),
+            })
+        }) {
+            Ok(()) => return Ok((width, height)),
+            Err(e) => {
+                last_err = e.to_string();
+                if attempt < 4 {
+                    std::thread::sleep(std::time::Duration::from_millis(35));
+                }
+            }
+        }
+    }
+    Err(last_err)
+}
+
 pub fn copy_png_to_clipboard(png_bytes: &[u8]) -> Result<(u32, u32), String> {
     let (rgba, width, height) = capture::decode_png_to_rgba(png_bytes)?;
-    let mut clipboard = arboard::Clipboard::new().map_err(|e| e.to_string())?;
-    clipboard
-        .set_image(arboard::ImageData {
-            width: width as usize,
-            height: height as usize,
-            bytes: std::borrow::Cow::Owned(rgba),
-        })
-        .map_err(|e| e.to_string())?;
-    Ok((width, height))
+    copy_rgba_to_clipboard(&rgba, width, height)
 }
 
 pub fn save_png_to_disk(app: &AppHandle, db: &Database, png_bytes: &[u8]) -> Result<String, String> {
