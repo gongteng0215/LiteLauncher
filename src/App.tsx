@@ -65,7 +65,9 @@ export default function App() {
     locale: normalizeLocale(navigator.language),
   }));
   const [shortcut, setShortcut] = useState<string | null>("Ctrl+Space");
+  const [captureShortcut, setCaptureShortcut] = useState<string | null>(null);
   const [everythingRunning, setEverythingRunning] = useState(false);
+  const [isDebugBuild, setIsDebugBuild] = useState(false);
   const [query, setQuery] = useState("");
   const [home, setHome] = useState<HomeData>({
     pinned: [],
@@ -150,7 +152,9 @@ export default function App() {
         if (!active) return;
         setSettings(state.settings);
         setShortcut(state.shortcut);
+        setCaptureShortcut(state.captureShortcut);
         setEverythingRunning(state.everythingRunning);
+        setIsDebugBuild(state.isDebugBuild);
         setHome((prev) => ({
           ...prev,
           totalIndexed: state.totalIndexed,
@@ -403,6 +407,7 @@ export default function App() {
           settings={settings}
           shortcut={shortcut}
           everythingRunning={everythingRunning}
+          isDebugBuild={isDebugBuild}
           totalIndexed={home.totalIndexed}
           indexing={home.indexing}
           onUpdate={updateSettings}
@@ -514,6 +519,19 @@ export default function App() {
         )}
 
         <div data-tauri-drag-region className="h-5 w-1.5 shrink-0" />
+
+        <button
+          type="button"
+          onClick={() => invoke("litesnap_start", { mode: "capture" }).catch(() => {})}
+          title={captureShortcut ? `${t.header.startCapture} (${captureShortcut})` : t.header.startCapture}
+          aria-label={t.header.startCapture}
+          className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--fg-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--fg)] cursor-pointer"
+        >
+          <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
+            <circle cx="12" cy="13" r="3" />
+          </svg>
+        </button>
 
         <button
           type="button"

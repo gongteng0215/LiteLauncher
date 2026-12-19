@@ -47,10 +47,23 @@ export interface AppSettings {
 export interface ShellState {
   locale: string;
   shortcut: string | null;
+  captureShortcut: string | null;
+  pinShortcut: string | null;
   totalIndexed: number;
   indexing: boolean;
   everythingRunning: boolean;
+  isDebugBuild: boolean;
   settings: AppSettings;
+}
+
+export interface LiteSnapStatus {
+  pinCount: number;
+  pinsVisible: boolean;
+  clickThrough: boolean;
+  ocrLanguages: string[];
+  saveDir: string;
+  captureShortcut: string | null;
+  pinShortcut: string | null;
 }
 
 export interface HomeData {

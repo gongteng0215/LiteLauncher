@@ -1,4 +1,5 @@
 pub mod calculator;
+pub mod litesnap_commands;
 pub mod system_commands;
 pub mod web_search;
 
@@ -29,6 +30,7 @@ impl ProviderRegistry {
             providers: vec![
                 Box::new(calculator::CalculatorProvider),
                 Box::new(web_search::WebSearchProvider),
+                Box::new(litesnap_commands::LiteSnapCommandsProvider),
                 Box::new(system_commands::SystemCommandsProvider),
             ],
         }

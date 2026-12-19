@@ -6,6 +6,7 @@ mod executor;
 mod file_picker;
 mod i18n;
 mod icons;
+mod litesnap;
 mod providers;
 mod search;
 mod settings;
@@ -24,15 +25,18 @@ use std::{
     },
 };
 
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use catalog::IndexedEntry;
 use db::Database;
 use i18n::Locale;
 use icons::IconCache;
+use litesnap::{capture::CaptureMeta, ocr::OcrResult, LiteSnapState, LiteSnapStatus};
 use providers::ProviderRegistry;
 use search::SearchScope;
 use serde::Serialize;
 use settings::AppSettings;
-use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
+use shortcut::RegisteredShortcuts;
+use tauri::{ipc::Response as IpcResponse, AppHandle, Emitter, Manager, State, WindowEvent};
 use types::{
     ActionKind, ErrorLogEntry, ExecuteResponse, HomeData, ItemType, LaunchItem, SearchResponse,
     UsageRecord,
@@ -48,7 +52,7 @@ struct AppState {
     indexing: Arc<AtomicBool>,
     latest_search_id: Arc<AtomicU64>,
     locale: Mutex<Locale>,
-    shortcut: Mutex<Option<String>>,
+    shortcuts: Mutex<RegisteredShortcuts>,
 }
 
 impl AppState {
@@ -71,9 +75,12 @@ impl AppState {
 struct ShellState {
     locale: String,
     shortcut: Option<String>,
+    capture_shortcut: Option<String>,
+    pin_shortcut: Option<String>,
     total_indexed: usize,
     indexing: bool,
     everything_running: bool,
+    is_debug_build: bool,
     settings: AppSettings,
 }
 
@@ -116,16 +123,23 @@ fn apply_locale(app: &AppHandle, state: &AppState, parsed: Locale) -> Result<(),
 #[tauri::command]
 fn get_shell_state(state: State<'_, AppState>) -> ShellState {
     let locale = state.current_locale();
-    let shortcut = state.shortcut.lock().ok().and_then(|g| g.clone());
+    let shortcuts = state
+        .shortcuts
+        .lock()
+        .map(|g| g.clone())
+        .unwrap_or_default();
     let total_indexed = state.catalog.read().map(|g| g.len()).unwrap_or(0);
     let indexing = state.indexing.load(Ordering::SeqCst);
     let app_settings = AppSettings::load(&state.db, locale);
     ShellState {
         locale: locale.code().to_string(),
-        shortcut,
+        shortcut: shortcuts.launcher,
+        capture_shortcut: shortcuts.capture,
+        pin_shortcut: shortcuts.pin,
         total_indexed,
         indexing,
         everything_running: everything::is_running(),
+        is_debug_build: autostart::is_debug_build(),
         settings: app_settings,
     }
 }
@@ -202,13 +216,14 @@ fn get_home_data(state: State<'_, AppState>) -> HomeData {
     let pinned: Vec<LaunchItem> = pinned_records
         .into_iter()
         .map(|p| {
-            let icon_path = if matches!(p.item_type, ItemType::App | ItemType::File | ItemType::Folder)
-                && !p.target.starts_with("command:")
-            {
-                Some(p.target.clone())
-            } else {
-                None
-            };
+            let icon_path =
+                if matches!(p.item_type, ItemType::App | ItemType::File | ItemType::Folder)
+                    && !p.target.starts_with("command:")
+                {
+                    Some(p.target.clone())
+                } else {
+                    None
+                };
             LaunchItem {
                 id: p.item_id,
                 title: p.title,
@@ -277,7 +292,6 @@ async fn search_items(
             entries.push(IndexedEntry::from_item(item));
         }
 
-        // Open windows (when enabled and either win: scope or non-empty All query).
         if app_settings.enable_window_switch
             && (scope == SearchScope::Window || (scope == SearchScope::All && !sub_query.is_empty()))
         {
@@ -297,7 +311,6 @@ async fn search_items(
 
         let mut dynamic_items = providers.query_items(&query, locale, &disabled);
 
-        // Everything IPC file search (deduplicated against catalog targets).
         let should_query_ev = app_settings.enable_everything
             && ((scope == SearchScope::File && !sub_query.is_empty())
                 || (scope == SearchScope::All && sub_query.chars().count() >= 2));
@@ -402,7 +415,6 @@ async fn pick_and_pin_custom(
     .await
     .map_err(|e| e.to_string())?;
 
-    // Refocus launcher window cleanly after the modal picker closes.
     window::show_main_window(&app);
 
     let Some(path_str) = (match picked {
@@ -431,7 +443,6 @@ async fn pick_and_pin_custom(
         .map(|s| s.to_ascii_lowercase())
         .unwrap_or_default();
 
-    // Strip .lnk suffix for display while preserving original shortcut path as target.
     let display_title = if ext_lower == "lnk" {
         path.file_stem()
             .and_then(|s| s.to_str())
@@ -477,6 +488,227 @@ async fn pick_and_pin_custom(
     Ok(ExecuteResponse::ok_keep("toast.pinned"))
 }
 
+// --- LiteSnap commands ---
+
+fn decode_data_url_png(raw: &str) -> Result<Vec<u8>, String> {
+    let b64 = raw
+        .strip_prefix("data:image/png;base64,")
+        .unwrap_or(raw);
+    BASE64.decode(b64).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn litesnap_start(app: AppHandle, mode: Option<String>) -> Result<(), String> {
+    let m = mode.unwrap_or_else(|| "capture".to_string());
+    tauri::async_runtime::spawn_blocking(move || litesnap::start_capture_session(&app, &m))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn litesnap_get_frame_meta(snap: State<'_, LiteSnapState>) -> Option<CaptureMeta> {
+    let mode = snap
+        .active_mode
+        .lock()
+        .map(|g| g.clone())
+        .unwrap_or_else(|_| "capture".to_string());
+    snap.active_frame.lock().ok().and_then(|g| {
+        g.as_ref().map(|f| CaptureMeta {
+            x: f.x,
+            y: f.y,
+            width: f.width,
+            height: f.height,
+            mode,
+        })
+    })
+}
+
+#[tauri::command]
+fn litesnap_get_frame_png(snap: State<'_, LiteSnapState>) -> IpcResponse {
+    let bytes = snap
+        .active_frame
+        .lock()
+        .ok()
+        .and_then(|g| g.as_ref().map(|f| f.png_bytes.clone()))
+        .unwrap_or_default();
+    IpcResponse::new(bytes)
+}
+
+#[tauri::command]
+fn litesnap_copy_image(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    png_base64: String,
+) -> Result<(), String> {
+    let bytes = decode_data_url_png(&png_base64)?;
+    if let Err(e) = litesnap::copy_png_to_clipboard(&bytes) {
+        state.db.log_error("litesnap", "copy image failed", Some(&e));
+        return Err(e);
+    }
+    litesnap::close_overlay(&app);
+    Ok(())
+}
+
+#[tauri::command]
+fn litesnap_save_image(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    png_base64: String,
+) -> Result<String, String> {
+    let bytes = decode_data_url_png(&png_base64)?;
+    let _ = litesnap::copy_png_to_clipboard(&bytes);
+    let saved = match litesnap::save_png_to_disk(&app, &state.db, &bytes) {
+        Ok(p) => p,
+        Err(e) => {
+            state.db.log_error("litesnap", "save image failed", Some(&e));
+            return Err(e);
+        }
+    };
+    litesnap::close_overlay(&app);
+    Ok(saved)
+}
+
+#[tauri::command]
+fn litesnap_pin_image(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    snap: State<'_, LiteSnapState>,
+    png_base64: String,
+    screen_x: Option<i32>,
+    screen_y: Option<i32>,
+) -> Result<(), String> {
+    let bytes = decode_data_url_png(&png_base64)?;
+    litesnap::close_overlay(&app);
+    if let Err(e) = litesnap::pin_png(&snap, &bytes, screen_x, screen_y) {
+        state.db.log_error("litesnap", "pin image failed", Some(&e));
+        return Err(e);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn litesnap_pin_clipboard(
+    state: State<'_, AppState>,
+    snap: State<'_, LiteSnapState>,
+) -> Result<(), String> {
+    if let Err(e) = litesnap::pin_from_clipboard(&snap) {
+        state
+            .db
+            .log_error("litesnap", "pin clipboard failed", Some(&e));
+        return Err(e);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn litesnap_copy_color(app: AppHandle, text: String) -> Result<(), String> {
+    executor::copy_text(&text)?;
+    litesnap::close_overlay(&app);
+    Ok(())
+}
+
+#[tauri::command]
+async fn litesnap_ocr(
+    state: State<'_, AppState>,
+    png_base64: String,
+    language: Option<String>,
+) -> Result<OcrResult, String> {
+    let bytes = decode_data_url_png(&png_base64)?;
+    let db = Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || {
+        match litesnap::ocr::recognize_png(&bytes, language.as_deref()) {
+            Ok(res) => Ok(res),
+            Err(e) => {
+                db.log_error("litesnap-ocr", "OCR failed", Some(&e));
+                Err(e)
+            }
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn litesnap_close_overlay(app: AppHandle) {
+    litesnap::close_overlay(&app);
+}
+
+#[tauri::command]
+fn litesnap_toggle_pins_visibility(snap: State<'_, LiteSnapState>) -> bool {
+    snap.pins.toggle_visibility()
+}
+
+#[tauri::command]
+fn litesnap_toggle_pins_click_through(snap: State<'_, LiteSnapState>) -> bool {
+    snap.pins.toggle_click_through()
+}
+
+#[tauri::command]
+fn litesnap_close_all_pins(snap: State<'_, LiteSnapState>) -> usize {
+    snap.pins.close_all()
+}
+
+#[tauri::command]
+fn litesnap_get_status(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    snap: State<'_, LiteSnapState>,
+) -> LiteSnapStatus {
+    let shortcuts = state
+        .shortcuts
+        .lock()
+        .map(|g| g.clone())
+        .unwrap_or_default();
+    LiteSnapStatus {
+        pin_count: snap.pins.count(),
+        pins_visible: snap.pins.is_visible(),
+        click_through: snap.pins.is_click_through(),
+        ocr_languages: litesnap::ocr::available_languages(),
+        save_dir: litesnap::resolve_save_dir(&app, &state.db)
+            .to_string_lossy()
+            .to_string(),
+        capture_shortcut: shortcuts.capture,
+        pin_shortcut: shortcuts.pin,
+    }
+}
+
+#[tauri::command]
+async fn litesnap_pick_save_dir(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    win_state: State<'_, WindowState>,
+) -> Result<Option<String>, String> {
+    let title = match state.current_locale() {
+        Locale::ZhCn => "选择截图保存目录",
+        Locale::EnUs => "Select screenshot save folder",
+    }
+    .to_string();
+
+    #[cfg(windows)]
+    let parent_hwnd = app
+        .get_webview_window(window::MAIN_WINDOW_LABEL)
+        .and_then(|w| w.hwnd().ok())
+        .map(|h| h.0 as isize);
+    #[cfg(not(windows))]
+    let parent_hwnd = None;
+
+    win_state.set_auto_hide_suspended(true);
+    let _guard = AutoHideGuard(&win_state);
+
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        file_picker::pick_path(&title, true, parent_hwnd)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+
+    window::show_main_window(&app);
+
+    if let Some(ref dir) = picked {
+        let _ = state.db.set_setting("litesnap_save_dir", dir);
+    }
+    Ok(picked)
+}
+
 fn parse_window_hwnd(target: &str) -> Option<isize> {
     target.strip_prefix("window:")?.parse::<isize>().ok()
 }
@@ -485,6 +717,7 @@ fn parse_window_hwnd(target: &str) -> Option<isize> {
 fn execute_action(
     app: AppHandle,
     state: State<'_, AppState>,
+    snap: State<'_, LiteSnapState>,
     item: LaunchItem,
     action: ActionKind,
     query: Option<String>,
@@ -560,6 +793,49 @@ fn execute_action(
         ActionKind::Open => {}
     }
 
+    if let Some(snap_cmd) = item.target.strip_prefix("command:litesnap:") {
+        match snap_cmd {
+            "capture" | "picker" => {
+                let mode = snap_cmd.to_string();
+                let handle = app.clone();
+                std::thread::spawn(move || {
+                    let _ = litesnap::start_capture_session(&handle, &mode);
+                });
+                return ExecuteResponse::ok_hide();
+            }
+            "pin-clipboard" => {
+                return match litesnap::pin_from_clipboard(&snap) {
+                    Ok(()) => {
+                        window::hide_main_window(&app);
+                        ExecuteResponse::ok_hide()
+                    }
+                    Err(e) => ExecuteResponse::err("toast.pinClipboardEmpty", e),
+                };
+            }
+            "toggle-pins" => {
+                let visible = snap.pins.toggle_visibility();
+                return ExecuteResponse::ok_keep(if visible {
+                    "toast.pinsShown"
+                } else {
+                    "toast.pinsHidden"
+                });
+            }
+            "toggle-click-through" => {
+                let on = snap.pins.toggle_click_through();
+                return ExecuteResponse::ok_keep(if on {
+                    "toast.pinsClickThroughOn"
+                } else {
+                    "toast.pinsClickThroughOff"
+                });
+            }
+            "close-pins" => {
+                let _ = snap.pins.close_all();
+                return ExecuteResponse::ok_keep("toast.pinsClosed");
+            }
+            _ => return ExecuteResponse::err("toast.unknownCommand", snap_cmd),
+        }
+    }
+
     if let Some(hwnd) = parse_window_hwnd(&item.target) {
         return match windows_list::focus_window(hwnd) {
             Ok(()) => {
@@ -588,6 +864,7 @@ fn execute_action(
                 return ExecuteResponse::ok_keep("toast.localeChanged");
             }
             "quit" => {
+                snap.pins.close_all();
                 app.exit(0);
                 return ExecuteResponse::ok_hide();
             }
@@ -650,6 +927,7 @@ fn record_exec(
 pub fn run() {
     tauri::Builder::default()
         .manage(WindowState::default())
+        .manage(LiteSnapState::default())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             window::show_main_window(app);
         }))
@@ -684,13 +962,13 @@ pub fn run() {
                 indexing: Arc::new(AtomicBool::new(false)),
                 latest_search_id: Arc::new(AtomicU64::new(0)),
                 locale: Mutex::new(initial_locale),
-                shortcut: Mutex::new(None),
+                shortcuts: Mutex::new(RegisteredShortcuts::default()),
             });
 
             tray::setup_tray(handle, initial_locale)?;
 
-            let registered = shortcut::register_default_shortcut(handle);
-            if let Ok(mut guard) = app.state::<AppState>().shortcut.lock() {
+            let registered = shortcut::register_all_shortcuts(handle);
+            if let Ok(mut guard) = app.state::<AppState>().shortcuts.lock() {
                 *guard = registered;
             }
             app.state::<WindowState>().mark_shown();
@@ -699,6 +977,13 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|win, event| {
+            if win.label() == litesnap::OVERLAY_LABEL {
+                if let WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    litesnap::close_overlay(win.app_handle());
+                }
+                return;
+            }
             if win.label() != window::MAIN_WINDOW_LABEL {
                 return;
             }
@@ -733,6 +1018,21 @@ pub fn run() {
             rebuild_index,
             pick_and_pin_custom,
             execute_action,
+            litesnap_start,
+            litesnap_get_frame_meta,
+            litesnap_get_frame_png,
+            litesnap_copy_image,
+            litesnap_save_image,
+            litesnap_pin_image,
+            litesnap_pin_clipboard,
+            litesnap_copy_color,
+            litesnap_ocr,
+            litesnap_close_overlay,
+            litesnap_toggle_pins_visibility,
+            litesnap_toggle_pins_click_through,
+            litesnap_close_all_pins,
+            litesnap_get_status,
+            litesnap_pick_save_dir,
         ])
         .run(tauri::generate_context!())
         .expect("error while running LiteLauncher");
