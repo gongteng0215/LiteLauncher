@@ -2,12 +2,16 @@ export type ToolKind =
   | "select"
   | "rect"
   | "ellipse"
+  | "line"
   | "arrow"
   | "pen"
-  | "mosaic"
   | "highlight"
+  | "text"
   | "step"
-  | "text";
+  | "mosaic"
+  | "blur";
+
+export type DrawToolKind = Exclude<ToolKind, "select">;
 
 export interface Point {
   x: number;
@@ -16,9 +20,10 @@ export interface Point {
 
 export interface Annotation {
   id: number;
-  tool: Exclude<ToolKind, "select">;
+  tool: DrawToolKind;
   color: string;
   width: number;
+  filled?: boolean;
   x1: number;
   y1: number;
   x2: number;
@@ -28,23 +33,26 @@ export interface Annotation {
   stepNum?: number;
 }
 
-export const DEFAULT_TOOL_WIDTHS: Record<Exclude<ToolKind, "select">, number> = {
+export const DEFAULT_TOOL_WIDTHS: Record<DrawToolKind, number> = {
   rect: 3,
   ellipse: 3,
+  line: 3,
   arrow: 4,
   pen: 3,
-  mosaic: 14,
   highlight: 16,
-  step: 4,
   text: 4,
+  step: 4,
+  mosaic: 14,
+  blur: 16,
 };
 
 export const ANNOTATION_COLORS = [
-  "#ef4444",
-  "#9333ea",
-  "#f59e0b",
-  "#10b981",
-  "#3b82f6",
+  "#ff3b30",
+  "#ff9500",
+  "#ffcc00",
+  "#34c759",
+  "#0ea5e9",
+  "#9d63ff",
   "#ffffff",
   "#111827",
 ];
@@ -68,7 +76,11 @@ export function drawAnnotation(
       const y = Math.min(ann.y1, ann.y2);
       const w = Math.abs(ann.x2 - ann.x1);
       const h = Math.abs(ann.y2 - ann.y1);
-      ctx.strokeRect(x, y, w, h);
+      if (ann.filled) {
+        ctx.fillRect(x, y, w, h);
+      } else {
+        ctx.strokeRect(x, y, w, h);
+      }
       break;
     }
     case "ellipse": {
@@ -79,8 +91,16 @@ export function drawAnnotation(
       if (rx > 0.5 && ry > 0.5) {
         ctx.beginPath();
         ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
-        ctx.stroke();
+        if (ann.filled) ctx.fill();
+        else ctx.stroke();
       }
+      break;
+    }
+    case "line": {
+      ctx.beginPath();
+      ctx.moveTo(ann.x1, ann.y1);
+      ctx.lineTo(ann.x2, ann.y2);
+      ctx.stroke();
       break;
     }
     case "arrow": {
@@ -157,14 +177,54 @@ export function drawAnnotation(
                 const key = `${bx},${by}`;
                 if (painted.has(key)) continue;
                 painted.add(key);
-                const sx = Math.max(0, Math.min(sourceCanvas.width - 1, bx * block + Math.floor(block / 2)));
-                const sy = Math.max(0, Math.min(sourceCanvas.height - 1, by * block + Math.floor(block / 2)));
+                const sx = Math.max(
+                  0,
+                  Math.min(sourceCanvas.width - 1, bx * block + Math.floor(block / 2))
+                );
+                const sy = Math.max(
+                  0,
+                  Math.min(sourceCanvas.height - 1, by * block + Math.floor(block / 2))
+                );
                 const px = sctx.getImageData(sx, sy, 1, 1).data;
                 ctx.fillStyle = `rgb(${px[0]},${px[1]},${px[2]})`;
                 ctx.fillRect(bx * block, by * block, block, block);
               }
             }
           }
+        }
+      }
+      break;
+    }
+    case "blur": {
+      const pts = ann.points ?? [];
+      if (sourceCanvas && pts.length > 0) {
+        let minX = Infinity;
+        let minY = Infinity;
+        let maxX = -Infinity;
+        let maxY = -Infinity;
+        for (const p of pts) {
+          if (p.x < minX) minX = p.x;
+          if (p.y < minY) minY = p.y;
+          if (p.x > maxX) maxX = p.x;
+          if (p.y > maxY) maxY = p.y;
+        }
+        const pad = Math.max(12, ann.width * 1.4);
+        const rx = Math.max(0, Math.floor(minX - pad));
+        const ry = Math.max(0, Math.floor(minY - pad));
+        const rw = Math.min(sourceCanvas.width - rx, Math.ceil(maxX - minX + pad * 2));
+        const rh = Math.min(sourceCanvas.height - ry, Math.ceil(maxY - minY + pad * 2));
+        if (rw > 0 && rh > 0) {
+          ctx.save();
+          ctx.beginPath();
+          const r = Math.max(8, ann.width);
+          for (const p of pts) {
+            ctx.moveTo(p.x + r, p.y);
+            ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+          }
+          ctx.clip();
+          ctx.filter = `blur(${Math.max(4, Math.round(ann.width * 0.45))}px)`;
+          ctx.drawImage(sourceCanvas, rx, ry, rw, rh, rx, ry, rw, rh);
+          ctx.restore();
         }
       }
       break;
@@ -204,7 +264,7 @@ export function drawAnnotation(
   if (selected) {
     const b = annotationBounds(ann);
     ctx.setLineDash([4, 3]);
-    ctx.strokeStyle = "#a855f7";
+    ctx.strokeStyle = "#7dd3fc";
     ctx.lineWidth = 1.5;
     ctx.strokeRect(b.x - 4, b.y - 4, b.w + 8, b.h + 8);
   }
@@ -233,11 +293,21 @@ export function annotationBounds(ann: Annotation): { x: number; y: number; w: nu
     const fontSize = Math.max(14, ann.width * 4.5);
     const lines = (ann.text ?? "").split("\n");
     const maxChars = Math.max(2, ...lines.map((l) => l.length));
-    return { x: ann.x1, y: ann.y1, w: maxChars * fontSize * 0.72, h: lines.length * fontSize * 1.25 };
+    return {
+      x: ann.x1,
+      y: ann.y1,
+      w: maxChars * fontSize * 0.72,
+      h: lines.length * fontSize * 1.25,
+    };
   }
   const x = Math.min(ann.x1, ann.x2);
   const y = Math.min(ann.y1, ann.y2);
-  return { x, y, w: Math.max(10, Math.abs(ann.x2 - ann.x1)), h: Math.max(10, Math.abs(ann.y2 - ann.y1)) };
+  return {
+    x,
+    y,
+    w: Math.max(10, Math.abs(ann.x2 - ann.x1)),
+    h: Math.max(10, Math.abs(ann.y2 - ann.y1)),
+  };
 }
 
 export function hitTestAnnotation(anns: Annotation[], px: number, py: number): Annotation | null {

@@ -6,7 +6,8 @@ pub struct CapturedFrame {
     pub y: i32,
     pub width: u32,
     pub height: u32,
-    pub png_bytes: Vec<u8>,
+    /// Uncompressed 32-bit top-down BGRA BMP (54-byte header + raw pixels) for <1ms handoff.
+    pub bmp_bytes: Vec<u8>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -17,6 +18,7 @@ pub struct CaptureMeta {
     pub width: u32,
     pub height: u32,
     pub mode: String,
+    pub seq: u64,
 }
 
 pub fn capture_active_monitor() -> Result<CapturedFrame, String> {
@@ -28,19 +30,6 @@ pub fn capture_active_monitor() -> Result<CapturedFrame, String> {
     {
         Err("Unsupported platform".to_string())
     }
-}
-
-pub fn encode_rgba_to_png(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>, String> {
-    let mut out = Vec::with_capacity((width * height) as usize);
-    {
-        let mut encoder = png::Encoder::new(&mut out, width, height);
-        encoder.set_color(png::ColorType::Rgba);
-        encoder.set_depth(png::BitDepth::Eight);
-        encoder.set_compression(png::Compression::Fast);
-        let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
-        writer.write_image_data(rgba).map_err(|e| e.to_string())?;
-    }
-    Ok(out)
 }
 
 pub fn decode_png_to_rgba(png_bytes: &[u8]) -> Result<(Vec<u8>, u32, u32), String> {
@@ -79,7 +68,25 @@ mod win {
         UI::WindowsAndMessaging::GetCursorPos,
     };
 
-    use super::{encode_rgba_to_png, CapturedFrame};
+    use super::CapturedFrame;
+
+    fn write_bmp_header(buf: &mut [u8], width: u32, height: u32, pixel_bytes: u32) {
+        let file_size = 54u32.saturating_add(pixel_bytes);
+        buf[0..2].copy_from_slice(b"BM");
+        buf[2..6].copy_from_slice(&file_size.to_le_bytes());
+        buf[6..10].copy_from_slice(&0u32.to_le_bytes());
+        buf[10..14].copy_from_slice(&54u32.to_le_bytes());
+        // BITMAPINFOHEADER (40 bytes)
+        buf[14..18].copy_from_slice(&40u32.to_le_bytes());
+        buf[18..22].copy_from_slice(&(width as i32).to_le_bytes());
+        // Negative height = top-down DIB matching GetDIBits biHeight = -height
+        buf[22..26].copy_from_slice(&(-(height as i32)).to_le_bytes());
+        buf[26..28].copy_from_slice(&1u16.to_le_bytes()); // planes
+        buf[28..30].copy_from_slice(&32u16.to_le_bytes()); // bpp (BGRA/BGRX)
+        buf[30..34].copy_from_slice(&0u32.to_le_bytes()); // BI_RGB
+        buf[34..38].copy_from_slice(&pixel_bytes.to_le_bytes());
+        buf[38..54].fill(0);
+    }
 
     pub fn capture_monitor_under_cursor() -> Result<CapturedFrame, String> {
         unsafe {
@@ -147,13 +154,16 @@ mod win {
                 ..Default::default()
             };
 
-            let mut pixels = vec![0u8; (width * height * 4) as usize];
+            let pixel_bytes = width * height * 4;
+            let mut bmp_bytes = vec![0u8; 54 + pixel_bytes as usize];
+            write_bmp_header(&mut bmp_bytes[..54], width, height, pixel_bytes);
+
             let lines = GetDIBits(
                 mem_dc,
                 bitmap,
                 0,
                 height,
-                Some(pixels.as_mut_ptr() as *mut _),
+                Some(bmp_bytes[54..].as_mut_ptr() as *mut _),
                 &mut bmi,
                 DIB_RGB_COLORS,
             );
@@ -166,18 +176,12 @@ mod win {
                 return Err("GetDIBits failed".to_string());
             }
 
-            for px in pixels.chunks_exact_mut(4) {
-                px.swap(0, 2);
-                px[3] = 255;
-            }
-
-            let png_bytes = encode_rgba_to_png(&pixels, width, height)?;
             Ok(CapturedFrame {
                 x: rect.left,
                 y: rect.top,
                 width,
                 height,
-                png_bytes,
+                bmp_bytes,
             })
         }
     }
