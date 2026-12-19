@@ -8,6 +8,8 @@ import {
   drawAnnotation,
   type DrawToolKind,
   hitTestAnnotation,
+  hitTestAnnotationRadius,
+  toolBrushRadiusImg,
   type ToolKind,
   translateAnnotation,
 } from "./annotations";
@@ -149,9 +151,9 @@ const TOOL_ITEMS: { id: ToolKind; zh: string; en: string; icon: ReactNode }[] = 
     en: "Number",
     icon: (
       <svg viewBox="0 0 24 24" className={SVG_BASE}>
-        <circle cx="12" cy="12" r="8" />
-        <path d="M12 8.5v7" />
-        <path d="M9.5 10.5h5" />
+        <circle cx="12" cy="12" r="8.5" />
+        <path d="M10.5 10 12 8.5v7" />
+        <path d="M10 15.5h4" />
       </svg>
     ),
   },
@@ -183,6 +185,18 @@ const TOOL_ITEMS: { id: ToolKind; zh: string; en: string; icon: ReactNode }[] = 
       </svg>
     ),
   },
+  {
+    id: "eraser",
+    zh: "橡皮擦（擦除标注）",
+    en: "Eraser",
+    icon: (
+      <svg viewBox="0 0 24 24" className={SVG_BASE}>
+        <path d="m7 21-4.3-4.3a2.4 2.4 0 0 1 0-3.4l9.6-9.6a2.4 2.4 0 0 1 3.4 0l5.6 5.6a2.4 2.4 0 0 1 0 3.4L13 21Z" />
+        <path d="M22 21H7" />
+        <path d="m5 11 9 9" />
+      </svg>
+    ),
+  },
 ];
 
 const TOOL_WIDTHS_STORAGE_KEY = "litesnap_tool_widths_v1";
@@ -198,7 +212,20 @@ function loadCachedToolWidths(): Record<DrawToolKind, number> {
   return { ...DEFAULT_TOOL_WIDTHS };
 }
 
+function isBrushPreviewTool(tool: ToolKind): tool is "pen" | "highlight" | "mosaic" | "blur" | "eraser" {
+  return (
+    tool === "pen" ||
+    tool === "highlight" ||
+    tool === "mosaic" ||
+    tool === "blur" ||
+    tool === "eraser"
+  );
+}
+
 function isMeaningfulDrag(ann: Annotation): boolean {
+  if (ann.tool === "mosaic" || ann.tool === "blur") {
+    return (ann.points?.length ?? 0) >= 1;
+  }
   if (ann.points && ann.points.length > 0) {
     let total = 0;
     for (let i = 1; i < ann.points.length; i++) {
@@ -206,7 +233,7 @@ function isMeaningfulDrag(ann: Annotation): boolean {
         ann.points[i].x - ann.points[i - 1].x,
         ann.points[i].y - ann.points[i - 1].y
       );
-      if (total >= 4) return true;
+      if (total >= 3) return true;
     }
     return false;
   }
@@ -224,6 +251,7 @@ export default function OverlayApp() {
   const [filled, setFilled] = useState(false);
   const [toolWidths, setToolWidths] = useState<Record<DrawToolKind, number>>(loadCachedToolWidths);
   const [annotations, setAnnotations] = useState<Annotation[]>([]);
+  const [undoStack, setUndoStack] = useState<Annotation[][]>([]);
   const [redoStack, setRedoStack] = useState<Annotation[][]>([]);
   const [selectedAnnId, setSelectedAnnId] = useState<number | null>(null);
   const [draftAnn, setDraftAnn] = useState<Annotation | null>(null);
@@ -232,10 +260,16 @@ export default function OverlayApp() {
     y: number;
     value: string;
     editId: number | null;
+    openedAt: number;
   } | null>(null);
   const [cursor, setCursor] = useState<{ x: number; y: number; hex: string; rgb: string } | null>(
     null
   );
+  const [pointerCss, setPointerCss] = useState<{
+    x: number;
+    y: number;
+    insideSel: boolean;
+  } | null>(null);
   const [ocrState, setOcrState] = useState<{
     loading: boolean;
     text: string;
@@ -246,7 +280,9 @@ export default function OverlayApp() {
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const loupeRef = useRef<HTMLCanvasElement>(null);
+  const textInputRef = useRef<HTMLTextAreaElement>(null);
   const sourceCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const sourcePixelsRef = useRef<ImageData | null>(null);
   const nextIdRef = useRef(1);
   const stepCounterRef = useRef(1);
   const recentStepsRef = useRef<{ id: number; time: number; x: number; y: number }[]>([]);
@@ -257,6 +293,7 @@ export default function OverlayApp() {
     | { kind: "resize-sel"; handle: HandleKind; startX: number; startY: number; orig: Rect }
     | { kind: "draw-ann"; ann: Annotation }
     | { kind: "move-ann"; annId: number; lastX: number; lastY: number }
+    | { kind: "erase"; pushedUndo: boolean }
     | null
   >(null);
 
@@ -268,6 +305,7 @@ export default function OverlayApp() {
     setIsDragging(false);
     setTool("select");
     setAnnotations([]);
+    setUndoStack([]);
     setRedoStack([]);
     setSelectedAnnId(null);
     setDraftAnn(null);
@@ -275,6 +313,7 @@ export default function OverlayApp() {
     setOcrState(null);
     setBanner(null);
     stepCounterRef.current = 1;
+    recentStepsRef.current = [];
     dragRef.current = null;
   }, []);
 
@@ -288,7 +327,6 @@ export default function OverlayApp() {
         const bytes = await invoke<ArrayBuffer>("litesnap_get_frame_bytes");
         if (!bytes || bytes.byteLength < 54) return;
 
-        // Decode uncompressed 32-bit BMP natively in ~3-5ms (no PNG encode/decode overhead).
         const blob = new Blob([bytes], { type: "image/bmp" });
         const bitmap = await createImageBitmap(blob);
 
@@ -299,8 +337,8 @@ export default function OverlayApp() {
         octx?.drawImage(bitmap, 0, 0);
         bitmap.close();
         sourceCanvasRef.current = off;
+        sourcePixelsRef.current = octx ? octx.getImageData(0, 0, off.width, off.height) : null;
 
-        // Paint immediately onto the visible canvas before telling Rust to show the window.
         const canvas = canvasRef.current;
         if (canvas) {
           canvas.width = m.width;
@@ -326,7 +364,6 @@ export default function OverlayApp() {
   );
 
   useEffect(() => {
-    // Hydrate persisted per-tool brush sizes from SQLite.
     invoke<Partial<Record<DrawToolKind, number>>>("litesnap_get_tool_widths")
       .then((saved) => {
         if (saved && Object.keys(saved).length > 0) {
@@ -349,6 +386,19 @@ export default function OverlayApp() {
       p.then((u) => u()).catch(() => {});
     };
   }, [loadFrame]);
+
+  // Focus text editor reliably on the animation frame after mount.
+  useEffect(() => {
+    if (!textEditor) return;
+    const id = requestAnimationFrame(() => {
+      const el = textInputRef.current;
+      if (el) {
+        el.focus();
+        el.setSelectionRange(el.value.length, el.value.length);
+      }
+    });
+    return () => cancelAnimationFrame(id);
+  }, [textEditor?.openedAt]);
 
   const toImgCoords = useCallback(
     (clientX: number, clientY: number) => {
@@ -378,10 +428,18 @@ export default function OverlayApp() {
     [meta]
   );
 
+  const cssScale = (() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !meta) return 1;
+    const rect = canvas.getBoundingClientRect();
+    return rect.width > 0 ? rect.width / meta.width : 1;
+  })();
+
   // Render frozen frame + scrim + selection + annotations.
   useEffect(() => {
     const canvas = canvasRef.current;
     const src = sourceCanvasRef.current;
+    const srcPixels = sourcePixelsRef.current;
     if (!canvas || !src || !meta) return;
     if (canvas.width !== meta.width || canvas.height !== meta.height) {
       canvas.width = meta.width;
@@ -420,10 +478,11 @@ export default function OverlayApp() {
           ctx.rect(sel.x, sel.y, sel.w, sel.h);
           ctx.clip();
           for (const ann of annotations) {
-            drawAnnotation(ctx, ann, src, ann.id === selectedAnnId);
+            if (textEditor?.editId === ann.id) continue;
+            drawAnnotation(ctx, ann, src, srcPixels, ann.id === selectedAnnId);
           }
           if (draftAnn) {
-            drawAnnotation(ctx, draftAnn, src, false);
+            drawAnnotation(ctx, draftAnn, src, srcPixels, false);
           }
           ctx.restore();
 
@@ -431,7 +490,6 @@ export default function OverlayApp() {
           ctx.lineWidth = Math.max(2, (window.devicePixelRatio || 1) * 1.5);
           ctx.strokeRect(sel.x + 0.5, sel.y + 0.5, sel.w - 1, sel.h - 1);
         } else {
-          // Auto-detected hover window highlight
           ctx.save();
           ctx.strokeStyle = "#9d63ff";
           ctx.lineWidth = Math.max(2.5, (window.devicePixelRatio || 1) * 2);
@@ -440,7 +498,7 @@ export default function OverlayApp() {
         }
       }
     }
-  }, [meta, mode, sel, hoverRect, isDragging, annotations, draftAnn, selectedAnnId]);
+  }, [meta, mode, sel, hoverRect, isDragging, annotations, draftAnn, selectedAnnId, textEditor?.editId]);
 
   // Render 11x11 pixel magnifier loupe.
   useEffect(() => {
@@ -488,6 +546,7 @@ export default function OverlayApp() {
   const exportCroppedPng = useCallback(
     (overrideAnnotations?: Annotation[]): string | null => {
       const src = sourceCanvasRef.current;
+      const srcPixels = sourcePixelsRef.current;
       if (!src || !sel || sel.w < 2 || sel.h < 2) return null;
       const list = overrideAnnotations ?? annotations;
       const out = document.createElement("canvas");
@@ -499,7 +558,7 @@ export default function OverlayApp() {
       ctx.save();
       ctx.translate(-sel.x, -sel.y);
       for (const ann of list) {
-        drawAnnotation(ctx, ann, src, false);
+        drawAnnotation(ctx, ann, src, srcPixels, false);
       }
       ctx.restore();
       return out.toDataURL("image/png");
@@ -507,17 +566,28 @@ export default function OverlayApp() {
     [sel, annotations]
   );
 
-  const commitTextEditor = useCallback(() => {
-    if (!textEditor) return;
+  const commitAnnotations = useCallback(
+    (next: Annotation[] | ((prev: Annotation[]) => Annotation[])) => {
+      setAnnotations((prev) => {
+        const resolved = typeof next === "function" ? next(prev) : next;
+        if (resolved === prev) return prev;
+        setUndoStack((u) => [...u.slice(-49), prev]);
+        setRedoStack([]);
+        return resolved;
+      });
+    },
+    []
+  );
+
+  const commitTextEditor = useCallback((): Annotation[] | null => {
+    if (!textEditor) return null;
     const val = textEditor.value.trim();
+    let updated: Annotation[] = annotations;
     if (textEditor.editId !== null) {
-      if (val) {
-        setAnnotations((prev) =>
-          prev.map((a) => (a.id === textEditor.editId ? { ...a, text: val } : a))
-        );
-      } else {
-        setAnnotations((prev) => prev.filter((a) => a.id !== textEditor.editId));
-      }
+      updated = val
+        ? annotations.map((a) => (a.id === textEditor.editId ? { ...a, text: val } : a))
+        : annotations.filter((a) => a.id !== textEditor.editId);
+      commitAnnotations(updated);
     } else if (val) {
       const next: Annotation = {
         id: nextIdRef.current++,
@@ -530,11 +600,12 @@ export default function OverlayApp() {
         y2: textEditor.y,
         text: val,
       };
-      setAnnotations((prev) => [...prev, next]);
-      setRedoStack([]);
+      updated = [...annotations, next];
+      commitAnnotations(updated);
     }
     setTextEditor(null);
-  }, [textEditor, color, toolWidths.text]);
+    return updated;
+  }, [textEditor, annotations, color, toolWidths.text, commitAnnotations]);
 
   const handleClose = useCallback(() => {
     invoke("litesnap_close_overlay").catch(() => {});
@@ -542,8 +613,8 @@ export default function OverlayApp() {
 
   const handleCopy = useCallback(
     (overrideAnnotations?: Annotation[]) => {
-      commitTextEditor();
-      const dataUrl = exportCroppedPng(overrideAnnotations);
+      const committed = commitTextEditor();
+      const dataUrl = exportCroppedPng(overrideAnnotations ?? committed ?? undefined);
       if (!dataUrl) return;
       invoke("litesnap_copy_image", { pngBase64: dataUrl }).catch((e) => setBanner(String(e)));
     },
@@ -551,8 +622,8 @@ export default function OverlayApp() {
   );
 
   const handleSave = useCallback(() => {
-    commitTextEditor();
-    const dataUrl = exportCroppedPng();
+    const committed = commitTextEditor();
+    const dataUrl = exportCroppedPng(committed ?? undefined);
     if (!dataUrl) return;
     invoke<string>("litesnap_save_image", { pngBase64: dataUrl }).catch((e) =>
       setBanner(String(e))
@@ -560,8 +631,8 @@ export default function OverlayApp() {
   }, [commitTextEditor, exportCroppedPng]);
 
   const handlePin = useCallback(() => {
-    commitTextEditor();
-    const dataUrl = exportCroppedPng();
+    const committed = commitTextEditor();
+    const dataUrl = exportCroppedPng(committed ?? undefined);
     if (!dataUrl || !meta || !sel) return;
     invoke("litesnap_pin_image", {
       pngBase64: dataUrl,
@@ -571,8 +642,8 @@ export default function OverlayApp() {
   }, [commitTextEditor, exportCroppedPng, meta, sel]);
 
   const handleOcr = useCallback(() => {
-    commitTextEditor();
-    const dataUrl = exportCroppedPng();
+    const committed = commitTextEditor();
+    const dataUrl = exportCroppedPng(committed ?? undefined);
     if (!dataUrl) return;
     setOcrState({ loading: true, text: "", language: "", error: null });
     invoke<OcrResult>("litesnap_ocr", { pngBase64: dataUrl, language: null })
@@ -585,33 +656,56 @@ export default function OverlayApp() {
   }, [commitTextEditor, exportCroppedPng]);
 
   const handleUndo = useCallback(() => {
-    setAnnotations((prev) => {
-      if (prev.length === 0) return prev;
-      setRedoStack((r) => [...r, prev]);
-      return prev.slice(0, -1);
+    setUndoStack((u) => {
+      if (u.length === 0) return u;
+      const previous = u[u.length - 1];
+      setAnnotations((cur) => {
+        setRedoStack((r) => [...r, cur]);
+        return previous;
+      });
+      return u.slice(0, -1);
     });
   }, []);
 
   const handleRedo = useCallback(() => {
-    setRedoStack((prev) => {
-      if (prev.length === 0) return prev;
-      const next = prev[prev.length - 1];
-      setAnnotations(next);
-      return prev.slice(0, -1);
+    setRedoStack((r) => {
+      if (r.length === 0) return r;
+      const next = r[r.length - 1];
+      setAnnotations((cur) => {
+        setUndoStack((u) => [...u.slice(-49), cur]);
+        return next;
+      });
+      return r.slice(0, -1);
     });
   }, []);
 
   const handleDelete = useCallback(() => {
-    setAnnotations((prev) => {
+    commitAnnotations((prev) => {
       if (prev.length === 0) return prev;
-      setRedoStack((r) => [...r, prev]);
       if (selectedAnnId !== null) {
         return prev.filter((a) => a.id !== selectedAnnId);
       }
       return prev.slice(0, -1);
     });
     setSelectedAnnId(null);
-  }, [selectedAnnId]);
+  }, [selectedAnnId, commitAnnotations]);
+
+  const eraseAt = useCallback(
+    (px: number, py: number, dragState: { pushedUndo: boolean }) => {
+      const r = toolBrushRadiusImg("eraser", toolWidths.eraser);
+      setAnnotations((prev) => {
+        const hitAny = prev.some((a) => hitTestAnnotationRadius(a, px, py, r));
+        if (!hitAny) return prev;
+        if (!dragState.pushedUndo) {
+          dragState.pushedUndo = true;
+          setUndoStack((u) => [...u.slice(-49), prev]);
+          setRedoStack([]);
+        }
+        return prev.filter((a) => !hitTestAnnotationRadius(a, px, py, r));
+      });
+    },
+    [toolWidths.eraser]
+  );
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -680,32 +774,39 @@ export default function OverlayApp() {
   ]);
 
   const updateCursorSample = (clientX: number, clientY: number) => {
-    const src = sourceCanvasRef.current;
-    if (!src) return;
+    const px = sourcePixelsRef.current;
+    if (!px) return;
     const pt = toImgCoords(clientX, clientY);
-    const ix = Math.max(0, Math.min(src.width - 1, Math.floor(pt.x)));
-    const iy = Math.max(0, Math.min(src.height - 1, Math.floor(pt.y)));
-    const ctx = src.getContext("2d", { willReadFrequently: true });
-    if (!ctx) return;
-    const d = ctx.getImageData(ix, iy, 1, 1).data;
+    const ix = Math.max(0, Math.min(px.width - 1, Math.floor(pt.x)));
+    const iy = Math.max(0, Math.min(px.height - 1, Math.floor(pt.y)));
+    const off = (iy * px.width + ix) * 4;
+    const r = px.data[off];
+    const g = px.data[off + 1];
+    const b = px.data[off + 2];
     setCursor({
       x: ix,
       y: iy,
-      hex: rgbToHex(d[0], d[1], d[2]),
-      rgb: `rgb(${d[0]}, ${d[1]}, ${d[2]})`,
+      hex: rgbToHex(r, g, b),
+      rgb: `rgb(${r}, ${g}, ${b})`,
     });
   };
 
   const onCanvasMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
     if (e.button === 2) {
       e.preventDefault();
-      if (sel) resetSession();
-      else handleClose();
+      if (textEditor) {
+        setTextEditor(null);
+      } else if (sel) {
+        resetSession();
+      } else {
+        handleClose();
+      }
       return;
     }
     if (e.button !== 0) return;
 
     if (textEditor) {
+      e.preventDefault();
       commitTextEditor();
       return;
     }
@@ -751,7 +852,17 @@ export default function OverlayApp() {
       return;
     }
 
+    if (tool === "eraser") {
+      e.preventDefault();
+      const stateRef = { kind: "erase" as const, pushedUndo: false };
+      dragRef.current = stateRef;
+      setIsDragging(true);
+      eraseAt(pt.x, pt.y, stateRef);
+      return;
+    }
+
     if (tool === "step") {
+      e.preventDefault();
       const id = nextIdRef.current++;
       const ann: Annotation = {
         id,
@@ -766,22 +877,31 @@ export default function OverlayApp() {
       };
       recentStepsRef.current.push({ id, time: Date.now(), x: pt.x, y: pt.y });
       if (recentStepsRef.current.length > 6) recentStepsRef.current.shift();
-      setAnnotations((prev) => [...prev, ann]);
-      setRedoStack([]);
+      commitAnnotations((prev) => [...prev, ann]);
       return;
     }
 
     if (tool === "text") {
+      // Critical: prevent canvas mousedown default from stealing focus away from the new textarea!
+      e.preventDefault();
       if (e.detail >= 2) return;
       const hit = hitTestAnnotation(annotations, pt.x, pt.y);
+      const now = Date.now();
       if (hit && hit.tool === "text") {
-        setTextEditor({ x: hit.x1, y: hit.y1, value: hit.text ?? "", editId: hit.id });
+        setTextEditor({
+          x: hit.x1,
+          y: hit.y1,
+          value: hit.text ?? "",
+          editId: hit.id,
+          openedAt: now,
+        });
       } else {
-        setTextEditor({ x: pt.x, y: pt.y, value: "", editId: null });
+        setTextEditor({ x: pt.x, y: pt.y, value: "", editId: null, openedAt: now });
       }
       return;
     }
 
+    e.preventDefault();
     const newAnn: Annotation = {
       id: nextIdRef.current++,
       tool,
@@ -820,11 +940,26 @@ export default function OverlayApp() {
     if (mode === "picker" || !sel) {
       updateCursorSample(e.clientX, e.clientY);
     }
+    if (sel) {
+      const inside =
+        pt.x >= sel.x && pt.x <= sel.x + sel.w && pt.y >= sel.y && pt.y <= sel.y + sel.h;
+      setPointerCss({ x: e.clientX, y: e.clientY, insideSel: inside });
+    } else if (pointerCss) {
+      setPointerCss(null);
+    }
+
     if (mode === "capture" && !sel && !dragRef.current) {
       const hit = findWindowRectAt(pt.x, pt.y);
       setHoverRect((prev) => {
         if (!prev && !hit) return prev;
-        if (prev && hit && prev.x === hit.x && prev.y === hit.y && prev.w === hit.w && prev.h === hit.h) {
+        if (
+          prev &&
+          hit &&
+          prev.x === hit.x &&
+          prev.y === hit.y &&
+          prev.w === hit.w &&
+          prev.h === hit.h
+        ) {
           return prev;
         }
         return hit;
@@ -866,6 +1001,8 @@ export default function OverlayApp() {
       setAnnotations((prev) =>
         prev.map((a) => (a.id === d.annId ? translateAnnotation(a, dx, dy) : a))
       );
+    } else if (d.kind === "erase") {
+      eraseAt(pt.x, pt.y, d);
     }
   };
 
@@ -879,7 +1016,6 @@ export default function OverlayApp() {
         if (cur && cur.w >= 6 && cur.h >= 6) {
           return { ...cur };
         }
-        // Single-click without dragging snaps immediately to the auto-detected window rect.
         if (d.snapCandidate && d.snapCandidate.w >= 6 && d.snapCandidate.h >= 6) {
           return { ...d.snapCandidate };
         }
@@ -887,12 +1023,11 @@ export default function OverlayApp() {
       });
     } else if (d.kind === "draw-ann") {
       if (isMeaningfulDrag(d.ann)) {
-        setAnnotations((prev) => [...prev, d.ann]);
-        setRedoStack([]);
+        commitAnnotations((prev) => [...prev, d.ann]);
       }
       setDraftAnn(null);
     }
-  }, []);
+  }, [commitAnnotations]);
 
   useEffect(() => {
     window.addEventListener("mouseup", finishDrag);
@@ -912,7 +1047,8 @@ export default function OverlayApp() {
     });
   };
 
-  const activeDisplayRect = sel && sel.w >= 6 && sel.h >= 6 ? sel : !isDragging ? hoverRect : null;
+  const activeDisplayRect =
+    sel && sel.w >= 6 && sel.h >= 6 ? sel : !isDragging ? hoverRect : null;
   const activeDisplayCss =
     activeDisplayRect && activeDisplayRect.w >= 6 && activeDisplayRect.h >= 6
       ? (() => {
@@ -929,7 +1065,7 @@ export default function OverlayApp() {
 
   const toolbarPos = (() => {
     if (!selCss) return null;
-    const tbW = Math.min(620, window.innerWidth - 20);
+    const tbW = Math.min(660, window.innerWidth - 20);
     const tbH = tool === "select" ? 42 : 84;
     const left = Math.max(10, Math.min(window.innerWidth - tbW - 10, selCss.x + selCss.w - tbW));
     let top = selCss.y + selCss.h + 10;
@@ -937,7 +1073,10 @@ export default function OverlayApp() {
       top = selCss.y - tbH - 10;
     }
     if (top < 10) {
-      top = Math.max(10, Math.min(window.innerHeight - tbH - 10, selCss.y + selCss.h - tbH - 10));
+      top = Math.max(
+        10,
+        Math.min(window.innerHeight - tbH - 10, selCss.y + selCss.h - tbH - 10)
+      );
     }
     return { left, top };
   })();
@@ -967,6 +1106,18 @@ export default function OverlayApp() {
       })()
     : null;
 
+  const showBrushPreview =
+    Boolean(sel && pointerCss?.insideSel && !textEditor && !ocrState) &&
+    (isBrushPreviewTool(tool) || tool === "step");
+  const hideNativeCursor =
+    Boolean(sel && pointerCss?.insideSel && !textEditor && !ocrState) &&
+    (isBrushPreviewTool(tool) || tool === "step");
+
+  const brushDiameterCss =
+    tool !== "select"
+      ? Math.max(8, Math.round(toolBrushRadiusImg(tool, activeStrokeWidth) * 2 * cssScale))
+      : 12;
+
   const iconBtnCls =
     "inline-flex h-[30px] w-[30px] items-center justify-center rounded-[4px] text-[#f0f0f0] transition-colors hover:bg-white/12 disabled:opacity-35 cursor-pointer";
 
@@ -984,16 +1135,19 @@ export default function OverlayApp() {
           if (mode !== "capture" || !sel || sel.w < 6 || sel.h < 6) return;
           const pt = toImgCoords(e.clientX, e.clientY);
           const hit = hitTestAnnotation(annotations, pt.x, pt.y);
-          // Double-clicking an existing text annotation opens it for re-editing.
           if (hit && hit.tool === "text") {
-            setTextEditor({ x: hit.x1, y: hit.y1, value: hit.text ?? "", editId: hit.id });
+            setTextEditor({
+              x: hit.x1,
+              y: hit.y1,
+              value: hit.text ?? "",
+              editId: hit.id,
+              openedAt: Date.now(),
+            });
             return;
           }
-          // Cancel any empty text editor opened on the first click of this double-click.
           if (textEditor && !textEditor.value.trim()) {
             setTextEditor(null);
           }
-          // Drop any accidental step bubbles created by the two clicks of this double-click.
           const now = Date.now();
           const accidentalStepIds = new Set(
             recentStepsRef.current
@@ -1006,15 +1160,15 @@ export default function OverlayApp() {
             handleCopy(cleaned);
             return;
           }
-          // Double-clicking any blank space (inside or outside the selection) copies immediately.
           if (!hit) {
             handleCopy();
           }
         }}
         className="block h-full w-full"
         style={{
-          cursor:
-            mode === "picker" || !sel
+          cursor: hideNativeCursor
+            ? "none"
+            : mode === "picker" || !sel
               ? "crosshair"
               : tool === "select"
                 ? "move"
@@ -1024,7 +1178,51 @@ export default function OverlayApp() {
         }}
       />
 
-      {/* Top floating hint pill (before selecting) */}
+      {/* Live brush / eraser / step cursor preview */}
+      {showBrushPreview && pointerCss && (
+        tool === "step" ? (
+          <div
+            className="pointer-events-none fixed z-25 flex items-center justify-center rounded-full border-2 border-white font-bold text-white opacity-80 shadow-md"
+            style={{
+              left: pointerCss.x,
+              top: pointerCss.y,
+              width: brushDiameterCss,
+              height: brushDiameterCss,
+              backgroundColor: color,
+              fontSize: Math.max(11, Math.round(brushDiameterCss * 0.52)),
+              transform: "translate(-50%, -50%)",
+            }}
+          >
+            {stepCounterRef.current}
+          </div>
+        ) : (
+          <div
+            className="pointer-events-none fixed z-25 rounded-full"
+            style={{
+              left: pointerCss.x,
+              top: pointerCss.y,
+              width: brushDiameterCss,
+              height: brushDiameterCss,
+              transform: "translate(-50%, -50%)",
+              border:
+                tool === "eraser"
+                  ? "1.5px dashed rgba(248, 250, 252, 0.95)"
+                  : "1.5px solid rgba(248, 250, 252, 0.95)",
+              boxShadow: "0 0 0 1px rgba(15, 23, 42, 0.75)",
+              backgroundColor:
+                tool === "pen" || tool === "highlight"
+                  ? `${color}28`
+                  : tool === "eraser"
+                    ? "rgba(255, 107, 107, 0.16)"
+                    : "rgba(157, 99, 255, 0.14)",
+            }}
+          >
+            <span className="absolute left-1/2 top-1/2 h-1 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow" />
+          </div>
+        )
+      )}
+
+      {/* Top floating hint pill */}
       {!sel && (
         <div className="pointer-events-none fixed left-1/2 top-[18px] z-20 -translate-x-1/2 rounded-full border border-white/16 bg-[rgba(7,10,15,0.74)] px-3.5 py-2 text-[13px] text-[#eff6ff]">
           {mode === "picker"
@@ -1050,7 +1248,7 @@ export default function OverlayApp() {
         </div>
       )}
 
-      {/* 8 circular resize handles (matching original #9d63ff style) */}
+      {/* 8 circular resize handles */}
       {sel &&
         handles.map((h) => (
           <div
@@ -1095,13 +1293,19 @@ export default function OverlayApp() {
       {/* Inline text editor */}
       {textEditor && (() => {
         const pos = toCssCoords(textEditor.x, textEditor.y);
+        const fontSizeCss = Math.max(13, Math.round(Math.max(14, toolWidths.text * 4.5) * cssScale));
         return (
           <textarea
-            autoFocus
+            ref={textInputRef}
             value={textEditor.value}
+            onMouseDown={(e) => e.stopPropagation()}
             onChange={(e) => setTextEditor({ ...textEditor, value: e.target.value })}
-            onBlur={commitTextEditor}
+            onBlur={() => {
+              if (Date.now() - textEditor.openedAt < 220) return;
+              commitTextEditor();
+            }}
             onKeyDown={(e) => {
+              e.stopPropagation();
               if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
                 commitTextEditor();
@@ -1111,23 +1315,28 @@ export default function OverlayApp() {
               }
             }}
             rows={1}
-            placeholder={isZh ? "输入文字..." : "Type text..."}
-            className="fixed z-30 min-w-[110px] rounded-[2px] border border-dashed border-[#9d63ff] bg-[rgba(15,23,42,0.22)] px-1.5 py-0.5 text-sm font-semibold focus:outline-none"
-            style={{ left: pos.x, top: pos.y, color }}
+            placeholder={isZh ? "输入文字（回车完成）" : "Type text (Enter)"}
+            className="fixed z-35 min-w-[150px] rounded-[4px] border border-dashed border-[#9d63ff] bg-[rgba(15,23,42,0.68)] px-2 py-1 font-semibold leading-tight focus:outline-none select-text"
+            style={{
+              left: pos.x,
+              top: pos.y,
+              color,
+              fontSize: `${fontSizeCss}px`,
+            }}
           />
         );
       })()}
 
-      {/* Icon-based floating toolbar (exact original 2-row aesthetic) */}
+      {/* Icon-based floating toolbar */}
       {toolbarPos && !isDragging && (
         <div
           onMouseDown={(e) => e.stopPropagation()}
+          onMouseEnter={() => setPointerCss(null)}
           className="fixed z-30 flex max-w-[calc(100vw-20px)] flex-col items-start gap-[6px]"
           style={{ left: toolbarPos.left, top: toolbarPos.top }}
         >
           {/* Main icon row */}
           <div className="flex flex-nowrap items-center gap-[2px] overflow-x-auto rounded-[6px] border border-white/10 bg-[rgba(45,45,45,0.96)] px-[6px] py-[4px] shadow-[0_8px_24px_rgba(0,0,0,0.35)]">
-            {/* Annotation tools */}
             <div className="flex items-center gap-[2px]">
               {TOOL_ITEMS.map((item) => {
                 const active = tool === item.id;
@@ -1138,7 +1347,10 @@ export default function OverlayApp() {
                     type="button"
                     title={title}
                     aria-label={title}
-                    onClick={() => setTool(item.id)}
+                    onClick={() => {
+                      commitTextEditor();
+                      setTool(item.id);
+                    }}
                     className={`${iconBtnCls} ${
                       active ? "!bg-[rgba(157,99,255,0.32)] !text-[#c4a0ff]" : ""
                     }`}
@@ -1151,13 +1363,12 @@ export default function OverlayApp() {
 
             <div className="mx-[4px] my-[4px] w-px self-stretch bg-white/16" />
 
-            {/* Edit commands: Undo / Redo / Delete */}
             <div className="flex items-center gap-[2px]">
               <button
                 type="button"
                 title={isZh ? "撤销 (Ctrl+Z)" : "Undo (Ctrl+Z)"}
                 aria-label="Undo"
-                disabled={annotations.length === 0}
+                disabled={undoStack.length === 0}
                 onClick={handleUndo}
                 className={iconBtnCls}
               >
@@ -1199,7 +1410,6 @@ export default function OverlayApp() {
 
             <div className="mx-[4px] my-[4px] w-px self-stretch bg-white/16" />
 
-            {/* Completion actions: OCR / Pin / Save / Cancel / Copy */}
             <div className="flex items-center gap-[2px]">
               <button
                 type="button"
@@ -1270,24 +1480,33 @@ export default function OverlayApp() {
             </div>
           </div>
 
-          {/* Style sub-row (width + colors + fill toggle) */}
+          {/* Style sub-row (size preview dot + slider + colors + fill toggle) */}
           {tool !== "select" && (
-            <div className="flex items-center gap-[6px] rounded-[6px] border border-white/10 bg-[rgba(45,45,45,0.96)] px-[8px] py-[6px] shadow-[0_8px_24px_rgba(0,0,0,0.35)]">
+            <div className="flex items-center gap-[8px] rounded-[6px] border border-white/10 bg-[rgba(45,45,45,0.96)] px-[8px] py-[6px] shadow-[0_8px_24px_rgba(0,0,0,0.35)]">
               <div className="flex items-center gap-2">
+                <span className="flex h-5 w-5 items-center justify-center">
+                  <span
+                    className="rounded-full bg-[#f0f0f0]"
+                    style={{
+                      width: Math.max(4, Math.min(18, Math.round(activeStrokeWidth * 0.6 + 3))),
+                      height: Math.max(4, Math.min(18, Math.round(activeStrokeWidth * 0.6 + 3))),
+                    }}
+                  />
+                </span>
                 <input
                   type="range"
                   min={1}
-                  max={24}
+                  max={40}
                   value={activeStrokeWidth}
                   onChange={(e) => setActiveStrokeWidth(Number(e.target.value))}
-                  className="h-1 w-[88px] cursor-pointer accent-[#9d63ff]"
+                  className="h-1 w-[92px] cursor-pointer accent-[#9d63ff]"
                 />
                 <span className="w-8 text-right font-mono text-[11px] text-[#e2e8f0]">
                   {activeStrokeWidth}px
                 </span>
               </div>
 
-              {tool !== "mosaic" && tool !== "blur" && (
+              {tool !== "mosaic" && tool !== "blur" && tool !== "eraser" && (
                 <>
                   <div className="mx-[2px] w-px self-stretch bg-white/16" />
                   <div className="flex items-center gap-[6px]">

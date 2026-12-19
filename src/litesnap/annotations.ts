@@ -9,7 +9,8 @@ export type ToolKind =
   | "text"
   | "step"
   | "mosaic"
-  | "blur";
+  | "blur"
+  | "eraser";
 
 export type DrawToolKind = Exclude<ToolKind, "select">;
 
@@ -20,7 +21,7 @@ export interface Point {
 
 export interface Annotation {
   id: number;
-  tool: DrawToolKind;
+  tool: Exclude<DrawToolKind, "eraser">;
   color: string;
   width: number;
   filled?: boolean;
@@ -38,12 +39,13 @@ export const DEFAULT_TOOL_WIDTHS: Record<DrawToolKind, number> = {
   ellipse: 3,
   line: 3,
   arrow: 4,
-  pen: 3,
-  highlight: 16,
-  text: 4,
+  pen: 4,
+  highlight: 18,
+  text: 5,
   step: 4,
-  mosaic: 14,
-  blur: 16,
+  mosaic: 16,
+  blur: 18,
+  eraser: 18,
 };
 
 export const ANNOTATION_COLORS = [
@@ -57,10 +59,29 @@ export const ANNOTATION_COLORS = [
   "#111827",
 ];
 
+export function toolBrushRadiusImg(tool: DrawToolKind, width: number): number {
+  switch (tool) {
+    case "pen":
+      return Math.max(2, width / 2);
+    case "highlight":
+      return Math.max(6, Math.max(10, width) / 2);
+    case "mosaic":
+    case "blur":
+      return Math.max(12, width * 1.35);
+    case "eraser":
+      return Math.max(10, width * 1.2);
+    case "step":
+      return Math.max(12, width * 3.4);
+    default:
+      return Math.max(2, width / 2);
+  }
+}
+
 export function drawAnnotation(
   ctx: CanvasRenderingContext2D,
   ann: Annotation,
   sourceCanvas: HTMLCanvasElement | null,
+  sourcePixels: ImageData | null,
   selected = false
 ) {
   ctx.save();
@@ -76,11 +97,8 @@ export function drawAnnotation(
       const y = Math.min(ann.y1, ann.y2);
       const w = Math.abs(ann.x2 - ann.x1);
       const h = Math.abs(ann.y2 - ann.y1);
-      if (ann.filled) {
-        ctx.fillRect(x, y, w, h);
-      } else {
-        ctx.strokeRect(x, y, w, h);
-      }
+      if (ann.filled) ctx.fillRect(x, y, w, h);
+      else ctx.strokeRect(x, y, w, h);
       break;
     }
     case "ellipse": {
@@ -135,7 +153,11 @@ export function drawAnnotation(
     }
     case "pen": {
       const pts = ann.points ?? [];
-      if (pts.length > 1) {
+      if (pts.length === 1) {
+        ctx.beginPath();
+        ctx.arc(pts[0].x, pts[0].y, Math.max(1.5, ann.width / 2), 0, Math.PI * 2);
+        ctx.fill();
+      } else if (pts.length > 1) {
         ctx.beginPath();
         ctx.moveTo(pts[0].x, pts[0].y);
         for (let i = 1; i < pts.length; i++) {
@@ -147,9 +169,14 @@ export function drawAnnotation(
     }
     case "highlight": {
       const pts = ann.points ?? [];
-      if (pts.length > 1) {
-        ctx.globalAlpha = 0.36;
-        ctx.lineWidth = Math.max(10, ann.width);
+      const lw = Math.max(10, ann.width);
+      ctx.globalAlpha = 0.38;
+      ctx.lineWidth = lw;
+      if (pts.length === 1) {
+        ctx.beginPath();
+        ctx.arc(pts[0].x, pts[0].y, lw / 2, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (pts.length > 1) {
         ctx.beginPath();
         ctx.moveTo(pts[0].x, pts[0].y);
         for (let i = 1; i < pts.length; i++) {
@@ -161,33 +188,54 @@ export function drawAnnotation(
     }
     case "mosaic": {
       const pts = ann.points ?? [];
-      if (sourceCanvas && pts.length > 0) {
-        const sctx = sourceCanvas.getContext("2d", { willReadFrequently: true });
-        if (sctx) {
-          const block = Math.max(8, Math.round(ann.width * 0.85));
-          const radius = Math.max(block, Math.round(ann.width * 1.1));
-          const painted = new Set<string>();
-          for (const p of pts) {
-            const minBx = Math.floor((p.x - radius) / block);
-            const maxBx = Math.floor((p.x + radius) / block);
-            const minBy = Math.floor((p.y - radius) / block);
-            const maxBy = Math.floor((p.y + radius) / block);
-            for (let by = minBy; by <= maxBy; by++) {
-              for (let bx = minBx; bx <= maxBx; bx++) {
-                const key = `${bx},${by}`;
-                if (painted.has(key)) continue;
-                painted.add(key);
-                const sx = Math.max(
-                  0,
-                  Math.min(sourceCanvas.width - 1, bx * block + Math.floor(block / 2))
-                );
-                const sy = Math.max(
-                  0,
-                  Math.min(sourceCanvas.height - 1, by * block + Math.floor(block / 2))
-                );
-                const px = sctx.getImageData(sx, sy, 1, 1).data;
-                ctx.fillStyle = `rgb(${px[0]},${px[1]},${px[2]})`;
-                ctx.fillRect(bx * block, by * block, block, block);
+      if (sourcePixels && pts.length > 0) {
+        const sw = sourcePixels.width;
+        const sh = sourcePixels.height;
+        const data = sourcePixels.data;
+        const block = Math.max(8, Math.round(ann.width * 0.7));
+        const radius = toolBrushRadiusImg("mosaic", ann.width);
+        const rSq = radius * radius;
+        const painted = new Set<number>();
+
+        for (const p of pts) {
+          const minBx = Math.max(0, Math.floor((p.x - radius) / block));
+          const maxBx = Math.min(Math.floor((sw - 1) / block), Math.floor((p.x + radius) / block));
+          const minBy = Math.max(0, Math.floor((p.y - radius) / block));
+          const maxBy = Math.min(Math.floor((sh - 1) / block), Math.floor((p.y + radius) / block));
+          for (let by = minBy; by <= maxBy; by++) {
+            const cy = by * block + block * 0.5;
+            for (let bx = minBx; bx <= maxBx; bx++) {
+              const cx = bx * block + block * 0.5;
+              const dx = cx - p.x;
+              const dy = cy - p.y;
+              if (dx * dx + dy * dy > rSq) continue;
+              const key = by * 100000 + bx;
+              if (painted.has(key)) continue;
+              painted.add(key);
+
+              // Average a 3x3 grid of samples inside the tile from cached RAM ImageData.
+              const x0 = bx * block;
+              const y0 = by * block;
+              const x1 = Math.min(sw, x0 + block);
+              const y1 = Math.min(sh, y0 + block);
+              const step = Math.max(1, Math.floor(block / 3));
+              let rSum = 0;
+              let gSum = 0;
+              let bSum = 0;
+              let count = 0;
+              for (let sy = y0; sy < y1; sy += step) {
+                const rowOff = sy * sw;
+                for (let sx = x0; sx < x1; sx += step) {
+                  const idx = (rowOff + sx) * 4;
+                  rSum += data[idx];
+                  gSum += data[idx + 1];
+                  bSum += data[idx + 2];
+                  count++;
+                }
+              }
+              if (count > 0) {
+                ctx.fillStyle = `rgb(${Math.round(rSum / count)},${Math.round(gSum / count)},${Math.round(bSum / count)})`;
+                ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
               }
             }
           }
@@ -198,6 +246,7 @@ export function drawAnnotation(
     case "blur": {
       const pts = ann.points ?? [];
       if (sourceCanvas && pts.length > 0) {
+        const radius = toolBrushRadiusImg("blur", ann.width);
         let minX = Infinity;
         let minY = Infinity;
         let maxX = -Infinity;
@@ -208,29 +257,43 @@ export function drawAnnotation(
           if (p.x > maxX) maxX = p.x;
           if (p.y > maxY) maxY = p.y;
         }
-        const pad = Math.max(12, ann.width * 1.4);
+        const pad = Math.ceil(radius + 8);
         const rx = Math.max(0, Math.floor(minX - pad));
         const ry = Math.max(0, Math.floor(minY - pad));
         const rw = Math.min(sourceCanvas.width - rx, Math.ceil(maxX - minX + pad * 2));
         const rh = Math.min(sourceCanvas.height - ry, Math.ceil(maxY - minY + pad * 2));
-        if (rw > 0 && rh > 0) {
-          ctx.save();
-          ctx.beginPath();
-          const r = Math.max(8, ann.width);
-          for (const p of pts) {
-            ctx.moveTo(p.x + r, p.y);
-            ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+        if (rw > 2 && rh > 2) {
+          // Reliable, driver-independent smooth downscale->upscale blur.
+          const factor = Math.max(6, Math.min(18, Math.round(ann.width * 0.65)));
+          const smallW = Math.max(2, Math.round(rw / factor));
+          const smallH = Math.max(2, Math.round(rh / factor));
+          const tmp = document.createElement("canvas");
+          tmp.width = smallW;
+          tmp.height = smallH;
+          const tctx = tmp.getContext("2d");
+          if (tctx) {
+            tctx.imageSmoothingEnabled = true;
+            tctx.imageSmoothingQuality = "high";
+            tctx.drawImage(sourceCanvas, rx, ry, rw, rh, 0, 0, smallW, smallH);
+
+            ctx.save();
+            ctx.beginPath();
+            for (const p of pts) {
+              ctx.moveTo(p.x + radius, p.y);
+              ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
+            }
+            ctx.clip();
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = "high";
+            ctx.drawImage(tmp, 0, 0, smallW, smallH, rx, ry, rw, rh);
+            ctx.restore();
           }
-          ctx.clip();
-          ctx.filter = `blur(${Math.max(4, Math.round(ann.width * 0.45))}px)`;
-          ctx.drawImage(sourceCanvas, rx, ry, rw, rh, rx, ry, rw, rh);
-          ctx.restore();
         }
       }
       break;
     }
     case "step": {
-      const r = Math.max(12, ann.width * 3.4);
+      const r = toolBrushRadiusImg("step", ann.width);
       ctx.beginPath();
       ctx.arc(ann.x1, ann.y1, r, 0, Math.PI * 2);
       ctx.fill();
@@ -283,10 +346,16 @@ export function annotationBounds(ann: Annotation): { x: number; y: number; w: nu
       if (p.x > maxX) maxX = p.x;
       if (p.y > maxY) maxY = p.y;
     }
-    return { x: minX, y: minY, w: Math.max(12, maxX - minX), h: Math.max(12, maxY - minY) };
+    const pad = ann.tool === "mosaic" || ann.tool === "blur" ? toolBrushRadiusImg(ann.tool, ann.width) : ann.width / 2;
+    return {
+      x: minX - pad,
+      y: minY - pad,
+      w: Math.max(12, maxX - minX + pad * 2),
+      h: Math.max(12, maxY - minY + pad * 2),
+    };
   }
   if (ann.tool === "step") {
-    const r = Math.max(12, ann.width * 3.4);
+    const r = toolBrushRadiusImg("step", ann.width);
     return { x: ann.x1 - r, y: ann.y1 - r, w: r * 2, h: r * 2 };
   }
   if (ann.tool === "text") {
@@ -310,10 +379,48 @@ export function annotationBounds(ann: Annotation): { x: number; y: number; w: nu
   };
 }
 
+function pointToSegmentDist(px: number, py: number, x1: number, y1: number, x2: number, y2: number): number {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq < 1e-6) return Math.hypot(px - x1, py - y1);
+  const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
+  return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+}
+
+export function hitTestAnnotationRadius(ann: Annotation, px: number, py: number, radius: number): boolean {
+  if (ann.points && ann.points.length > 0) {
+    const extra = toolBrushRadiusImg(ann.tool, ann.width);
+    const threshold = radius + extra;
+    if (ann.points.length === 1) {
+      return Math.hypot(px - ann.points[0].x, py - ann.points[0].y) <= threshold;
+    }
+    for (let i = 1; i < ann.points.length; i++) {
+      if (
+        pointToSegmentDist(
+          px,
+          py,
+          ann.points[i - 1].x,
+          ann.points[i - 1].y,
+          ann.points[i].x,
+          ann.points[i].y
+        ) <= threshold
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+  if (ann.tool === "line" || ann.tool === "arrow") {
+    return pointToSegmentDist(px, py, ann.x1, ann.y1, ann.x2, ann.y2) <= radius + Math.max(6, ann.width);
+  }
+  const b = annotationBounds(ann);
+  return px >= b.x - radius && px <= b.x + b.w + radius && py >= b.y - radius && py <= b.y + b.h + radius;
+}
+
 export function hitTestAnnotation(anns: Annotation[], px: number, py: number): Annotation | null {
   for (let i = anns.length - 1; i >= 0; i--) {
-    const b = annotationBounds(anns[i]);
-    if (px >= b.x - 8 && px <= b.x + b.w + 8 && py >= b.y - 8 && py <= b.y + b.h + 8) {
+    if (hitTestAnnotationRadius(anns[i], px, py, 8)) {
       return anns[i];
     }
   }
