@@ -521,6 +521,7 @@ fn litesnap_get_frame_meta(snap: State<'_, LiteSnapState>) -> Option<CaptureMeta
             height: f.height,
             mode,
             seq,
+            window_rects: f.window_rects.clone(),
         })
     })
 }

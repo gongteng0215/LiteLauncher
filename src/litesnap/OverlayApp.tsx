@@ -19,6 +19,7 @@ interface CaptureMeta {
   height: number;
   mode: string;
   seq: number;
+  windowRects: Rect[];
 }
 
 interface OcrResult {
@@ -216,6 +217,7 @@ export default function OverlayApp() {
   const [meta, setMeta] = useState<CaptureMeta | null>(null);
   const [mode, setMode] = useState<"capture" | "picker">("capture");
   const [sel, setSel] = useState<Rect | null>(null);
+  const [hoverRect, setHoverRect] = useState<Rect | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [tool, setTool] = useState<ToolKind>("select");
   const [color, setColor] = useState<string>("#ff3b30");
@@ -250,7 +252,7 @@ export default function OverlayApp() {
   const recentStepsRef = useRef<{ id: number; time: number; x: number; y: number }[]>([]);
 
   const dragRef = useRef<
-    | { kind: "new-sel"; startX: number; startY: number }
+    | { kind: "new-sel"; startX: number; startY: number; snapCandidate: Rect | null }
     | { kind: "move-sel"; startX: number; startY: number; orig: Rect }
     | { kind: "resize-sel"; handle: HandleKind; startX: number; startY: number; orig: Rect }
     | { kind: "draw-ann"; ann: Annotation }
@@ -262,6 +264,7 @@ export default function OverlayApp() {
 
   const resetSession = useCallback(() => {
     setSel(null);
+    setHoverRect(null);
     setIsDragging(false);
     setTool("select");
     setAnnotations([]);
@@ -392,32 +395,52 @@ export default function OverlayApp() {
 
     if (mode === "capture") {
       ctx.fillStyle = "rgba(6, 8, 14, 0.42)";
-      if (!sel || sel.w < 2 || sel.h < 2) {
+      const activeBox = sel && sel.w >= 2 && sel.h >= 2 ? sel : !isDragging ? hoverRect : null;
+      if (!activeBox || activeBox.w < 2 || activeBox.h < 2) {
         ctx.fillRect(0, 0, canvas.width, canvas.height);
       } else {
-        ctx.fillRect(0, 0, canvas.width, sel.y);
-        ctx.fillRect(0, sel.y + sel.h, canvas.width, canvas.height - (sel.y + sel.h));
-        ctx.fillRect(0, sel.y, sel.x, sel.h);
-        ctx.fillRect(sel.x + sel.w, sel.y, canvas.width - (sel.x + sel.w), sel.h);
+        ctx.fillRect(0, 0, canvas.width, activeBox.y);
+        ctx.fillRect(
+          0,
+          activeBox.y + activeBox.h,
+          canvas.width,
+          canvas.height - (activeBox.y + activeBox.h)
+        );
+        ctx.fillRect(0, activeBox.y, activeBox.x, activeBox.h);
+        ctx.fillRect(
+          activeBox.x + activeBox.w,
+          activeBox.y,
+          canvas.width - (activeBox.x + activeBox.w),
+          activeBox.h
+        );
 
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(sel.x, sel.y, sel.w, sel.h);
-        ctx.clip();
-        for (const ann of annotations) {
-          drawAnnotation(ctx, ann, src, ann.id === selectedAnnId);
-        }
-        if (draftAnn) {
-          drawAnnotation(ctx, draftAnn, src, false);
-        }
-        ctx.restore();
+        if (sel && sel.w >= 2 && sel.h >= 2) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(sel.x, sel.y, sel.w, sel.h);
+          ctx.clip();
+          for (const ann of annotations) {
+            drawAnnotation(ctx, ann, src, ann.id === selectedAnnId);
+          }
+          if (draftAnn) {
+            drawAnnotation(ctx, draftAnn, src, false);
+          }
+          ctx.restore();
 
-        ctx.strokeStyle = "#9d63ff";
-        ctx.lineWidth = Math.max(2, (window.devicePixelRatio || 1) * 1.5);
-        ctx.strokeRect(sel.x + 0.5, sel.y + 0.5, sel.w - 1, sel.h - 1);
+          ctx.strokeStyle = "#9d63ff";
+          ctx.lineWidth = Math.max(2, (window.devicePixelRatio || 1) * 1.5);
+          ctx.strokeRect(sel.x + 0.5, sel.y + 0.5, sel.w - 1, sel.h - 1);
+        } else {
+          // Auto-detected hover window highlight
+          ctx.save();
+          ctx.strokeStyle = "#9d63ff";
+          ctx.lineWidth = Math.max(2.5, (window.devicePixelRatio || 1) * 2);
+          ctx.strokeRect(activeBox.x + 1, activeBox.y + 1, activeBox.w - 2, activeBox.h - 2);
+          ctx.restore();
+        }
       }
     }
-  }, [meta, mode, sel, annotations, draftAnn, selectedAnnId]);
+  }, [meta, mode, sel, hoverRect, isDragging, annotations, draftAnn, selectedAnnId]);
 
   // Render 11x11 pixel magnifier loupe.
   useEffect(() => {
@@ -699,7 +722,12 @@ export default function OverlayApp() {
     }
 
     if (!sel) {
-      dragRef.current = { kind: "new-sel", startX: pt.x, startY: pt.y };
+      dragRef.current = {
+        kind: "new-sel",
+        startX: pt.x,
+        startY: pt.y,
+        snapCandidate: hoverRect,
+      };
       setIsDragging(true);
       setSel({ x: Math.round(pt.x), y: Math.round(pt.y), w: 0, h: 0 });
       return;
@@ -774,14 +802,37 @@ export default function OverlayApp() {
     setIsDragging(true);
   };
 
+  const findWindowRectAt = useCallback(
+    (ix: number, iy: number): Rect | null => {
+      if (!meta || !meta.windowRects || meta.windowRects.length === 0) return null;
+      for (const r of meta.windowRects) {
+        if (ix >= r.x && ix <= r.x + r.w && iy >= r.y && iy <= r.y + r.h) {
+          return r;
+        }
+      }
+      return null;
+    },
+    [meta]
+  );
+
   const onMouseMove = (e: React.MouseEvent) => {
+    const pt = toImgCoords(e.clientX, e.clientY);
     if (mode === "picker" || !sel) {
       updateCursorSample(e.clientX, e.clientY);
+    }
+    if (mode === "capture" && !sel && !dragRef.current) {
+      const hit = findWindowRectAt(pt.x, pt.y);
+      setHoverRect((prev) => {
+        if (!prev && !hit) return prev;
+        if (prev && hit && prev.x === hit.x && prev.y === hit.y && prev.w === hit.w && prev.h === hit.h) {
+          return prev;
+        }
+        return hit;
+      });
     }
 
     const d = dragRef.current;
     if (!d || !meta) return;
-    const pt = toImgCoords(e.clientX, e.clientY);
 
     if (d.kind === "new-sel") {
       setSel(normalizeRect(d.startX, d.startY, pt.x, pt.y));
@@ -824,7 +875,16 @@ export default function OverlayApp() {
     setIsDragging(false);
     if (!d) return;
     if (d.kind === "new-sel") {
-      setSel((cur) => (cur && cur.w >= 6 && cur.h >= 6 ? { ...cur } : null));
+      setSel((cur) => {
+        if (cur && cur.w >= 6 && cur.h >= 6) {
+          return { ...cur };
+        }
+        // Single-click without dragging snaps immediately to the auto-detected window rect.
+        if (d.snapCandidate && d.snapCandidate.w >= 6 && d.snapCandidate.h >= 6) {
+          return { ...d.snapCandidate };
+        }
+        return null;
+      });
     } else if (d.kind === "draw-ann") {
       if (isMeaningfulDrag(d.ann)) {
         setAnnotations((prev) => [...prev, d.ann]);
@@ -852,14 +912,20 @@ export default function OverlayApp() {
     });
   };
 
-  const selCss =
-    sel && sel.w >= 6 && sel.h >= 6
+  const activeDisplayRect = sel && sel.w >= 6 && sel.h >= 6 ? sel : !isDragging ? hoverRect : null;
+  const activeDisplayCss =
+    activeDisplayRect && activeDisplayRect.w >= 6 && activeDisplayRect.h >= 6
       ? (() => {
-          const tl = toCssCoords(sel.x, sel.y);
-          const br = toCssCoords(sel.x + sel.w, sel.y + sel.h);
+          const tl = toCssCoords(activeDisplayRect.x, activeDisplayRect.y);
+          const br = toCssCoords(
+            activeDisplayRect.x + activeDisplayRect.w,
+            activeDisplayRect.y + activeDisplayRect.h
+          );
           return { x: tl.x, y: tl.y, w: br.x - tl.x, h: br.y - tl.y };
         })()
       : null;
+
+  const selCss = sel && sel.w >= 6 && sel.h >= 6 ? activeDisplayCss : null;
 
   const toolbarPos = (() => {
     if (!selCss) return null;
@@ -966,21 +1032,21 @@ export default function OverlayApp() {
               ? "移动取色，左键或 C 复制 HEX，Shift+C 复制 RGB，Esc 取消。"
               : "Move to pick color · Click/C copy HEX · Shift+C RGB · Esc cancel"
             : isZh
-              ? "拖拽选择区域，松开后可标注。Enter 复制，F3 贴图，Esc 取消。"
-              : "Drag to select region · Enter copy · F3 pin · Esc cancel"}
+              ? "移动自动识别窗口（单击选中）/ 拖拽框选，双击空白复制，Esc 取消。"
+              : "Hover to detect window (click to snap) or drag · Double-click copies · Esc cancel"}
         </div>
       )}
 
-      {/* Selection size pill */}
-      {selCss && sel && (
+      {/* Selection / auto-detected window size pill */}
+      {activeDisplayCss && activeDisplayRect && (
         <div
           className="pointer-events-none fixed z-20 rounded-[4px] bg-black/72 px-2 py-1 font-mono text-[12px] text-[#f8fafc]"
           style={{
-            left: Math.max(6, selCss.x),
-            top: Math.max(6, selCss.y - 30),
+            left: Math.max(6, activeDisplayCss.x),
+            top: Math.max(6, activeDisplayCss.y - 30),
           }}
         >
-          {sel.w} × {sel.h}
+          {activeDisplayRect.w} × {activeDisplayRect.h}
         </div>
       )}
 

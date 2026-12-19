@@ -1,5 +1,14 @@
 use serde::Serialize;
 
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WindowRect {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+}
+
 #[derive(Debug, Clone)]
 pub struct CapturedFrame {
     pub x: i32,
@@ -8,6 +17,8 @@ pub struct CapturedFrame {
     pub height: u32,
     /// Uncompressed 32-bit top-down BGRA BMP (54-byte header + raw pixels) for <1ms handoff.
     pub bmp_bytes: Vec<u8>,
+    /// Z-ordered visible window & child control rects in monitor-relative physical pixels.
+    pub window_rects: Vec<WindowRect>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -19,6 +30,7 @@ pub struct CaptureMeta {
     pub height: u32,
     pub mode: String,
     pub seq: u64,
+    pub window_rects: Vec<WindowRect>,
 }
 
 pub fn capture_active_monitor() -> Result<CapturedFrame, String> {
@@ -57,18 +69,28 @@ pub fn decode_png_to_rgba(png_bytes: &[u8]) -> Result<(Vec<u8>, u32, u32), Strin
 mod win {
     use std::mem::size_of;
 
-    use windows::Win32::{
-        Foundation::POINT,
-        Graphics::Gdi::{
-            BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC,
-            GetDIBits, GetMonitorInfoW, MonitorFromPoint, ReleaseDC, SelectObject, BITMAPINFO,
-            BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, MONITORINFO, MONITOR_DEFAULTTONEAREST,
-            SRCCOPY,
+    use windows::{
+        core::BOOL,
+        Win32::{
+            Foundation::{HWND, LPARAM, POINT, RECT},
+            Graphics::{
+                Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS},
+                Gdi::{
+                    BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject,
+                    GetDC, GetDIBits, GetMonitorInfoW, MonitorFromPoint, ReleaseDC, SelectObject,
+                    BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, MONITORINFO,
+                    MONITOR_DEFAULTTONEAREST, SRCCOPY,
+                },
+            },
+            UI::WindowsAndMessaging::{
+                EnumChildWindows, EnumWindows, GetClassNameW, GetCursorPos, GetShellWindow,
+                GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
+                GWL_EXSTYLE, WS_EX_TOOLWINDOW,
+            },
         },
-        UI::WindowsAndMessaging::GetCursorPos,
     };
 
-    use super::CapturedFrame;
+    use super::{CapturedFrame, WindowRect};
 
     fn write_bmp_header(buf: &mut [u8], width: u32, height: u32, pixel_bytes: u32) {
         let file_size = 54u32.saturating_add(pixel_bytes);
@@ -76,16 +98,193 @@ mod win {
         buf[2..6].copy_from_slice(&file_size.to_le_bytes());
         buf[6..10].copy_from_slice(&0u32.to_le_bytes());
         buf[10..14].copy_from_slice(&54u32.to_le_bytes());
-        // BITMAPINFOHEADER (40 bytes)
         buf[14..18].copy_from_slice(&40u32.to_le_bytes());
         buf[18..22].copy_from_slice(&(width as i32).to_le_bytes());
-        // Negative height = top-down DIB matching GetDIBits biHeight = -height
         buf[22..26].copy_from_slice(&(-(height as i32)).to_le_bytes());
-        buf[26..28].copy_from_slice(&1u16.to_le_bytes()); // planes
-        buf[28..30].copy_from_slice(&32u16.to_le_bytes()); // bpp (BGRA/BGRX)
-        buf[30..34].copy_from_slice(&0u32.to_le_bytes()); // BI_RGB
+        buf[26..28].copy_from_slice(&1u16.to_le_bytes());
+        buf[28..30].copy_from_slice(&32u16.to_le_bytes());
+        buf[30..34].copy_from_slice(&0u32.to_le_bytes());
         buf[34..38].copy_from_slice(&pixel_bytes.to_le_bytes());
         buf[38..54].fill(0);
+    }
+
+    struct RectCollectCtx {
+        self_pid: u32,
+        shell_hwnd: HWND,
+        mon: RECT,
+        rects: Vec<WindowRect>,
+    }
+
+    struct ChildCollectCtx {
+        mon: RECT,
+        parent: WindowRect,
+        rects: Vec<WindowRect>,
+    }
+
+    fn clip_to_monitor(r: RECT, mon: RECT) -> Option<WindowRect> {
+        let x1 = r.left.max(mon.left);
+        let y1 = r.top.max(mon.top);
+        let x2 = r.right.min(mon.right);
+        let y2 = r.bottom.min(mon.bottom);
+        let w = x2 - x1;
+        let h = y2 - y1;
+        if w < 24 || h < 24 {
+            return None;
+        }
+        Some(WindowRect {
+            x: x1 - mon.left,
+            y: y1 - mon.top,
+            w,
+            h,
+        })
+    }
+
+    fn is_cloaked(hwnd: HWND) -> bool {
+        let mut cloaked: u32 = 0;
+        unsafe {
+            DwmGetWindowAttribute(
+                hwnd,
+                DWMWA_CLOAKED,
+                &mut cloaked as *mut u32 as *mut _,
+                size_of::<u32>() as u32,
+            )
+            .is_ok()
+                && cloaked != 0
+        }
+    }
+
+    fn visual_rect(hwnd: HWND) -> Option<RECT> {
+        let mut r = RECT::default();
+        unsafe {
+            if DwmGetWindowAttribute(
+                hwnd,
+                DWMWA_EXTENDED_FRAME_BOUNDS,
+                &mut r as *mut RECT as *mut _,
+                size_of::<RECT>() as u32,
+            )
+            .is_ok()
+            {
+                return Some(r);
+            }
+            if GetWindowRect(hwnd, &mut r).is_ok() {
+                return Some(r);
+            }
+        }
+        None
+    }
+
+    fn window_class_name(hwnd: HWND) -> String {
+        let mut buf = [0u16; 64];
+        let len = unsafe { GetClassNameW(hwnd, &mut buf) };
+        if len > 0 {
+            String::from_utf16_lossy(&buf[..len as usize])
+        } else {
+            String::new()
+        }
+    }
+
+    unsafe extern "system" fn enum_child_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let ctx = &mut *(lparam.0 as *mut ChildCollectCtx);
+        if ctx.rects.len() >= 24 {
+            return BOOL(0);
+        }
+        if !IsWindowVisible(hwnd).as_bool() {
+            return BOOL(1);
+        }
+        let mut r = RECT::default();
+        if GetWindowRect(hwnd, &mut r).is_err() {
+            return BOOL(1);
+        }
+        let Some(clipped) = clip_to_monitor(r, ctx.mon) else {
+            return BOOL(1);
+        };
+        // Skip child controls nearly identical to the parent or too tiny to be useful panels.
+        if clipped.w < 48 || clipped.h < 32 {
+            return BOOL(1);
+        }
+        let same_as_parent =
+            (clipped.w - ctx.parent.w).abs() <= 6 && (clipped.h - ctx.parent.h).abs() <= 6;
+        if same_as_parent {
+            return BOOL(1);
+        }
+        ctx.rects.push(clipped);
+        BOOL(1)
+    }
+
+    unsafe extern "system" fn enum_top_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let ctx = &mut *(lparam.0 as *mut RectCollectCtx);
+        if ctx.rects.len() >= 180 {
+            return BOOL(0);
+        }
+        if hwnd == ctx.shell_hwnd
+            || !IsWindowVisible(hwnd).as_bool()
+            || IsIconic(hwnd).as_bool()
+            || is_cloaked(hwnd)
+        {
+            return BOOL(1);
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if pid == 0 || pid == ctx.self_pid {
+            return BOOL(1);
+        }
+
+        let cls = window_class_name(hwnd);
+        if matches!(
+            cls.as_str(),
+            "Progman" | "WorkerW" | "Windows.UI.Core.CoreWindow" | "EdgeUiInputTopWndClass"
+        ) {
+            return BOOL(1);
+        }
+
+        let ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+        if (ex_style & WS_EX_TOOLWINDOW.0) != 0 && cls != "Shell_TrayWnd" {
+            return BOOL(1);
+        }
+
+        let Some(raw_rect) = visual_rect(hwnd) else {
+            return BOOL(1);
+        };
+        let Some(clipped) = clip_to_monitor(raw_rect, ctx.mon) else {
+            return BOOL(1);
+        };
+
+        // Collect notable child panes first (smaller/inner regions first) then the top-level window.
+        let mut child_ctx = ChildCollectCtx {
+            mon: ctx.mon,
+            parent: clipped,
+            rects: Vec::new(),
+        };
+        let _ = EnumChildWindows(
+            Some(hwnd),
+            Some(enum_child_cb),
+            LPARAM(&mut child_ctx as *mut ChildCollectCtx as isize),
+        );
+        // Sort inner children smallest-area first so nested panes snap before enclosing panels.
+        child_ctx
+            .rects
+            .sort_by_key(|c| (c.w as i64) * (c.h as i64));
+        for c in child_ctx.rects {
+            ctx.rects.push(c);
+        }
+        ctx.rects.push(clipped);
+        BOOL(1)
+    }
+
+    fn collect_window_rects(mon: RECT) -> Vec<WindowRect> {
+        let mut ctx = RectCollectCtx {
+            self_pid: std::process::id(),
+            shell_hwnd: unsafe { GetShellWindow() },
+            mon,
+            rects: Vec::new(),
+        };
+        unsafe {
+            let _ = EnumWindows(
+                Some(enum_top_cb),
+                LPARAM(&mut ctx as *mut RectCollectCtx as isize),
+            );
+        }
+        ctx.rects
     }
 
     pub fn capture_monitor_under_cursor() -> Result<CapturedFrame, String> {
@@ -103,6 +302,8 @@ mod win {
             let rect = mi.rcMonitor;
             let width = (rect.right - rect.left).max(1) as u32;
             let height = (rect.bottom - rect.top).max(1) as u32;
+
+            let window_rects = collect_window_rects(rect);
 
             let screen_dc = GetDC(None);
             if screen_dc.is_invalid() {
@@ -145,7 +346,7 @@ mod win {
                 bmiHeader: BITMAPINFOHEADER {
                     biSize: size_of::<BITMAPINFOHEADER>() as u32,
                     biWidth: width as i32,
-                    biHeight: -(height as i32), // top-down
+                    biHeight: -(height as i32),
                     biPlanes: 1,
                     biBitCount: 32,
                     biCompression: BI_RGB.0,
@@ -182,6 +383,7 @@ mod win {
                 width,
                 height,
                 bmp_bytes,
+                window_rects,
             })
         }
     }
