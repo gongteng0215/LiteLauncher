@@ -12,6 +12,32 @@ fn to_wide(s: &str) -> Vec<u16> {
 }
 
 #[cfg(windows)]
+fn resolve_working_dir(target: &str) -> Option<String> {
+    let user_home = std::env::var("USERPROFILE").ok().filter(|s| !s.trim().is_empty());
+    let lower = target.to_lowercase();
+    if lower.starts_with("http://")
+        || lower.starts_with("https://")
+        || lower.ends_with(".lnk")
+        || lower.ends_with(".url")
+        || lower.contains("\\windows\\system32\\")
+        || lower.contains("\\windows\\syswow64\\")
+        || lower.contains("\\windowspowershell\\")
+        || lower.contains("\\windowsapps\\")
+    {
+        return user_home;
+    }
+    let path = std::path::Path::new(target);
+    if path.is_file() {
+        if let Some(parent) = path.parent() {
+            if !parent.as_os_str().is_empty() {
+                return Some(parent.to_string_lossy().to_string());
+            }
+        }
+    }
+    user_home
+}
+
+#[cfg(windows)]
 pub fn shell_execute(verb: &str, target: &str) -> Result<(), String> {
     use windows::{
         core::PCWSTR,
@@ -20,13 +46,19 @@ pub fn shell_execute(verb: &str, target: &str) -> Result<(), String> {
 
     let verb_w = to_wide(verb);
     let target_w = to_wide(target);
+    let dir_w = resolve_working_dir(target).map(|d| to_wide(&d));
+    let dir_ptr = dir_w
+        .as_ref()
+        .map(|w| PCWSTR(w.as_ptr()))
+        .unwrap_or(PCWSTR::null());
+
     let result = unsafe {
         ShellExecuteW(
             None,
             PCWSTR(verb_w.as_ptr()),
             PCWSTR(target_w.as_ptr()),
             PCWSTR::null(),
-            PCWSTR::null(),
+            dir_ptr,
             SW_SHOWNORMAL,
         )
     };
