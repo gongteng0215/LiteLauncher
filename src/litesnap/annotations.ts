@@ -479,6 +479,40 @@ export function hitTestAnnotationRadius(ann: Annotation, px: number, py: number,
   if (ann.tool === "line" || ann.tool === "arrow") {
     return pointToSegmentDist(px, py, ann.x1, ann.y1, ann.x2, ann.y2) <= radius + Math.max(6, ann.width);
   }
+  if (ann.tool === "rect") {
+    const x = Math.min(ann.x1, ann.x2);
+    const y = Math.min(ann.y1, ann.y2);
+    const w = Math.abs(ann.x2 - ann.x1);
+    const h = Math.abs(ann.y2 - ann.y1);
+    const pad = radius + ann.width / 2;
+    if (ann.filled) {
+      return px >= x - pad && px <= x + w + pad && py >= y - pad && py <= y + h + pad;
+    }
+    const nearLeft = pointToSegmentDist(px, py, x, y, x, y + h) <= pad;
+    const nearRight = pointToSegmentDist(px, py, x + w, y, x + w, y + h) <= pad;
+    const nearTop = pointToSegmentDist(px, py, x, y, x + w, y) <= pad;
+    const nearBottom = pointToSegmentDist(px, py, x, y + h, x + w, y + h) <= pad;
+    return nearLeft || nearRight || nearTop || nearBottom;
+  }
+  if (ann.tool === "ellipse") {
+    const cx = (ann.x1 + ann.x2) / 2;
+    const cy = (ann.y1 + ann.y2) / 2;
+    const rx = Math.max(1, Math.abs(ann.x2 - ann.x1) / 2);
+    const ry = Math.max(1, Math.abs(ann.y2 - ann.y1) / 2);
+    const pad = radius + ann.width / 2;
+    const ox = rx + pad;
+    const oy = ry + pad;
+    const outerNorm = ((px - cx) * (px - cx)) / (ox * ox) + ((py - cy) * (py - cy)) / (oy * oy);
+    if (ann.filled) {
+      return outerNorm <= 1;
+    }
+    if (outerNorm > 1) return false;
+    const ix = rx - pad;
+    const iy = ry - pad;
+    if (ix <= 0 || iy <= 0) return true;
+    const innerNorm = ((px - cx) * (px - cx)) / (ix * ix) + ((py - cy) * (py - cy)) / (iy * iy);
+    return innerNorm >= 1;
+  }
   const b = annotationBounds(ann);
   return px >= b.x - radius && px <= b.x + b.w + radius && py >= b.y - radius && py <= b.y + b.h + radius;
 }

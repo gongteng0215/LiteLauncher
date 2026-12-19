@@ -96,8 +96,8 @@ impl LongCaptureManager {
         }
         self.cancel(app);
 
-        // Wait briefly for overlay hide to settle before initial region capture.
-        std::thread::sleep(Duration::from_millis(60));
+        // Wait briefly for overlay hide + DWM fade to settle before initial region capture.
+        std::thread::sleep(Duration::from_millis(110));
         let first_rgba = capture_region_rgba(abs_x, abs_y, width, height)?;
 
         let running = Arc::new(AtomicBool::new(true));
@@ -118,27 +118,29 @@ impl LongCaptureManager {
         }
 
         show_controls_window(app, abs_x, abs_y, width as i32, height as i32)?;
+        let initial_progress = self.current_progress();
+        let _ = app.emit_to(LONG_CONTROLS_LABEL, "litesnap:long-progress", &initial_progress);
 
         let handle = app.clone();
         std::thread::spawn(move || {
             let mut idle_auto_ticks = 0u32;
-            let mut last_auto_at = std::time::Instant::now();
+            let mut last_auto_at = std::time::Instant::now() - Duration::from_millis(300);
             while running.load(Ordering::SeqCst) {
-                std::thread::sleep(Duration::from_millis(160));
+                std::thread::sleep(Duration::from_millis(65));
                 if !running.load(Ordering::SeqCst) {
                     break;
                 }
 
                 let is_auto = auto_scroll.load(Ordering::SeqCst);
-                if is_auto && last_auto_at.elapsed() >= Duration::from_millis(340) {
+                if is_auto && last_auto_at.elapsed() >= Duration::from_millis(260) {
                     last_auto_at = std::time::Instant::now();
                     #[cfg(windows)]
                     win::send_wheel_scroll(
                         abs_x + (width as i32) / 2,
                         abs_y + (height as i32) / 2,
-                        -240,
+                        -360,
                     );
-                    std::thread::sleep(Duration::from_millis(120));
+                    std::thread::sleep(Duration::from_millis(85));
                 }
 
                 let Ok(frame) = capture_region_rgba(abs_x, abs_y, width, height) else {
@@ -184,10 +186,10 @@ impl LongCaptureManager {
                             },
                         );
                     }
-                    StitchOutcome::Duplicate | StitchOutcome::NoMatch => {
+                    StitchOutcome::Revisited | StitchOutcome::Duplicate | StitchOutcome::NoMatch => {
                         if is_auto {
                             idle_auto_ticks += 1;
-                            if idle_auto_ticks >= 5 {
+                            if idle_auto_ticks >= 8 {
                                 auto_scroll.store(false, Ordering::SeqCst);
                                 idle_auto_ticks = 0;
                                 let _ = handle.emit_to(
@@ -263,10 +265,28 @@ fn show_controls_window(
     width: i32,
     height: i32,
 ) -> Result<(), String> {
-    let ctrl_w = 430i32;
+    let ctrl_w = 450i32;
     let ctrl_h = 46i32;
-    let pos_x = (abs_x + (width - ctrl_w) / 2).max(12);
-    let pos_y = abs_y + height + 10;
+
+    #[cfg(windows)]
+    let (mon_left, mon_top, mon_right, mon_bottom) =
+        win::monitor_work_area_at(abs_x + width / 2, abs_y + height / 2);
+    #[cfg(not(windows))]
+    let (mon_left, mon_top, mon_right, mon_bottom) = (0, 0, 1920, 1040);
+
+    let pos_x = (abs_x + (width - ctrl_w) / 2)
+        .max(mon_left + 10)
+        .min((mon_right - ctrl_w - 10).max(mon_left + 10));
+
+    let below_y = abs_y + height + 10;
+    let above_y = abs_y - ctrl_h - 10;
+    let pos_y = if below_y + ctrl_h <= mon_bottom - 8 {
+        below_y
+    } else if above_y >= mon_top + 8 {
+        above_y
+    } else {
+        (mon_bottom - ctrl_h - 12).max(mon_top + 8)
+    };
 
     if let Some(win) = app.get_webview_window(LONG_CONTROLS_LABEL) {
         let _ = win.set_position(PhysicalPosition::new(pos_x, pos_y));
@@ -325,12 +345,13 @@ mod win {
     use windows::{
         core::{w, PCWSTR},
         Win32::{
-            Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM},
+            Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
             Graphics::Gdi::{
                 BeginPaint, BitBlt, CombineRgn, CreateCompatibleBitmap, CreateCompatibleDC,
                 CreateRectRgn, CreateSolidBrush, DeleteDC, DeleteObject, EndPaint, FillRect,
-                GetDC, GetDIBits, ReleaseDC, SelectObject, SetWindowRgn, BITMAPINFO,
-                BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, PAINTSTRUCT, RGN_DIFF, SRCCOPY,
+                GetDC, GetDIBits, GetMonitorInfoW, MonitorFromPoint, ReleaseDC, SelectObject,
+                SetWindowRgn, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, MONITORINFO,
+                MONITOR_DEFAULTTONEAREST, PAINTSTRUCT, RGN_DIFF, SRCCOPY,
             },
             System::LibraryLoader::GetModuleHandleW,
             UI::{
@@ -350,6 +371,21 @@ mod win {
 
     const GUIDE_CLASS: PCWSTR = w!("LiteLauncherLongCaptureGuide");
     static REGISTER_GUIDE: Once = Once::new();
+
+    pub fn monitor_work_area_at(x: i32, y: i32) -> (i32, i32, i32, i32) {
+        unsafe {
+            let hmon = MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST);
+            let mut info = MONITORINFO {
+                cbSize: size_of::<MONITORINFO>() as u32,
+                ..Default::default()
+            };
+            if GetMonitorInfoW(hmon, &mut info).as_bool() {
+                let r = info.rcWork;
+                return (r.left, r.top, r.right, r.bottom);
+            }
+            (0, 0, 1920, 1040)
+        }
+    }
 
     pub fn capture_region_rgba(x: i32, y: i32, width: u32, height: u32) -> Result<Vec<u8>, String> {
         unsafe {
