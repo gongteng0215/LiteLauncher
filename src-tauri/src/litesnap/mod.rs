@@ -320,16 +320,39 @@ pub fn copy_png_to_clipboard(png_bytes: &[u8]) -> Result<(u32, u32), String> {
     copy_rgba_to_clipboard(&rgba, width, height)
 }
 
-pub fn save_png_to_disk(app: &AppHandle, db: &Database, png_bytes: &[u8]) -> Result<String, String> {
-    let dir = resolve_save_dir(app, db);
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+pub fn default_save_filename(prefix: &str) -> String {
     let ts = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis())
+        .map(|d| d.as_secs())
         .unwrap_or(0);
-    let path = dir.join(format!("LiteSnap_{}.png", ts));
-    std::fs::write(&path, png_bytes).map_err(|e| e.to_string())?;
-    Ok(path.to_string_lossy().to_string())
+    format!("{}_{}.png", prefix, ts)
+}
+
+pub fn hide_overlay_only(app: &AppHandle) {
+    if let Some(overlay) = app.get_webview_window(OVERLAY_LABEL) {
+        disable_overlay_transitions(&overlay);
+        let _ = overlay.hide();
+    }
+}
+
+pub fn reshow_overlay(app: &AppHandle) {
+    if let Some(overlay) = app.get_webview_window(OVERLAY_LABEL) {
+        disable_overlay_transitions(&overlay);
+        let _ = overlay.show();
+        let _ = overlay.set_focus();
+    }
+}
+
+pub fn write_png_to_path(db: &Database, path: &str, png_bytes: &[u8]) -> Result<String, String> {
+    let target = PathBuf::from(path);
+    if let Some(parent) = target.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            let _ = db.set_setting("litesnap_save_dir", &parent.to_string_lossy());
+        }
+    }
+    std::fs::write(&target, png_bytes).map_err(|e| e.to_string())?;
+    Ok(target.to_string_lossy().to_string())
 }
 
 pub fn pin_png(
