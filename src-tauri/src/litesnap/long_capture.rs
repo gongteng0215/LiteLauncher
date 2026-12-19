@@ -96,9 +96,19 @@ impl LongCaptureManager {
         }
         self.cancel(app);
 
-        // Wait briefly for overlay hide + DWM fade to settle before initial region capture.
-        std::thread::sleep(Duration::from_millis(110));
-        let first_rgba = capture_region_rgba(abs_x, abs_y, width, height)?;
+        // Wait for DWM compositor to present clean desktop after instant overlay hide,
+        // and confirm two consecutive samples match so no fade/repaint ghost enters frame 0.
+        std::thread::sleep(Duration::from_millis(75));
+        let mut first_rgba = capture_region_rgba(abs_x, abs_y, width, height)?;
+        for _ in 0..4 {
+            std::thread::sleep(Duration::from_millis(35));
+            if let Ok(check) = capture_region_rgba(abs_x, abs_y, width, height) {
+                if check == first_rgba {
+                    break;
+                }
+                first_rgba = check;
+            }
+        }
 
         let running = Arc::new(AtomicBool::new(true));
         let auto_scroll = Arc::new(AtomicBool::new(false));
@@ -289,6 +299,10 @@ fn show_controls_window(
     };
 
     if let Some(win) = app.get_webview_window(LONG_CONTROLS_LABEL) {
+        #[cfg(windows)]
+        if let Ok(hwnd) = win.hwnd() {
+            super::configure_native_window_attrs(hwnd.0 as isize, true);
+        }
         let _ = win.set_position(PhysicalPosition::new(pos_x, pos_y));
         let _ = win.set_size(PhysicalSize::new(ctrl_w as u32, ctrl_h as u32));
         let _ = win.show();
@@ -311,6 +325,10 @@ fn show_controls_window(
     .build()
     .map_err(|e| e.to_string())?;
 
+    #[cfg(windows)]
+    if let Ok(hwnd) = win.hwnd() {
+        super::configure_native_window_attrs(hwnd.0 as isize, true);
+    }
     let _ = win.set_position(PhysicalPosition::new(pos_x, pos_y));
     let _ = win.set_size(PhysicalSize::new(ctrl_w as u32, ctrl_h as u32));
     let _ = win.show();
@@ -566,6 +584,7 @@ mod win {
             let _ = DeleteObject(outer.into());
             let _ = DeleteObject(inner.into());
             let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 235, LWA_ALPHA);
+            crate::litesnap::configure_native_window_attrs(hwnd.0 as isize, true);
 
             let _ = tx.send(Ok(hwnd.0 as isize));
 

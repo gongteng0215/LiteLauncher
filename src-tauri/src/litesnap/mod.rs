@@ -78,12 +78,52 @@ pub fn resolve_save_dir(app: &AppHandle, db: &Database) -> PathBuf {
         .join("LiteSnap")
 }
 
+/// Disables Windows DWM show/hide fade-shrink transitions (preventing mid-fade ghosts
+/// in BitBlt captures) and optionally excludes the window from screen capture.
+pub fn configure_native_window_attrs(hwnd_raw: isize, exclude_from_capture: bool) {
+    #[cfg(windows)]
+    {
+        use std::mem::size_of;
+        use windows::Win32::{
+            Foundation::HWND,
+            Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_TRANSITIONS_FORCEDISABLED},
+            UI::WindowsAndMessaging::{SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE},
+        };
+        unsafe {
+            let hwnd = HWND(hwnd_raw as *mut _);
+            let disable: u32 = 1;
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_TRANSITIONS_FORCEDISABLED,
+                &disable as *const u32 as *const _,
+                size_of::<u32>() as u32,
+            );
+            if exclude_from_capture {
+                let _ = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (hwnd_raw, exclude_from_capture);
+    }
+}
+
+fn disable_overlay_transitions(win: &tauri::WebviewWindow) {
+    #[cfg(windows)]
+    if let Ok(hwnd) = win.hwnd() {
+        configure_native_window_attrs(hwnd.0 as isize, false);
+    }
+    #[cfg(not(windows))]
+    let _ = win;
+}
+
 /// Pre-creates the overlay WebView hidden in the background so Ctrl+Shift+A is instant.
 pub fn prewarm_overlay(app: &AppHandle) {
     if app.get_webview_window(OVERLAY_LABEL).is_some() {
         return;
     }
-    let _ = WebviewWindowBuilder::new(
+    if let Ok(win) = WebviewWindowBuilder::new(
         app,
         OVERLAY_LABEL,
         WebviewUrl::App("index.html#/litesnap-overlay".into()),
@@ -95,7 +135,10 @@ pub fn prewarm_overlay(app: &AppHandle) {
     .resizable(false)
     .shadow(false)
     .visible(false)
-    .build();
+    .build()
+    {
+        disable_overlay_transitions(&win);
+    }
 }
 
 fn present_frame_in_overlay(app: &AppHandle, frame: CapturedFrame, mode: &str) -> Result<(), String> {
@@ -132,6 +175,7 @@ fn present_frame_in_overlay(app: &AppHandle, frame: CapturedFrame, mode: &str) -
     };
 
     if let Some(overlay) = app.get_webview_window(OVERLAY_LABEL) {
+        disable_overlay_transitions(&overlay);
         let _ = overlay.set_position(PhysicalPosition::new(win_x, win_y));
         let _ = overlay.set_size(PhysicalSize::new(win_w, win_h));
         let _ = app.emit_to(OVERLAY_LABEL, "litesnap:frame-ready", &meta);
@@ -169,6 +213,7 @@ fn present_frame_in_overlay(app: &AppHandle, frame: CapturedFrame, mode: &str) -
     .build()
     .map_err(|e| e.to_string())?;
 
+    disable_overlay_transitions(&win);
     let _ = win.set_position(PhysicalPosition::new(win_x, win_y));
     let _ = win.set_size(PhysicalSize::new(win_w, win_h));
     Ok(())
@@ -239,6 +284,7 @@ pub fn close_overlay(app: &AppHandle) {
         .frame_seq
         .fetch_add(1, Ordering::SeqCst);
     if let Some(overlay) = app.get_webview_window(OVERLAY_LABEL) {
+        disable_overlay_transitions(&overlay);
         let _ = overlay.hide();
     }
 }
