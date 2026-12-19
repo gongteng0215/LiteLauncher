@@ -32,11 +32,26 @@ const DEFAULT_SETTINGS: AppSettings = {
   autostart: false,
 };
 
-function ItemIcon({ item, iconUrl, active }: { item: LaunchItem; iconUrl?: string; active: boolean }) {
+const DEFAULT_PINNED_VISIBLE = 6;
+const DEFAULT_RECENT_VISIBLE = 5;
+
+function ItemIcon({
+  item,
+  iconUrl,
+  active,
+  compact = false,
+}: {
+  item: LaunchItem;
+  iconUrl?: string;
+  active: boolean;
+  compact?: boolean;
+}) {
+  const boxCls = compact ? "h-7 w-7 rounded-md" : "h-8 w-8 rounded-lg";
+  const imgCls = compact ? "h-4 w-4" : "h-5 w-5";
   if (iconUrl) {
     return (
-      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--surface-subtle)]/70">
-        <img src={iconUrl} alt="" className="h-5 w-5 object-contain" draggable={false} />
+      <div className={`flex ${boxCls} shrink-0 items-center justify-center bg-[var(--surface-subtle)]/70`}>
+        <img src={iconUrl} alt="" className={`${imgCls} object-contain`} draggable={false} />
       </div>
     );
   }
@@ -46,7 +61,7 @@ function ItemIcon({ item, iconUrl, active }: { item: LaunchItem; iconUrl?: strin
       : (item.title.trim()[0] ?? "?").toUpperCase();
   return (
     <div
-      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${
+      className={`flex ${boxCls} shrink-0 items-center justify-center border ${
         active
           ? "border-[var(--accent)]/30 bg-[var(--accent)] text-white"
           : "border-[var(--border)] bg-[var(--surface-subtle)] text-[var(--fg-muted)]"
@@ -82,6 +97,8 @@ export default function App() {
   const [actionsOpen, setActionsOpen] = useState(false);
   const [actionAnchor, setActionAnchor] = useState<{ x: number; y: number } | null>(null);
   const [actionIndex, setActionIndex] = useState(0);
+  const [pinnedExpanded, setPinnedExpanded] = useState(false);
+  const [recentExpanded, setRecentExpanded] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -175,6 +192,8 @@ export default function App() {
       listen("launcher:hidden", () => {
         setActionsOpen(false);
         setSettingsOpen(false);
+        setPinnedExpanded(false);
+        setRecentExpanded(false);
         setQuery("");
         setResults([]);
         setSelectedIndex(0);
@@ -220,9 +239,17 @@ export default function App() {
   ]);
 
   const isSearching = query.trim().length > 0;
+  const displayedPinned = useMemo(
+    () => (pinnedExpanded ? home.pinned : home.pinned.slice(0, DEFAULT_PINNED_VISIBLE)),
+    [home.pinned, pinnedExpanded]
+  );
+  const displayedRecent = useMemo(
+    () => (recentExpanded ? home.recent : home.recent.slice(0, DEFAULT_RECENT_VISIBLE)),
+    [home.recent, recentExpanded]
+  );
   const visibleItems = useMemo(
-    () => (isSearching ? results : [...home.pinned, ...home.recent]),
-    [isSearching, results, home.pinned, home.recent]
+    () => (isSearching ? results : [...displayedPinned, ...displayedRecent]),
+    [isSearching, results, displayedPinned, displayedRecent]
   );
 
   // Asynchronously fetch native Windows icons for visible items not yet cached.
@@ -432,7 +459,37 @@ export default function App() {
     );
   }
 
-  const renderRow = (item: LaunchItem, flatIdx: number) => {
+  const renderPinnedCard = (item: LaunchItem, flatIdx: number) => {
+    const active = flatIdx === clampedIndex;
+    const iconUrl = item.iconPath ? iconMap[item.iconPath] : undefined;
+    return (
+      <button
+        key={`pin:${item.id}:${flatIdx}`}
+        data-idx={flatIdx}
+        type="button"
+        title={item.subtitle ? `${item.title}\n${item.subtitle}` : item.title}
+        onMouseEnter={() => setSelectedIndex(flatIdx)}
+        onClick={() => executePrimary(item)}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          setSelectedIndex(flatIdx);
+          setActionAnchor({ x: e.clientX, y: e.clientY });
+          setActionIndex(0);
+          setActionsOpen(true);
+        }}
+        className={`flex min-w-0 items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left transition-colors cursor-pointer ${
+          active
+            ? "border-[var(--accent)]/40 bg-[var(--accent-soft)] text-[var(--fg)]"
+            : "border-[var(--border)]/70 bg-[var(--surface)]/75 text-[var(--fg)] hover:border-[var(--border)] hover:bg-[var(--surface-subtle)]"
+        }`}
+      >
+        <ItemIcon item={item} iconUrl={iconUrl} active={active} compact />
+        <span className="min-w-0 flex-1 truncate text-xs font-medium">{item.title}</span>
+      </button>
+    );
+  };
+
+  const renderRow = (item: LaunchItem, flatIdx: number, compact = false) => {
     const active = flatIdx === clampedIndex;
     const typeLabel = t.types[item.itemType] ?? item.itemType;
     const iconUrl = item.iconPath ? iconMap[item.iconPath] : undefined;
@@ -450,23 +507,27 @@ export default function App() {
           setActionIndex(0);
           setActionsOpen(true);
         }}
-        className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left transition-colors cursor-pointer ${
+        className={`flex w-full items-center gap-3 rounded-lg px-3 ${
+          compact ? "py-1.5" : "py-2"
+        } text-left transition-colors cursor-pointer ${
           active
             ? "bg-[var(--accent-soft)] text-[var(--fg)]"
             : "text-[var(--fg)] hover:bg-[var(--surface-subtle)]"
         }`}
       >
-        <ItemIcon item={item} iconUrl={iconUrl} active={active} />
+        <ItemIcon item={item} iconUrl={iconUrl} active={active} compact={compact} />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
-            <span className="truncate text-sm font-medium">{item.title}</span>
+            <span className={`truncate font-medium ${compact ? "text-[13px]" : "text-sm"}`}>
+              {item.title}
+            </span>
             {item.pinned && (
               <span className="shrink-0 text-[11px] text-[var(--accent)]" aria-hidden="true">
                 ★
               </span>
             )}
           </div>
-          <div className="truncate text-xs text-[var(--fg-muted)]">{item.subtitle}</div>
+          <div className="truncate text-[11px] text-[var(--fg-muted)]">{item.subtitle}</div>
         </div>
         <span className="shrink-0 rounded border border-[var(--border)] bg-[var(--surface)] px-1.5 py-0.5 text-[11px] text-[var(--fg-muted)]">
           {typeLabel}
@@ -575,14 +636,27 @@ export default function App() {
             </div>
           )
         ) : (
-          <div className="space-y-3.5 px-1 py-0.5">
-            {/* Pinned section — always visible */}
+          <div className="space-y-3 px-1 py-0.5">
+            {/* Pinned section — compact 3-column grid with default 2-row cap */}
             <section>
               <div className="flex items-center justify-between px-2 py-1">
-                <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--fg-muted)]">
-                  {t.home.pinned}
-                  {home.pinned.length > 0 ? ` (${home.pinned.length})` : ""}
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--fg-muted)]">
+                    {t.home.pinned}
+                    {home.pinned.length > 0 ? ` (${home.pinned.length})` : ""}
+                  </span>
+                  {home.pinned.length > DEFAULT_PINNED_VISIBLE && (
+                    <button
+                      type="button"
+                      onClick={() => setPinnedExpanded((v) => !v)}
+                      className="text-[11px] text-[var(--fg-muted)] hover:text-[var(--accent)] cursor-pointer"
+                    >
+                      {pinnedExpanded
+                        ? t.home.collapse
+                        : interpolate(t.home.expandAll, { count: home.pinned.length })}
+                    </button>
+                  )}
+                </div>
                 <div className="flex items-center gap-2.5 text-[11px]">
                   <button
                     type="button"
@@ -600,31 +674,44 @@ export default function App() {
                   </button>
                 </div>
               </div>
-              {home.pinned.length > 0 ? (
-                <div className="grid grid-cols-2 gap-1">
-                  {home.pinned.map((item, idx) => renderRow(item, idx))}
+              {displayedPinned.length > 0 ? (
+                <div className="grid grid-cols-3 gap-1.5 px-1">
+                  {displayedPinned.map((item, idx) => renderPinnedCard(item, idx))}
                 </div>
               ) : (
-                <div className="mx-2 rounded-lg border border-dashed border-[var(--border)] bg-[var(--surface)]/50 px-3 py-2.5 text-xs text-[var(--fg-muted)]">
+                <div className="mx-2 rounded-lg border border-dashed border-[var(--border)] bg-[var(--surface)]/50 px-3 py-2 text-xs text-[var(--fg-muted)]">
                   {t.home.pinnedEmpty}
                 </div>
               )}
             </section>
 
-            {/* Recent visits section — always visible */}
+            {/* Recent visits section — compact rows with default 5-item cap */}
             <section>
               <div className="flex items-center justify-between px-2 py-1">
                 <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--fg-muted)]">
                   {t.home.recent}
                   {home.recent.length > 0 ? ` (${home.recent.length})` : ""}
                 </span>
+                {home.recent.length > DEFAULT_RECENT_VISIBLE && (
+                  <button
+                    type="button"
+                    onClick={() => setRecentExpanded((v) => !v)}
+                    className="text-[11px] text-[var(--fg-muted)] hover:text-[var(--accent)] cursor-pointer"
+                  >
+                    {recentExpanded
+                      ? t.home.collapse
+                      : interpolate(t.home.expandAll, { count: home.recent.length })}
+                  </button>
+                )}
               </div>
-              {home.recent.length > 0 ? (
+              {displayedRecent.length > 0 ? (
                 <div className="space-y-0.5">
-                  {home.recent.map((item, idx) => renderRow(item, home.pinned.length + idx))}
+                  {displayedRecent.map((item, idx) =>
+                    renderRow(item, displayedPinned.length + idx, true)
+                  )}
                 </div>
               ) : (
-                <div className="mx-2 rounded-lg border border-dashed border-[var(--border)] bg-[var(--surface)]/50 px-3 py-2.5 text-xs text-[var(--fg-muted)]">
+                <div className="mx-2 rounded-lg border border-dashed border-[var(--border)] bg-[var(--surface)]/50 px-3 py-2 text-xs text-[var(--fg-muted)]">
                   {t.home.recentEmpty}
                 </div>
               )}
@@ -645,7 +732,7 @@ export default function App() {
                         setQuery(q);
                         inputRef.current?.focus();
                       }}
-                      className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs text-[var(--fg)] hover:border-[var(--accent)] hover:text-[var(--accent)] cursor-pointer"
+                      className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-xs text-[var(--fg)] hover:border-[var(--accent)] hover:text-[var(--accent)] cursor-pointer"
                     >
                       {q}
                     </button>
