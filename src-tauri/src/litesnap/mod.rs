@@ -4,12 +4,17 @@ pub mod pin_window;
 
 use std::{
     path::PathBuf,
-    sync::Mutex,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Mutex,
+    },
     time::{SystemTime, UNIX_EPOCH},
 };
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder};
+use tauri::{
+    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder,
+};
 
 use crate::{db::Database, window};
 
@@ -23,6 +28,7 @@ pub const OVERLAY_LABEL: &str = "litesnap-overlay";
 pub struct LiteSnapState {
     pub active_frame: Mutex<Option<CapturedFrame>>,
     pub active_mode: Mutex<String>,
+    pub frame_seq: AtomicU64,
     pub pins: PinManager,
 }
 
@@ -31,6 +37,7 @@ impl Default for LiteSnapState {
         Self {
             active_frame: Mutex::new(None),
             active_mode: Mutex::new("capture".to_string()),
+            frame_seq: AtomicU64::new(0),
             pins: PinManager::new(),
         }
     }
@@ -65,33 +72,57 @@ pub fn resolve_save_dir(app: &AppHandle, db: &Database) -> PathBuf {
         .join("LiteSnap")
 }
 
-pub fn start_capture_session(app: &AppHandle, mode: &str) -> Result<(), String> {
-    // Hide the main launcher window briefly so it doesn't appear inside the screenshot.
-    let was_visible = app
-        .get_webview_window(window::MAIN_WINDOW_LABEL)
-        .and_then(|w| w.is_visible().ok())
-        .unwrap_or(false);
-    if was_visible {
-        window::hide_main_window(app);
-        std::thread::sleep(std::time::Duration::from_millis(90));
+/// Pre-creates the overlay WebView hidden in the background so Ctrl+Shift+A is instant.
+pub fn prewarm_overlay(app: &AppHandle) {
+    if app.get_webview_window(OVERLAY_LABEL).is_some() {
+        return;
     }
+    let _ = WebviewWindowBuilder::new(
+        app,
+        OVERLAY_LABEL,
+        WebviewUrl::App("index.html#/litesnap-overlay".into()),
+    )
+    .title("LiteSnap")
+    .decorations(false)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .resizable(false)
+    .shadow(false)
+    .visible(false)
+    .build();
+}
 
-    // Close existing overlay if open.
+pub fn start_capture_session(app: &AppHandle, mode: &str) -> Result<(), String> {
+    let mut need_wait = false;
+    if let Some(main_win) = app.get_webview_window(window::MAIN_WINDOW_LABEL) {
+        if main_win.is_visible().unwrap_or(false) {
+            window::hide_main_window(app);
+            need_wait = true;
+        }
+    }
     if let Some(existing) = app.get_webview_window(OVERLAY_LABEL) {
-        let _ = existing.hide();
-        std::thread::sleep(std::time::Duration::from_millis(40));
+        if existing.is_visible().unwrap_or(false) {
+            let _ = existing.hide();
+            need_wait = true;
+        }
+    }
+    if need_wait {
+        // Minimal DWM compositor settle wait only when a LiteLauncher window was visible.
+        std::thread::sleep(std::time::Duration::from_millis(35));
     }
 
     let frame = capture::capture_active_monitor()?;
+    let snap = app.state::<LiteSnapState>();
+    let seq = snap.frame_seq.fetch_add(1, Ordering::SeqCst) + 1;
     let meta = CaptureMeta {
         x: frame.x,
         y: frame.y,
         width: frame.width,
         height: frame.height,
         mode: mode.to_string(),
+        seq,
     };
 
-    let snap = app.state::<LiteSnapState>();
     if let Ok(mut guard) = snap.active_frame.lock() {
         *guard = Some(frame);
     }
@@ -102,9 +133,24 @@ pub fn start_capture_session(app: &AppHandle, mode: &str) -> Result<(), String> 
     if let Some(overlay) = app.get_webview_window(OVERLAY_LABEL) {
         let _ = overlay.set_position(PhysicalPosition::new(meta.x, meta.y));
         let _ = overlay.set_size(PhysicalSize::new(meta.width, meta.height));
-        let _ = overlay.show();
-        let _ = overlay.set_focus();
         let _ = app.emit_to(OVERLAY_LABEL, "litesnap:frame-ready", &meta);
+        // Safety fallback in case overlay hasn't finished initial JS hydration yet.
+        let handle = app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(120));
+            let current_seq = handle
+                .state::<LiteSnapState>()
+                .frame_seq
+                .load(Ordering::SeqCst);
+            if current_seq == seq {
+                if let Some(w) = handle.get_webview_window(OVERLAY_LABEL) {
+                    if !w.is_visible().unwrap_or(false) {
+                        let _ = w.show();
+                        let _ = w.set_focus();
+                    }
+                }
+            }
+        });
         return Ok(());
     }
 
@@ -125,12 +171,27 @@ pub fn start_capture_session(app: &AppHandle, mode: &str) -> Result<(), String> 
 
     let _ = win.set_position(PhysicalPosition::new(meta.x, meta.y));
     let _ = win.set_size(PhysicalSize::new(meta.width, meta.height));
-    let _ = win.show();
-    let _ = win.set_focus();
     Ok(())
 }
 
+pub fn show_overlay_ready(app: &AppHandle, seq: u64) {
+    let current_seq = app
+        .state::<LiteSnapState>()
+        .frame_seq
+        .load(Ordering::SeqCst);
+    if current_seq != seq {
+        return;
+    }
+    if let Some(overlay) = app.get_webview_window(OVERLAY_LABEL) {
+        let _ = overlay.show();
+        let _ = overlay.set_focus();
+    }
+}
+
 pub fn close_overlay(app: &AppHandle) {
+    app.state::<LiteSnapState>()
+        .frame_seq
+        .fetch_add(1, Ordering::SeqCst);
     if let Some(overlay) = app.get_webview_window(OVERLAY_LABEL) {
         let _ = overlay.hide();
     }

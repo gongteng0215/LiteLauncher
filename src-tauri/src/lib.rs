@@ -512,6 +512,7 @@ fn litesnap_get_frame_meta(snap: State<'_, LiteSnapState>) -> Option<CaptureMeta
         .lock()
         .map(|g| g.clone())
         .unwrap_or_else(|_| "capture".to_string());
+    let seq = snap.frame_seq.load(Ordering::SeqCst);
     snap.active_frame.lock().ok().and_then(|g| {
         g.as_ref().map(|f| CaptureMeta {
             x: f.x,
@@ -519,19 +520,25 @@ fn litesnap_get_frame_meta(snap: State<'_, LiteSnapState>) -> Option<CaptureMeta
             width: f.width,
             height: f.height,
             mode,
+            seq,
         })
     })
 }
 
 #[tauri::command]
-fn litesnap_get_frame_png(snap: State<'_, LiteSnapState>) -> IpcResponse {
+fn litesnap_get_frame_bytes(snap: State<'_, LiteSnapState>) -> IpcResponse {
     let bytes = snap
         .active_frame
         .lock()
         .ok()
-        .and_then(|g| g.as_ref().map(|f| f.png_bytes.clone()))
+        .and_then(|g| g.as_ref().map(|f| f.bmp_bytes.clone()))
         .unwrap_or_default();
     IpcResponse::new(bytes)
+}
+
+#[tauri::command]
+fn litesnap_overlay_ready(app: AppHandle, seq: u64) {
+    litesnap::show_overlay_ready(&app, seq);
 }
 
 #[tauri::command]
@@ -974,6 +981,12 @@ pub fn run() {
             app.state::<WindowState>().mark_shown();
 
             spawn_reindex(handle.clone());
+            // Pre-warm the hidden LiteSnap overlay WebView after startup so Ctrl+Shift+A is instant.
+            let prewarm_handle = handle.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(500));
+                litesnap::prewarm_overlay(&prewarm_handle);
+            });
             Ok(())
         })
         .on_window_event(|win, event| {
@@ -1020,7 +1033,8 @@ pub fn run() {
             execute_action,
             litesnap_start,
             litesnap_get_frame_meta,
-            litesnap_get_frame_png,
+            litesnap_get_frame_bytes,
+            litesnap_overlay_ready,
             litesnap_copy_image,
             litesnap_save_image,
             litesnap_pin_image,

@@ -1,11 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import {
   ANNOTATION_COLORS,
   type Annotation,
   DEFAULT_TOOL_WIDTHS,
   drawAnnotation,
+  type DrawToolKind,
   hitTestAnnotation,
   type ToolKind,
   translateAnnotation,
@@ -17,6 +18,7 @@ interface CaptureMeta {
   width: number;
   height: number;
   mode: string;
+  seq: number;
 }
 
 interface OcrResult {
@@ -53,14 +55,144 @@ function rgbToHex(r: number, g: number, b: number): string {
   );
 }
 
+const SVG_BASE =
+  "w-[17px] h-[17px] fill-none stroke-current stroke-[2] [stroke-linecap:round] [stroke-linejoin:round]";
+
+const TOOL_ITEMS: { id: ToolKind; zh: string; en: string; icon: ReactNode }[] = [
+  {
+    id: "select",
+    zh: "选择 / 移动标注",
+    en: "Select / Move",
+    icon: (
+      <svg viewBox="0 0 24 24" className={SVG_BASE}>
+        <path d="m5 4 6 16 2.5-6.5L20 11Z" />
+      </svg>
+    ),
+  },
+  {
+    id: "rect",
+    zh: "矩形",
+    en: "Rectangle",
+    icon: (
+      <svg viewBox="0 0 24 24" className={SVG_BASE}>
+        <rect x="4" y="6" width="16" height="12" rx="1.5" />
+      </svg>
+    ),
+  },
+  {
+    id: "ellipse",
+    zh: "椭圆",
+    en: "Ellipse",
+    icon: (
+      <svg viewBox="0 0 24 24" className={SVG_BASE}>
+        <ellipse cx="12" cy="12" rx="8" ry="6" />
+      </svg>
+    ),
+  },
+  {
+    id: "line",
+    zh: "直线",
+    en: "Line",
+    icon: (
+      <svg viewBox="0 0 24 24" className={SVG_BASE}>
+        <path d="M5 19 19 5" />
+      </svg>
+    ),
+  },
+  {
+    id: "arrow",
+    zh: "箭头",
+    en: "Arrow",
+    icon: (
+      <svg viewBox="0 0 24 24" className={SVG_BASE}>
+        <path d="M5 19 17.5 6.5" />
+        <path d="M10 6.5h7.5V14" />
+      </svg>
+    ),
+  },
+  {
+    id: "pen",
+    zh: "画笔",
+    en: "Pen",
+    icon: (
+      <svg viewBox="0 0 24 24" className={SVG_BASE}>
+        <path d="M4 20c2-1 3-2 4-4 1.5-3 4-9 8-12 2 1 3 2 4 4-3 4-9 6.5-12 8-2 1-3 2-4 4Z" />
+      </svg>
+    ),
+  },
+  {
+    id: "highlight",
+    zh: "荧光笔",
+    en: "Highlighter",
+    icon: (
+      <svg viewBox="0 0 24 24" className={SVG_BASE}>
+        <path d="M5 15 15 5l4 4L9 19H5Z" />
+        <path d="M4 20h8" />
+      </svg>
+    ),
+  },
+  {
+    id: "text",
+    zh: "文字",
+    en: "Text",
+    icon: (
+      <svg viewBox="0 0 24 24" className={SVG_BASE}>
+        <path d="M5 6h14" />
+        <path d="M12 6v13" />
+      </svg>
+    ),
+  },
+  {
+    id: "step",
+    zh: "序号",
+    en: "Number",
+    icon: (
+      <svg viewBox="0 0 24 24" className={SVG_BASE}>
+        <circle cx="12" cy="12" r="8" />
+        <path d="M12 8.5v7" />
+        <path d="M9.5 10.5h5" />
+      </svg>
+    ),
+  },
+  {
+    id: "mosaic",
+    zh: "马赛克",
+    en: "Mosaic",
+    icon: (
+      <svg viewBox="0 0 24 24" className={SVG_BASE}>
+        <path d="M4 4h6v6H4Z" />
+        <path d="M14 4h6v6h-6Z" />
+        <path d="M4 14h6v6H4Z" />
+        <path d="M14 14h3v3h-3Z" />
+        <path d="M18 14h2v2h-2Z" />
+        <path d="M14 18h2v2h-2Z" />
+        <path d="M18 18h2v2h-2Z" />
+      </svg>
+    ),
+  },
+  {
+    id: "blur",
+    zh: "模糊",
+    en: "Blur",
+    icon: (
+      <svg viewBox="0 0 24 24" className="w-[17px] h-[17px] fill-current">
+        <circle cx="12" cy="12" r="3" />
+        <circle cx="12" cy="12" r="7" opacity="0.55" />
+        <circle cx="12" cy="12" r="10" opacity="0.28" />
+      </svg>
+    ),
+  },
+];
+
 export default function OverlayApp() {
   const [meta, setMeta] = useState<CaptureMeta | null>(null);
   const [mode, setMode] = useState<"capture" | "picker">("capture");
   const [sel, setSel] = useState<Rect | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [tool, setTool] = useState<ToolKind>("select");
-  const [color, setColor] = useState<string>("#ef4444");
-  const [toolWidths, setToolWidths] = useState<Record<Exclude<ToolKind, "select">, number>>({
+  const [color, setColor] = useState<string>("#ff3b30");
+  const [filled, setFilled] = useState(false);
+  const [toolWidths, setToolWidths] = useState<Record<DrawToolKind, number>>({
     ...DEFAULT_TOOL_WIDTHS,
   });
   const [annotations, setAnnotations] = useState<Annotation[]>([]);
@@ -103,6 +235,7 @@ export default function OverlayApp() {
 
   const resetSession = useCallback(() => {
     setSel(null);
+    setIsDragging(false);
     setTool("select");
     setAnnotations([]);
     setRedoStack([]);
@@ -111,50 +244,67 @@ export default function OverlayApp() {
     setTextEditor(null);
     setOcrState(null);
     setBanner(null);
-    setIsDragging(false);
     stepCounterRef.current = 1;
     dragRef.current = null;
   }, []);
 
-  const loadFrame = useCallback(async () => {
-    resetSession();
-    try {
-      const m = await invoke<CaptureMeta | null>("litesnap_get_frame_meta");
-      if (!m) return;
-      const bytes = await invoke<ArrayBuffer>("litesnap_get_frame_png");
-      if (!bytes || bytes.byteLength === 0) return;
+  const loadFrame = useCallback(
+    async (incomingMeta?: CaptureMeta) => {
+      resetSession();
+      try {
+        const m =
+          incomingMeta ?? (await invoke<CaptureMeta | null>("litesnap_get_frame_meta"));
+        if (!m) return;
+        const bytes = await invoke<ArrayBuffer>("litesnap_get_frame_bytes");
+        if (!bytes || bytes.byteLength < 54) return;
 
-      const blob = new Blob([bytes], { type: "image/png" });
-      const url = URL.createObjectURL(blob);
-      const img = new Image();
-      img.onload = () => {
+        // Decode uncompressed 32-bit BMP natively in ~3-5ms (no PNG encode/decode overhead).
+        const blob = new Blob([bytes], { type: "image/bmp" });
+        const bitmap = await createImageBitmap(blob);
+
         const off = document.createElement("canvas");
-        off.width = img.naturalWidth;
-        off.height = img.naturalHeight;
+        off.width = bitmap.width;
+        off.height = bitmap.height;
         const octx = off.getContext("2d", { willReadFrequently: true });
-        octx?.drawImage(img, 0, 0);
+        octx?.drawImage(bitmap, 0, 0);
+        bitmap.close();
         sourceCanvasRef.current = off;
-        URL.revokeObjectURL(url);
+
+        // Paint immediately onto the visible canvas before telling Rust to show the window.
+        const canvas = canvasRef.current;
+        if (canvas) {
+          canvas.width = m.width;
+          canvas.height = m.height;
+          const ctx = canvas.getContext("2d");
+          if (ctx) {
+            ctx.drawImage(off, 0, 0);
+            if (m.mode !== "picker") {
+              ctx.fillStyle = "rgba(6, 8, 14, 0.42)";
+              ctx.fillRect(0, 0, canvas.width, canvas.height);
+            }
+          }
+        }
+
         setMeta(m);
         setMode(m.mode === "picker" ? "picker" : "capture");
-      };
-      img.src = url;
-    } catch (_) {
-      // Ignore if frame not ready yet.
-    }
-  }, [resetSession]);
+        invoke("litesnap_overlay_ready", { seq: m.seq }).catch(() => {});
+      } catch (_) {
+        // Ignore if pre-warmed overlay mounted before first capture.
+      }
+    },
+    [resetSession]
+  );
 
   useEffect(() => {
     loadFrame();
-    const p = listen("litesnap:frame-ready", () => {
-      loadFrame();
+    const p = listen<CaptureMeta>("litesnap:frame-ready", (event) => {
+      loadFrame(event.payload);
     });
     return () => {
       p.then((u) => u()).catch(() => {});
     };
   }, [loadFrame]);
 
-  // Convert CSS client coordinates -> physical image pixels.
   const toImgCoords = useCallback(
     (clientX: number, clientY: number) => {
       const canvas = canvasRef.current;
@@ -170,7 +320,6 @@ export default function OverlayApp() {
     [meta]
   );
 
-  // Convert physical image pixels -> CSS client coordinates.
   const toCssCoords = useCallback(
     (ix: number, iy: number) => {
       const canvas = canvasRef.current;
@@ -184,7 +333,7 @@ export default function OverlayApp() {
     [meta]
   );
 
-  // Render full frozen frame + scrim + selection + annotations.
+  // Render frozen frame + scrim + selection + annotations.
   useEffect(() => {
     const canvas = canvasRef.current;
     const src = sourceCanvasRef.current;
@@ -200,8 +349,7 @@ export default function OverlayApp() {
     ctx.drawImage(src, 0, 0);
 
     if (mode === "capture") {
-      // Dim everything outside the selection.
-      ctx.fillStyle = "rgba(10, 8, 18, 0.45)";
+      ctx.fillStyle = "rgba(6, 8, 14, 0.42)";
       if (!sel || sel.w < 2 || sel.h < 2) {
         ctx.fillRect(0, 0, canvas.width, canvas.height);
       } else {
@@ -210,7 +358,6 @@ export default function OverlayApp() {
         ctx.fillRect(0, sel.y, sel.x, sel.h);
         ctx.fillRect(sel.x + sel.w, sel.y, canvas.width - (sel.x + sel.w), sel.h);
 
-        // Clip annotations inside the selection.
         ctx.save();
         ctx.beginPath();
         ctx.rect(sel.x, sel.y, sel.w, sel.h);
@@ -223,15 +370,14 @@ export default function OverlayApp() {
         }
         ctx.restore();
 
-        // Crisp purple selection border.
-        ctx.strokeStyle = "#a855f7";
-        ctx.lineWidth = Math.max(1.5, window.devicePixelRatio || 1);
+        ctx.strokeStyle = "#9d63ff";
+        ctx.lineWidth = Math.max(2, (window.devicePixelRatio || 1) * 1.5);
         ctx.strokeRect(sel.x + 0.5, sel.y + 0.5, sel.w - 1, sel.h - 1);
       }
     }
   }, [meta, mode, sel, annotations, draftAnn, selectedAnnId]);
 
-  // Render 11x11 pixel magnifier loupe when picking color or before selection.
+  // Render 11x11 pixel magnifier loupe.
   useEffect(() => {
     const loupe = loupeRef.current;
     const src = sourceCanvasRef.current;
@@ -239,11 +385,11 @@ export default function OverlayApp() {
     const lctx = loupe.getContext("2d");
     if (!lctx) return;
     const grid = 11;
-    const cell = 10;
+    const cell = 9;
     loupe.width = grid * cell;
     loupe.height = grid * cell;
     lctx.imageSmoothingEnabled = false;
-    lctx.fillStyle = "#111";
+    lctx.fillStyle = "#0f172a";
     lctx.fillRect(0, 0, loupe.width, loupe.height);
     const half = Math.floor(grid / 2);
     lctx.drawImage(
@@ -257,7 +403,7 @@ export default function OverlayApp() {
       loupe.width,
       loupe.height
     );
-    lctx.strokeStyle = "rgba(255,255,255,0.25)";
+    lctx.strokeStyle = "rgba(255,255,255,0.22)";
     lctx.lineWidth = 1;
     for (let i = 1; i < grid; i++) {
       lctx.beginPath();
@@ -269,7 +415,7 @@ export default function OverlayApp() {
       lctx.lineTo(loupe.width, i * cell);
       lctx.stroke();
     }
-    lctx.strokeStyle = "#a855f7";
+    lctx.strokeStyle = "#9d63ff";
     lctx.lineWidth = 2;
     lctx.strokeRect(half * cell, half * cell, cell, cell);
   }, [cursor]);
@@ -383,7 +529,18 @@ export default function OverlayApp() {
     });
   }, []);
 
-  // Keyboard shortcuts inside overlay.
+  const handleDelete = useCallback(() => {
+    setAnnotations((prev) => {
+      if (prev.length === 0) return prev;
+      setRedoStack((r) => [...r, prev]);
+      if (selectedAnnId !== null) {
+        return prev.filter((a) => a.id !== selectedAnnId);
+      }
+      return prev.slice(0, -1);
+    });
+    setSelectedAnnId(null);
+  }, [selectedAnnId]);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (textEditor) {
@@ -396,19 +553,16 @@ export default function OverlayApp() {
 
       if (e.key === "Escape") {
         e.preventDefault();
-        if (ocrState) {
-          setOcrState(null);
-        } else {
-          handleClose();
-        }
+        if (ocrState) setOcrState(null);
+        else handleClose();
         return;
       }
 
-      // Color picker shortcut C / Shift+C when loupe is active.
       if ((mode === "picker" || !sel) && e.key.toLowerCase() === "c" && cursor) {
         e.preventDefault();
-        const val = e.shiftKey ? cursor.rgb : cursor.hex;
-        invoke("litesnap_copy_color", { text: val }).catch(() => {});
+        invoke("litesnap_copy_color", { text: e.shiftKey ? cursor.rgb : cursor.hex }).catch(
+          () => {}
+        );
         return;
       }
 
@@ -432,11 +586,7 @@ export default function OverlayApp() {
         handlePin();
       } else if ((e.key === "Delete" || e.key === "Backspace") && selectedAnnId !== null) {
         e.preventDefault();
-        setAnnotations((prev) => {
-          setRedoStack((r) => [...r, prev]);
-          return prev.filter((a) => a.id !== selectedAnnId);
-        });
-        setSelectedAnnId(null);
+        handleDelete();
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -454,6 +604,7 @@ export default function OverlayApp() {
     handleSave,
     handleCopy,
     handlePin,
+    handleDelete,
   ]);
 
   const updateCursorSample = (clientX: number, clientY: number) => {
@@ -476,11 +627,8 @@ export default function OverlayApp() {
   const onCanvasMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
     if (e.button === 2) {
       e.preventDefault();
-      if (sel) {
-        resetSession();
-      } else {
-        handleClose();
-      }
+      if (sel) resetSession();
+      else handleClose();
       return;
     }
     if (e.button !== 0) return;
@@ -510,10 +658,7 @@ export default function OverlayApp() {
 
     const insideSel =
       pt.x >= sel.x && pt.x <= sel.x + sel.w && pt.y >= sel.y && pt.y <= sel.y + sel.h;
-
-    if (!insideSel) {
-      return;
-    }
+    if (!insideSel) return;
 
     if (tool === "select") {
       const hit = hitTestAnnotation(annotations, pt.x, pt.y);
@@ -561,12 +706,13 @@ export default function OverlayApp() {
       tool,
       color,
       width: toolWidths[tool],
+      filled: tool === "rect" || tool === "ellipse" ? filled : false,
       x1: pt.x,
       y1: pt.y,
       x2: pt.x,
       y2: pt.y,
       points:
-        tool === "pen" || tool === "highlight" || tool === "mosaic"
+        tool === "pen" || tool === "highlight" || tool === "mosaic" || tool === "blur"
           ? [{ x: pt.x, y: pt.y }]
           : undefined,
     };
@@ -638,15 +784,12 @@ export default function OverlayApp() {
     return () => window.removeEventListener("mouseup", finishDrag);
   }, [finishDrag]);
 
-  const activeStrokeWidth =
-    tool === "select" ? 3 : toolWidths[tool];
-
+  const activeStrokeWidth = tool === "select" ? 3 : toolWidths[tool];
   const setActiveStrokeWidth = (val: number) => {
     if (tool === "select") return;
     setToolWidths((prev) => ({ ...prev, [tool]: val }));
   };
 
-  // Compute CSS positions for handles & floating toolbar.
   const selCss =
     sel && sel.w >= 6 && sel.h >= 6
       ? (() => {
@@ -658,15 +801,15 @@ export default function OverlayApp() {
 
   const toolbarPos = (() => {
     if (!selCss) return null;
-    const tbW = Math.min(680, window.innerWidth - 16);
-    const tbH = tool === "select" ? 46 : 86;
-    const left = Math.max(8, Math.min(window.innerWidth - tbW - 8, selCss.x + selCss.w - tbW));
+    const tbW = Math.min(620, window.innerWidth - 20);
+    const tbH = tool === "select" ? 42 : 84;
+    const left = Math.max(10, Math.min(window.innerWidth - tbW - 10, selCss.x + selCss.w - tbW));
     let top = selCss.y + selCss.h + 10;
-    if (top + tbH > window.innerHeight - 8) {
+    if (top + tbH > window.innerHeight - 10) {
       top = selCss.y - tbH - 10;
     }
-    if (top < 8) {
-      top = Math.max(8, Math.min(window.innerHeight - tbH - 8, selCss.y + selCss.h - tbH - 10));
+    if (top < 10) {
+      top = Math.max(10, Math.min(window.innerHeight - tbH - 10, selCss.y + selCss.h - tbH - 10));
     }
     return { left, top };
   })();
@@ -684,33 +827,24 @@ export default function OverlayApp() {
       ]
     : [];
 
-  const tools: { id: ToolKind; label: string; zh: string }[] = [
-    { id: "select", label: "Move", zh: "移动" },
-    { id: "rect", label: "Rect", zh: "矩形" },
-    { id: "ellipse", label: "Oval", zh: "椭圆" },
-    { id: "arrow", label: "Arrow", zh: "箭头" },
-    { id: "pen", label: "Pen", zh: "画笔" },
-    { id: "mosaic", label: "Mosaic", zh: "马赛克" },
-    { id: "highlight", label: "Mark", zh: "高亮" },
-    { id: "step", label: "1-2-3", zh: "序号" },
-    { id: "text", label: "Text", zh: "文字" },
-  ];
-
   const showLoupe = (mode === "picker" || !sel) && cursor !== null;
   const loupePos = cursor
     ? (() => {
         const c = toCssCoords(cursor.x, cursor.y);
-        const w = 136;
-        const h = 166;
-        const left = c.x + 20 + w > window.innerWidth ? c.x - w - 16 : c.x + 20;
-        const top = c.y + 20 + h > window.innerHeight ? c.y - h - 16 : c.y + 20;
+        const w = 114;
+        const h = 136;
+        const left = c.x + 18 + w > window.innerWidth ? c.x - w - 14 : c.x + 18;
+        const top = c.y + 18 + h > window.innerHeight ? c.y - h - 14 : c.y + 18;
         return { left, top };
       })()
     : null;
 
+  const iconBtnCls =
+    "inline-flex h-[30px] w-[30px] items-center justify-center rounded-[4px] text-[#f0f0f0] transition-colors hover:bg-white/12 disabled:opacity-35 cursor-pointer";
+
   return (
     <div
-      className="fixed inset-0 overflow-hidden select-none bg-black"
+      className="fixed inset-0 overflow-hidden select-none bg-[#0a0f16]"
       onMouseMove={onMouseMove}
       onMouseUp={finishDrag}
       onContextMenu={(e) => e.preventDefault()}
@@ -721,7 +855,7 @@ export default function OverlayApp() {
         onDoubleClick={() => {
           if (mode === "capture" && sel && tool === "select") handleCopy();
         }}
-        className="h-full w-full block"
+        className="block h-full w-full"
         style={{
           cursor:
             mode === "picker" || !sel
@@ -734,20 +868,33 @@ export default function OverlayApp() {
         }}
       />
 
+      {/* Top floating hint pill (before selecting) */}
+      {!sel && (
+        <div className="pointer-events-none fixed left-1/2 top-[18px] z-20 -translate-x-1/2 rounded-full border border-white/16 bg-[rgba(7,10,15,0.74)] px-3.5 py-2 text-[13px] text-[#eff6ff]">
+          {mode === "picker"
+            ? isZh
+              ? "移动取色，左键或 C 复制 HEX，Shift+C 复制 RGB，Esc 取消。"
+              : "Move to pick color · Click/C copy HEX · Shift+C RGB · Esc cancel"
+            : isZh
+              ? "拖拽选择区域，松开后可标注。Enter 复制，F3 贴图，Esc 取消。"
+              : "Drag to select region · Enter copy · F3 pin · Esc cancel"}
+        </div>
+      )}
+
       {/* Selection size pill */}
       {selCss && sel && (
         <div
-          className="pointer-events-none fixed z-20 rounded bg-[#14101f]/90 px-2 py-0.5 font-mono text-[11px] text-white border border-purple-400/40"
+          className="pointer-events-none fixed z-20 rounded-[4px] bg-black/72 px-2 py-1 font-mono text-[12px] text-[#f8fafc]"
           style={{
             left: Math.max(6, selCss.x),
-            top: Math.max(6, selCss.y - 26),
+            top: Math.max(6, selCss.y - 30),
           }}
         >
           {sel.w} × {sel.h}
         </div>
       )}
 
-      {/* 8 resize handles */}
+      {/* 8 circular resize handles (matching original #9d63ff style) */}
       {sel &&
         handles.map((h) => (
           <div
@@ -764,7 +911,7 @@ export default function OverlayApp() {
               };
               setIsDragging(true);
             }}
-            className="fixed z-20 h-2.5 w-2.5 rounded-xs border border-purple-500 bg-white"
+            className="fixed z-20 h-[9px] w-[9px] rounded-full border border-[#9d63ff] bg-[#f8fafc] shadow-sm"
             style={{ ...h.style, cursor: h.cursor }}
           />
         ))}
@@ -772,32 +919,24 @@ export default function OverlayApp() {
       {/* Color picker loupe */}
       {showLoupe && loupePos && cursor && (
         <div
-          className="pointer-events-none fixed z-30 w-[136px] overflow-hidden rounded-lg border border-purple-400/60 bg-[#14101f]/95 shadow-2xl text-white"
+          className="pointer-events-none fixed z-30 w-[114px] rounded-[14px] border border-white/18 bg-[rgba(7,10,15,0.86)] p-[7px] shadow-2xl"
           style={{ left: loupePos.left, top: loupePos.top }}
         >
-          <canvas ref={loupeRef} className="block w-full h-[110px]" />
-          <div className="px-2 py-1.5 text-[11px] space-y-0.5">
-            <div className="flex items-center gap-1.5 font-mono font-semibold">
-              <span
-                className="h-3 w-3 rounded-xs border border-white/40 shrink-0"
-                style={{ backgroundColor: cursor.hex }}
-              />
-              <span>{cursor.hex}</span>
-            </div>
-            <div className="text-[10px] text-white/70 truncate">
-              {mode === "picker"
-                ? isZh
-                  ? "左键/C 复制HEX · Esc取消"
-                  : "Click/C copy HEX · Esc"
-                : isZh
-                  ? "拖拽框选 · C 复制色值"
-                  : "Drag select · C copy"}
-            </div>
+          <canvas
+            ref={loupeRef}
+            className="block h-[99px] w-[99px] rounded-[10px] [image-rendering:pixelated]"
+          />
+          <div className="mt-1.5 flex items-center justify-center gap-1.5 font-mono text-[11px] font-semibold text-[#f8fafc]">
+            <span
+              className="h-2.5 w-2.5 rounded-[2px] border border-white/40"
+              style={{ backgroundColor: cursor.hex }}
+            />
+            <span>{cursor.hex}</span>
           </div>
         </div>
       )}
 
-      {/* Inline text annotation editor */}
+      {/* Inline text editor */}
       {textEditor && (() => {
         const pos = toCssCoords(textEditor.x, textEditor.y);
         return (
@@ -817,132 +956,230 @@ export default function OverlayApp() {
             }}
             rows={1}
             placeholder={isZh ? "输入文字..." : "Type text..."}
-            className="fixed z-30 min-w-[120px] rounded border border-purple-400 bg-black/65 px-2 py-1 text-sm font-semibold focus:outline-none"
+            className="fixed z-30 min-w-[110px] rounded-[2px] border border-dashed border-[#9d63ff] bg-[rgba(15,23,42,0.22)] px-1.5 py-0.5 text-sm font-semibold focus:outline-none"
             style={{ left: pos.x, top: pos.y, color }}
           />
         );
       })()}
 
-      {/* Floating toolbar */}
+      {/* Icon-based floating toolbar (exact original 2-row aesthetic) */}
       {toolbarPos && !isDragging && (
         <div
           onMouseDown={(e) => e.stopPropagation()}
-          className="fixed z-30 flex max-w-[calc(100vw-16px)] flex-col gap-1.5 rounded-xl border border-white/15 bg-[#151120]/95 p-2 text-xs text-white shadow-2xl backdrop-blur"
+          className="fixed z-30 flex max-w-[calc(100vw-20px)] flex-col items-start gap-[6px]"
           style={{ left: toolbarPos.left, top: toolbarPos.top }}
         >
-          {/* Row 1: 8 tools + undo/redo + actions */}
-          <div className="flex items-center gap-1 flex-wrap">
-            {tools.map((item) => (
+          {/* Main icon row */}
+          <div className="flex flex-nowrap items-center gap-[2px] overflow-x-auto rounded-[6px] border border-white/10 bg-[rgba(45,45,45,0.96)] px-[6px] py-[4px] shadow-[0_8px_24px_rgba(0,0,0,0.35)]">
+            {/* Annotation tools */}
+            <div className="flex items-center gap-[2px]">
+              {TOOL_ITEMS.map((item) => {
+                const active = tool === item.id;
+                const title = isZh ? item.zh : item.en;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    title={title}
+                    aria-label={title}
+                    onClick={() => setTool(item.id)}
+                    className={`${iconBtnCls} ${
+                      active ? "!bg-[rgba(157,99,255,0.32)] !text-[#c4a0ff]" : ""
+                    }`}
+                  >
+                    {item.icon}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="mx-[4px] my-[4px] w-px self-stretch bg-white/16" />
+
+            {/* Edit commands: Undo / Redo / Delete */}
+            <div className="flex items-center gap-[2px]">
               <button
-                key={item.id}
                 type="button"
-                onClick={() => setTool(item.id)}
-                className={`rounded-md px-2 py-1 text-[11px] cursor-pointer transition-colors ${
-                  tool === item.id
-                    ? "bg-purple-600 text-white font-medium"
-                    : "text-white/80 hover:bg-white/10"
-                }`}
+                title={isZh ? "撤销 (Ctrl+Z)" : "Undo (Ctrl+Z)"}
+                aria-label="Undo"
+                disabled={annotations.length === 0}
+                onClick={handleUndo}
+                className={iconBtnCls}
               >
-                {isZh ? item.zh : item.label}
+                <svg viewBox="0 0 24 24" className={SVG_BASE}>
+                  <path d="M9 7 4 12l5 5" />
+                  <path d="M4 12h11a5 5 0 0 1 0 10h-1" />
+                </svg>
               </button>
-            ))}
+              <button
+                type="button"
+                title={isZh ? "重做 (Ctrl+Y)" : "Redo (Ctrl+Y)"}
+                aria-label="Redo"
+                disabled={redoStack.length === 0}
+                onClick={handleRedo}
+                className={iconBtnCls}
+              >
+                <svg viewBox="0 0 24 24" className={SVG_BASE}>
+                  <path d="m15 7 5 5-5 5" />
+                  <path d="M20 12H9a5 5 0 0 0 0 10h1" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                title={isZh ? "删除标注" : "Delete Annotation"}
+                aria-label="Delete"
+                disabled={annotations.length === 0}
+                onClick={handleDelete}
+                className={iconBtnCls}
+              >
+                <svg viewBox="0 0 24 24" className={SVG_BASE}>
+                  <path d="M5 7h14" />
+                  <path d="M10 11v6" />
+                  <path d="M14 11v6" />
+                  <path d="M8 7l1 13h6l1-13" />
+                  <path d="M9 7V4h6v3" />
+                </svg>
+              </button>
+            </div>
 
-            <span className="mx-1 h-4 w-px bg-white/15" />
+            <div className="mx-[4px] my-[4px] w-px self-stretch bg-white/16" />
 
-            <button
-              type="button"
-              onClick={handleUndo}
-              disabled={annotations.length === 0}
-              className="rounded-md px-1.5 py-1 text-[11px] text-white/80 hover:bg-white/10 disabled:opacity-35 cursor-pointer"
-            >
-              {isZh ? "撤销" : "Undo"}
-            </button>
-            <button
-              type="button"
-              onClick={handleRedo}
-              disabled={redoStack.length === 0}
-              className="rounded-md px-1.5 py-1 text-[11px] text-white/80 hover:bg-white/10 disabled:opacity-35 cursor-pointer"
-            >
-              {isZh ? "重做" : "Redo"}
-            </button>
-
-            <span className="mx-1 h-4 w-px bg-white/15" />
-
-            <button
-              type="button"
-              onClick={handleOcr}
-              className="rounded-md bg-white/10 px-2 py-1 text-[11px] font-medium hover:bg-white/20 cursor-pointer"
-            >
-              OCR
-            </button>
-            <button
-              type="button"
-              onClick={handlePin}
-              className="rounded-md bg-white/10 px-2 py-1 text-[11px] font-medium hover:bg-white/20 cursor-pointer"
-            >
-              {isZh ? "贴图 F3" : "Pin F3"}
-            </button>
-            <button
-              type="button"
-              onClick={handleSave}
-              className="rounded-md bg-white/10 px-2 py-1 text-[11px] font-medium hover:bg-white/20 cursor-pointer"
-            >
-              {isZh ? "保存" : "Save"}
-            </button>
-            <button
-              type="button"
-              onClick={handleCopy}
-              className="rounded-md bg-purple-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-purple-500 cursor-pointer"
-            >
-              {isZh ? "复制 ↵" : "Copy ↵"}
-            </button>
-            <button
-              type="button"
-              onClick={handleClose}
-              className="rounded-md px-1.5 py-1 text-[11px] text-white/65 hover:bg-white/10 hover:text-white cursor-pointer"
-            >
-              ✕
-            </button>
+            {/* Completion actions: OCR / Pin / Save / Cancel / Copy */}
+            <div className="flex items-center gap-[2px]">
+              <button
+                type="button"
+                title={isZh ? "文字识别 (OCR)" : "OCR"}
+                aria-label="OCR"
+                onClick={handleOcr}
+                className={iconBtnCls}
+              >
+                <svg viewBox="0 0 24 24" className={SVG_BASE}>
+                  <path d="M4 8V5h3" />
+                  <path d="M17 5h3v3" />
+                  <path d="M20 16v3h-3" />
+                  <path d="M7 19H4v-3" />
+                  <path d="M8 9h5" />
+                  <path d="M8 12h8" />
+                  <path d="M8 15h6" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                title={isZh ? "贴图 (F3)" : "Pin (F3)"}
+                aria-label="Pin"
+                onClick={handlePin}
+                className={iconBtnCls}
+              >
+                <svg viewBox="0 0 24 24" className={SVG_BASE}>
+                  <path d="M9 4h6l-1 6 4 3H6l4-3-1-6Z" />
+                  <path d="M12 13v7" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                title={isZh ? "保存 (Ctrl+S)" : "Save (Ctrl+S)"}
+                aria-label="Save"
+                onClick={handleSave}
+                className={iconBtnCls}
+              >
+                <svg viewBox="0 0 24 24" className={SVG_BASE}>
+                  <path d="M5 4h11l3 3v13H5Z" />
+                  <path d="M8 4v5h7V4" />
+                  <path d="M8 20v-6h8v6" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                title={isZh ? "取消 (Esc)" : "Cancel (Esc)"}
+                aria-label="Cancel"
+                onClick={handleClose}
+                className={`${iconBtnCls} !text-[#ff6b6b] hover:!bg-[rgba(255,107,107,0.18)]`}
+              >
+                <svg viewBox="0 0 24 24" className={SVG_BASE}>
+                  <path d="M6 6 18 18" />
+                  <path d="M18 6 6 18" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                title={isZh ? "复制 (Enter)" : "Copy (Enter)"}
+                aria-label="Copy"
+                onClick={handleCopy}
+                className={`${iconBtnCls} !text-[#9d63ff] hover:!bg-[rgba(157,99,255,0.2)]`}
+              >
+                <svg viewBox="0 0 24 24" className={SVG_BASE}>
+                  <path d="M9 9h10v10H9Z" />
+                  <path d="M5 15V5h10" />
+                </svg>
+              </button>
+            </div>
           </div>
 
-          {/* Row 2: Color swatches + per-tool stroke width */}
+          {/* Style sub-row (width + colors + fill toggle) */}
           {tool !== "select" && (
-            <div className="flex items-center justify-between gap-3 border-t border-white/10 pt-1.5">
-              <div className="flex items-center gap-1.5">
-                {ANNOTATION_COLORS.map((hex) => (
-                  <button
-                    key={hex}
-                    type="button"
-                    onClick={() => setColor(hex)}
-                    style={{ backgroundColor: hex }}
-                    className={`h-4 w-4 rounded-full cursor-pointer ${
-                      color === hex ? "ring-2 ring-white ring-offset-1 ring-offset-[#151120]" : ""
-                    }`}
-                  />
-                ))}
-              </div>
-              <label className="flex items-center gap-2 text-[11px] text-white/75">
-                <span>{isZh ? "粗细" : "Size"}</span>
+            <div className="flex items-center gap-[6px] rounded-[6px] border border-white/10 bg-[rgba(45,45,45,0.96)] px-[8px] py-[6px] shadow-[0_8px_24px_rgba(0,0,0,0.35)]">
+              <div className="flex items-center gap-2">
                 <input
                   type="range"
                   min={1}
                   max={24}
                   value={activeStrokeWidth}
                   onChange={(e) => setActiveStrokeWidth(Number(e.target.value))}
-                  className="w-24 accent-purple-500"
+                  className="h-1 w-[88px] cursor-pointer accent-[#9d63ff]"
                 />
-                <span className="w-6 font-mono text-right">{activeStrokeWidth}</span>
-              </label>
+                <span className="w-8 text-right font-mono text-[11px] text-[#e2e8f0]">
+                  {activeStrokeWidth}px
+                </span>
+              </div>
+
+              {tool !== "mosaic" && tool !== "blur" && (
+                <>
+                  <div className="mx-[2px] w-px self-stretch bg-white/16" />
+                  <div className="flex items-center gap-[6px]">
+                    {ANNOTATION_COLORS.map((hex) => (
+                      <button
+                        key={hex}
+                        type="button"
+                        onClick={() => setColor(hex)}
+                        style={{ backgroundColor: hex }}
+                        className={`h-[16px] w-[16px] rounded-[3px] border-2 cursor-pointer ${
+                          color === hex
+                            ? "border-white shadow-[0_0_0_1px_rgba(0,0,0,0.45)]"
+                            : "border-transparent shadow-[0_0_0_1px_rgba(0,0,0,0.35)]"
+                        }`}
+                      />
+                    ))}
+                  </div>
+                </>
+              )}
+
+              {(tool === "rect" || tool === "ellipse") && (
+                <>
+                  <div className="mx-[2px] w-px self-stretch bg-white/16" />
+                  <button
+                    type="button"
+                    title={isZh ? "填充形状" : "Fill shape"}
+                    aria-label="Fill"
+                    onClick={() => setFilled((v) => !v)}
+                    className={`${iconBtnCls} !h-[24px] !w-[24px] ${
+                      filled ? "!bg-[rgba(157,99,255,0.32)] !text-[#c4a0ff]" : ""
+                    }`}
+                  >
+                    <svg viewBox="0 0 24 24" className="h-[15px] w-[15px] fill-current">
+                      <rect x="4" y="6" width="16" height="12" rx="1.5" />
+                    </svg>
+                  </button>
+                </>
+              )}
             </div>
           )}
         </div>
       )}
 
-      {/* OCR result popup card */}
+      {/* OCR result card */}
       {ocrState && (
         <div
           onMouseDown={(e) => e.stopPropagation()}
-          className="fixed right-6 top-6 z-40 w-96 max-w-[90vw] rounded-xl border border-purple-400/50 bg-[#151120]/95 p-4 text-xs text-white shadow-2xl space-y-2.5"
+          className="fixed right-6 top-6 z-40 w-96 max-w-[90vw] space-y-2.5 rounded-xl border border-[#9d63ff]/50 bg-[rgba(30,26,38,0.96)] p-4 text-xs text-white shadow-2xl"
         >
           <div className="flex items-center justify-between">
             <div className="font-semibold">
@@ -973,16 +1210,16 @@ export default function OverlayApp() {
                 readOnly
                 value={ocrState.text || (isZh ? "未识别到文字" : "No text detected")}
                 rows={6}
-                className="w-full rounded-lg border border-white/15 bg-black/40 p-2.5 text-xs text-white focus:outline-none select-text"
+                className="w-full select-text rounded-lg border border-white/15 bg-black/40 p-2.5 text-xs text-white focus:outline-none"
               />
-              <div className="flex justify-end gap-2">
+              <div className="flex justify-end">
                 <button
                   type="button"
                   onClick={() => {
                     invoke("litesnap_copy_color", { text: ocrState.text }).catch(() => {});
                   }}
                   disabled={!ocrState.text}
-                  className="rounded-md bg-purple-600 px-3 py-1.5 font-medium text-white hover:bg-purple-500 disabled:opacity-40 cursor-pointer"
+                  className="rounded-md bg-[#9d63ff] px-3 py-1.5 font-medium text-white hover:opacity-90 disabled:opacity-40 cursor-pointer"
                 >
                   {isZh ? "复制文字并关闭" : "Copy & Close"}
                 </button>
