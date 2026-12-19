@@ -44,6 +44,41 @@ pub fn capture_active_monitor() -> Result<CapturedFrame, String> {
     }
 }
 
+pub fn encode_rgba_to_png(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>, String> {
+    let mut out = Vec::with_capacity((width * height) as usize);
+    {
+        let mut encoder = png::Encoder::new(&mut out, width, height);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder.set_compression(png::Compression::Fast);
+        let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
+        writer.write_image_data(rgba).map_err(|e| e.to_string())?;
+    }
+    Ok(out)
+}
+
+pub fn rgba_to_bmp_bytes(rgba: &[u8], width: u32, height: u32) -> Vec<u8> {
+    let pixel_bytes = width * height * 4;
+    let file_size = 54u32.saturating_add(pixel_bytes);
+    let mut buf = vec![0u8; 54 + pixel_bytes as usize];
+    buf[0..2].copy_from_slice(b"BM");
+    buf[2..6].copy_from_slice(&file_size.to_le_bytes());
+    buf[10..14].copy_from_slice(&54u32.to_le_bytes());
+    buf[14..18].copy_from_slice(&40u32.to_le_bytes());
+    buf[18..22].copy_from_slice(&(width as i32).to_le_bytes());
+    buf[22..26].copy_from_slice(&(-(height as i32)).to_le_bytes());
+    buf[26..28].copy_from_slice(&1u16.to_le_bytes());
+    buf[28..30].copy_from_slice(&32u16.to_le_bytes());
+    buf[34..38].copy_from_slice(&pixel_bytes.to_le_bytes());
+    for (dst, src) in buf[54..].chunks_exact_mut(4).zip(rgba.chunks_exact(4)) {
+        dst[0] = src[2];
+        dst[1] = src[1];
+        dst[2] = src[0];
+        dst[3] = src[3];
+    }
+    buf
+}
+
 pub fn decode_png_to_rgba(png_bytes: &[u8]) -> Result<(Vec<u8>, u32, u32), String> {
     let mut decoder = png::Decoder::new(std::io::Cursor::new(png_bytes));
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::ALPHA);

@@ -81,6 +81,7 @@ impl Database {
             );
             ",
         )?;
+        crate::litesnap::history::ensure_history_schema(&conn)?;
         Ok(())
     }
 
@@ -331,5 +332,98 @@ impl Database {
         let conn = self.conn.lock().expect("db mutex poisoned");
         conn.execute("DELETE FROM error_logs", [])?;
         Ok(())
+    }
+
+    pub fn insert_snap_history(
+        &self,
+        file_path: &str,
+        width: u32,
+        height: u32,
+        kind: &str,
+    ) -> rusqlite::Result<i64> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        crate::litesnap::history::insert_row(&conn, file_path, width, height, kind, now_unix_secs())
+    }
+
+    pub fn list_snap_history(
+        &self,
+        limit: usize,
+    ) -> Vec<(i64, String, u32, u32, String, i64)> {
+        let Ok(conn) = self.conn.lock() else {
+            return Vec::new();
+        };
+        let Ok(mut stmt) = conn.prepare(
+            "SELECT id, file_path, width, height, kind, created_at
+             FROM litesnap_history ORDER BY id DESC LIMIT ?1",
+        ) else {
+            return Vec::new();
+        };
+        stmt.query_map(params![(limit.clamp(1, 100)) as i64], |row| {
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+                row.get(4)?,
+                row.get(5)?,
+            ))
+        })
+        .ok()
+        .map(|rows| rows.filter_map(Result::ok).collect())
+        .unwrap_or_default()
+    }
+
+    pub fn get_snap_history_path(&self, id: i64) -> Option<String> {
+        let conn = self.conn.lock().ok()?;
+        conn.query_row(
+            "SELECT file_path FROM litesnap_history WHERE id = ?1",
+            params![id],
+            |row| row.get(0),
+        )
+        .optional()
+        .ok()
+        .flatten()
+    }
+
+    pub fn delete_snap_history(&self, id: i64) -> Option<String> {
+        let path = self.get_snap_history_path(id);
+        if let Ok(conn) = self.conn.lock() {
+            let _ = conn.execute("DELETE FROM litesnap_history WHERE id = ?1", params![id]);
+        }
+        path
+    }
+
+    pub fn clear_snap_history(&self) -> Vec<String> {
+        let paths: Vec<String> = self
+            .list_snap_history(500)
+            .into_iter()
+            .map(|r| r.1)
+            .collect();
+        if let Ok(conn) = self.conn.lock() {
+            let _ = conn.execute("DELETE FROM litesnap_history", []);
+        }
+        paths
+    }
+
+    pub fn prune_snap_history(&self, keep: usize) -> Vec<String> {
+        let Ok(conn) = self.conn.lock() else {
+            return Vec::new();
+        };
+        let stale: Vec<(i64, String)> = conn
+            .prepare(
+                "SELECT id, file_path FROM litesnap_history
+                 WHERE id NOT IN (SELECT id FROM litesnap_history ORDER BY id DESC LIMIT ?1)",
+            )
+            .ok()
+            .and_then(|mut stmt| {
+                stmt.query_map(params![keep as i64], |row| Ok((row.get(0)?, row.get(1)?)))
+                    .ok()
+                    .map(|rows| rows.filter_map(Result::ok).collect())
+            })
+            .unwrap_or_default();
+        for (id, _) in &stale {
+            let _ = conn.execute("DELETE FROM litesnap_history WHERE id = ?1", params![id]);
+        }
+        stale.into_iter().map(|(_, p)| p).collect()
     }
 }
