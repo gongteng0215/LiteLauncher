@@ -165,28 +165,34 @@ export function drawAnnotation(
     case "arrow": {
       const dx = ann.x2 - ann.x1;
       const dy = ann.y2 - ann.y1;
-      const len = Math.hypot(dx, dy);
-      if (len > 2) {
+      const shaftLen = Math.hypot(dx, dy);
+      if (shaftLen >= 1) {
         const angle = Math.atan2(dy, dx);
-        const headLen = Math.max(12, ann.width * 3.8);
-        const headHalf = Math.PI / 7;
-        const shaftEndX = ann.x2 - Math.cos(angle) * headLen * 0.72;
-        const shaftEndY = ann.y2 - Math.sin(angle) * headLen * 0.72;
-        ctx.beginPath();
-        ctx.moveTo(ann.x1, ann.y1);
-        ctx.lineTo(shaftEndX, shaftEndY);
-        ctx.stroke();
+        const cos = Math.cos(angle);
+        const sin = Math.sin(angle);
+        const px = -sin;
+        const py = cos;
+        const size = Math.max(2, ann.width);
+
+        let headLength = Math.min(size * 3.4, shaftLen * 0.42);
+        let headHalf = size * 2.35;
+        let neckHalf = size * 0.78;
+        if (shaftLen < headLength + size * 1.5) {
+          headLength = Math.max(shaftLen * 0.5, size * 2);
+          headHalf = size * 2.1;
+          neckHalf = size * 0.7;
+        }
+
+        const baseX = ann.x2 - cos * headLength;
+        const baseY = ann.y2 - sin * headLength;
 
         ctx.beginPath();
         ctx.moveTo(ann.x2, ann.y2);
-        ctx.lineTo(
-          ann.x2 - headLen * Math.cos(angle - headHalf),
-          ann.y2 - headLen * Math.sin(angle - headHalf)
-        );
-        ctx.lineTo(
-          ann.x2 - headLen * Math.cos(angle + headHalf),
-          ann.y2 - headLen * Math.sin(angle + headHalf)
-        );
+        ctx.lineTo(baseX + px * headHalf, baseY + py * headHalf);
+        ctx.lineTo(baseX + px * neckHalf, baseY + py * neckHalf);
+        ctx.lineTo(ann.x1, ann.y1);
+        ctx.lineTo(baseX - px * neckHalf, baseY - py * neckHalf);
+        ctx.lineTo(baseX - px * headHalf, baseY - py * headHalf);
         ctx.closePath();
         ctx.fill();
       }
