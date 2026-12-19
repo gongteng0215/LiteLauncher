@@ -32,8 +32,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   autostart: false,
 };
 
-const DEFAULT_PINNED_VISIBLE = 6;
-const DEFAULT_RECENT_VISIBLE = 5;
+const DEFAULT_PINNED_VISIBLE = 20;
+const DEFAULT_RECENT_VISIBLE = 8;
 
 function ItemIcon({
   item,
@@ -46,7 +46,7 @@ function ItemIcon({
   active: boolean;
   compact?: boolean;
 }) {
-  const boxCls = compact ? "h-7 w-7 rounded-md" : "h-8 w-8 rounded-lg";
+  const boxCls = compact ? "h-6 w-6 rounded-md" : "h-8 w-8 rounded-lg";
   const imgCls = compact ? "h-4 w-4" : "h-5 w-5";
   if (iconUrl) {
     return (
@@ -477,14 +477,58 @@ export default function App() {
           setActionIndex(0);
           setActionsOpen(true);
         }}
-        className={`flex min-w-0 items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left transition-colors cursor-pointer ${
+        className={`flex min-w-0 items-center gap-2 rounded-lg border px-2 py-1.5 text-left transition-colors cursor-pointer ${
           active
-            ? "border-[var(--accent)]/40 bg-[var(--accent-soft)] text-[var(--fg)]"
+            ? "border-[var(--accent)]/45 bg-[var(--accent-soft)] text-[var(--fg)]"
             : "border-[var(--border)]/70 bg-[var(--surface)]/75 text-[var(--fg)] hover:border-[var(--border)] hover:bg-[var(--surface-subtle)]"
         }`}
       >
         <ItemIcon item={item} iconUrl={iconUrl} active={active} compact />
         <span className="min-w-0 flex-1 truncate text-xs font-medium">{item.title}</span>
+      </button>
+    );
+  };
+
+  const renderRecentCard = (item: LaunchItem, flatIdx: number) => {
+    const active = flatIdx === clampedIndex;
+    const typeLabel = t.types[item.itemType] ?? item.itemType;
+    const iconUrl = item.iconPath ? iconMap[item.iconPath] : undefined;
+    return (
+      <button
+        key={`recent:${item.id}:${flatIdx}`}
+        data-idx={flatIdx}
+        type="button"
+        title={item.subtitle ? `${item.title}\n${item.subtitle}` : item.title}
+        onMouseEnter={() => setSelectedIndex(flatIdx)}
+        onClick={() => executePrimary(item)}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          setSelectedIndex(flatIdx);
+          setActionAnchor({ x: e.clientX, y: e.clientY });
+          setActionIndex(0);
+          setActionsOpen(true);
+        }}
+        className={`flex min-w-0 items-center gap-2 rounded-lg px-2.5 py-1.5 text-left transition-colors cursor-pointer ${
+          active
+            ? "bg-[var(--accent-soft)] text-[var(--fg)]"
+            : "text-[var(--fg)] hover:bg-[var(--surface-subtle)]"
+        }`}
+      >
+        <ItemIcon item={item} iconUrl={iconUrl} active={active} compact />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1">
+            <span className="truncate text-xs font-medium">{item.title}</span>
+            {item.pinned && (
+              <span className="shrink-0 text-[10px] text-[var(--accent)]" aria-hidden="true">
+                ★
+              </span>
+            )}
+          </div>
+          <div className="truncate text-[10px] text-[var(--fg-muted)]">{item.subtitle}</div>
+        </div>
+        <span className="shrink-0 rounded border border-[var(--border)] bg-[var(--surface)] px-1 py-0.5 text-[10px] text-[var(--fg-muted)]">
+          {typeLabel}
+        </span>
       </button>
     );
   };
@@ -675,7 +719,7 @@ export default function App() {
                 </div>
               </div>
               {displayedPinned.length > 0 ? (
-                <div className="grid grid-cols-3 gap-1.5 px-1">
+                <div className="grid grid-cols-4 gap-1.5 px-1">
                   {displayedPinned.map((item, idx) => renderPinnedCard(item, idx))}
                 </div>
               ) : (
@@ -705,9 +749,9 @@ export default function App() {
                 )}
               </div>
               {displayedRecent.length > 0 ? (
-                <div className="space-y-0.5">
+                <div className="grid grid-cols-2 gap-1 px-1">
                   {displayedRecent.map((item, idx) =>
-                    renderRow(item, displayedPinned.length + idx, true)
+                    renderRecentCard(item, displayedPinned.length + idx)
                   )}
                 </div>
               ) : (
