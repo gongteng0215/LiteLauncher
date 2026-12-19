@@ -656,6 +656,31 @@ fn litesnap_close_all_pins(snap: State<'_, LiteSnapState>) -> usize {
 }
 
 #[tauri::command]
+fn litesnap_get_tool_widths(state: State<'_, AppState>) -> HashMap<String, u32> {
+    state
+        .db
+        .get_setting("litesnap_tool_widths")
+        .and_then(|raw| serde_json::from_str::<HashMap<String, u32>>(&raw).ok())
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+fn litesnap_set_tool_widths(
+    state: State<'_, AppState>,
+    widths: HashMap<String, u32>,
+) -> Result<(), String> {
+    let clamped: HashMap<String, u32> = widths
+        .into_iter()
+        .map(|(k, v)| (k, v.clamp(1, 60)))
+        .collect();
+    let json = serde_json::to_string(&clamped).map_err(|e| e.to_string())?;
+    state
+        .db
+        .set_setting("litesnap_tool_widths", &json)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn litesnap_get_status(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -1045,6 +1070,8 @@ pub fn run() {
             litesnap_toggle_pins_visibility,
             litesnap_toggle_pins_click_through,
             litesnap_close_all_pins,
+            litesnap_get_tool_widths,
+            litesnap_set_tool_widths,
             litesnap_get_status,
             litesnap_pick_save_dir,
         ])

@@ -184,6 +184,34 @@ const TOOL_ITEMS: { id: ToolKind; zh: string; en: string; icon: ReactNode }[] = 
   },
 ];
 
+const TOOL_WIDTHS_STORAGE_KEY = "litesnap_tool_widths_v1";
+
+function loadCachedToolWidths(): Record<DrawToolKind, number> {
+  try {
+    const raw = localStorage.getItem(TOOL_WIDTHS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<Record<DrawToolKind, number>>;
+      return { ...DEFAULT_TOOL_WIDTHS, ...parsed };
+    }
+  } catch (_) {}
+  return { ...DEFAULT_TOOL_WIDTHS };
+}
+
+function isMeaningfulDrag(ann: Annotation): boolean {
+  if (ann.points && ann.points.length > 0) {
+    let total = 0;
+    for (let i = 1; i < ann.points.length; i++) {
+      total += Math.hypot(
+        ann.points[i].x - ann.points[i - 1].x,
+        ann.points[i].y - ann.points[i - 1].y
+      );
+      if (total >= 4) return true;
+    }
+    return false;
+  }
+  return Math.hypot(ann.x2 - ann.x1, ann.y2 - ann.y1) >= 4;
+}
+
 export default function OverlayApp() {
   const [meta, setMeta] = useState<CaptureMeta | null>(null);
   const [mode, setMode] = useState<"capture" | "picker">("capture");
@@ -192,9 +220,7 @@ export default function OverlayApp() {
   const [tool, setTool] = useState<ToolKind>("select");
   const [color, setColor] = useState<string>("#ff3b30");
   const [filled, setFilled] = useState(false);
-  const [toolWidths, setToolWidths] = useState<Record<DrawToolKind, number>>({
-    ...DEFAULT_TOOL_WIDTHS,
-  });
+  const [toolWidths, setToolWidths] = useState<Record<DrawToolKind, number>>(loadCachedToolWidths);
   const [annotations, setAnnotations] = useState<Annotation[]>([]);
   const [redoStack, setRedoStack] = useState<Annotation[][]>([]);
   const [selectedAnnId, setSelectedAnnId] = useState<number | null>(null);
@@ -221,6 +247,7 @@ export default function OverlayApp() {
   const sourceCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const nextIdRef = useRef(1);
   const stepCounterRef = useRef(1);
+  const recentStepsRef = useRef<{ id: number; time: number; x: number; y: number }[]>([]);
 
   const dragRef = useRef<
     | { kind: "new-sel"; startX: number; startY: number }
@@ -296,6 +323,21 @@ export default function OverlayApp() {
   );
 
   useEffect(() => {
+    // Hydrate persisted per-tool brush sizes from SQLite.
+    invoke<Partial<Record<DrawToolKind, number>>>("litesnap_get_tool_widths")
+      .then((saved) => {
+        if (saved && Object.keys(saved).length > 0) {
+          setToolWidths((prev) => {
+            const merged = { ...prev, ...saved };
+            try {
+              localStorage.setItem(TOOL_WIDTHS_STORAGE_KEY, JSON.stringify(merged));
+            } catch (_) {}
+            return merged;
+          });
+        }
+      })
+      .catch(() => {});
+
     loadFrame();
     const p = listen<CaptureMeta>("litesnap:frame-ready", (event) => {
       loadFrame(event.payload);
@@ -420,23 +462,27 @@ export default function OverlayApp() {
     lctx.strokeRect(half * cell, half * cell, cell, cell);
   }, [cursor]);
 
-  const exportCroppedPng = useCallback((): string | null => {
-    const src = sourceCanvasRef.current;
-    if (!src || !sel || sel.w < 2 || sel.h < 2) return null;
-    const out = document.createElement("canvas");
-    out.width = sel.w;
-    out.height = sel.h;
-    const ctx = out.getContext("2d");
-    if (!ctx) return null;
-    ctx.drawImage(src, sel.x, sel.y, sel.w, sel.h, 0, 0, sel.w, sel.h);
-    ctx.save();
-    ctx.translate(-sel.x, -sel.y);
-    for (const ann of annotations) {
-      drawAnnotation(ctx, ann, src, false);
-    }
-    ctx.restore();
-    return out.toDataURL("image/png");
-  }, [sel, annotations]);
+  const exportCroppedPng = useCallback(
+    (overrideAnnotations?: Annotation[]): string | null => {
+      const src = sourceCanvasRef.current;
+      if (!src || !sel || sel.w < 2 || sel.h < 2) return null;
+      const list = overrideAnnotations ?? annotations;
+      const out = document.createElement("canvas");
+      out.width = sel.w;
+      out.height = sel.h;
+      const ctx = out.getContext("2d");
+      if (!ctx) return null;
+      ctx.drawImage(src, sel.x, sel.y, sel.w, sel.h, 0, 0, sel.w, sel.h);
+      ctx.save();
+      ctx.translate(-sel.x, -sel.y);
+      for (const ann of list) {
+        drawAnnotation(ctx, ann, src, false);
+      }
+      ctx.restore();
+      return out.toDataURL("image/png");
+    },
+    [sel, annotations]
+  );
 
   const commitTextEditor = useCallback(() => {
     if (!textEditor) return;
@@ -471,12 +517,15 @@ export default function OverlayApp() {
     invoke("litesnap_close_overlay").catch(() => {});
   }, []);
 
-  const handleCopy = useCallback(() => {
-    commitTextEditor();
-    const dataUrl = exportCroppedPng();
-    if (!dataUrl) return;
-    invoke("litesnap_copy_image", { pngBase64: dataUrl }).catch((e) => setBanner(String(e)));
-  }, [commitTextEditor, exportCroppedPng]);
+  const handleCopy = useCallback(
+    (overrideAnnotations?: Annotation[]) => {
+      commitTextEditor();
+      const dataUrl = exportCroppedPng(overrideAnnotations);
+      if (!dataUrl) return;
+      invoke("litesnap_copy_image", { pngBase64: dataUrl }).catch((e) => setBanner(String(e)));
+    },
+    [commitTextEditor, exportCroppedPng]
+  );
 
   const handleSave = useCallback(() => {
     commitTextEditor();
@@ -675,8 +724,9 @@ export default function OverlayApp() {
     }
 
     if (tool === "step") {
+      const id = nextIdRef.current++;
       const ann: Annotation = {
-        id: nextIdRef.current++,
+        id,
         tool: "step",
         color,
         width: toolWidths.step,
@@ -686,12 +736,15 @@ export default function OverlayApp() {
         y2: pt.y,
         stepNum: stepCounterRef.current++,
       };
+      recentStepsRef.current.push({ id, time: Date.now(), x: pt.x, y: pt.y });
+      if (recentStepsRef.current.length > 6) recentStepsRef.current.shift();
       setAnnotations((prev) => [...prev, ann]);
       setRedoStack([]);
       return;
     }
 
     if (tool === "text") {
+      if (e.detail >= 2) return;
       const hit = hitTestAnnotation(annotations, pt.x, pt.y);
       if (hit && hit.tool === "text") {
         setTextEditor({ x: hit.x1, y: hit.y1, value: hit.text ?? "", editId: hit.id });
@@ -773,8 +826,10 @@ export default function OverlayApp() {
     if (d.kind === "new-sel") {
       setSel((cur) => (cur && cur.w >= 6 && cur.h >= 6 ? { ...cur } : null));
     } else if (d.kind === "draw-ann") {
-      setAnnotations((prev) => [...prev, d.ann]);
-      setRedoStack([]);
+      if (isMeaningfulDrag(d.ann)) {
+        setAnnotations((prev) => [...prev, d.ann]);
+        setRedoStack([]);
+      }
       setDraftAnn(null);
     }
   }, []);
@@ -787,7 +842,14 @@ export default function OverlayApp() {
   const activeStrokeWidth = tool === "select" ? 3 : toolWidths[tool];
   const setActiveStrokeWidth = (val: number) => {
     if (tool === "select") return;
-    setToolWidths((prev) => ({ ...prev, [tool]: val }));
+    setToolWidths((prev) => {
+      const next = { ...prev, [tool]: val };
+      try {
+        localStorage.setItem(TOOL_WIDTHS_STORAGE_KEY, JSON.stringify(next));
+      } catch (_) {}
+      invoke("litesnap_set_tool_widths", { widths: next }).catch(() => {});
+      return next;
+    });
   };
 
   const selCss =
@@ -852,8 +914,36 @@ export default function OverlayApp() {
       <canvas
         ref={canvasRef}
         onMouseDown={onCanvasMouseDown}
-        onDoubleClick={() => {
-          if (mode === "capture" && sel && tool === "select") handleCopy();
+        onDoubleClick={(e) => {
+          if (mode !== "capture" || !sel || sel.w < 6 || sel.h < 6) return;
+          const pt = toImgCoords(e.clientX, e.clientY);
+          const hit = hitTestAnnotation(annotations, pt.x, pt.y);
+          // Double-clicking an existing text annotation opens it for re-editing.
+          if (hit && hit.tool === "text") {
+            setTextEditor({ x: hit.x1, y: hit.y1, value: hit.text ?? "", editId: hit.id });
+            return;
+          }
+          // Cancel any empty text editor opened on the first click of this double-click.
+          if (textEditor && !textEditor.value.trim()) {
+            setTextEditor(null);
+          }
+          // Drop any accidental step bubbles created by the two clicks of this double-click.
+          const now = Date.now();
+          const accidentalStepIds = new Set(
+            recentStepsRef.current
+              .filter((s) => now - s.time < 450 && Math.hypot(s.x - pt.x, s.y - pt.y) < 16)
+              .map((s) => s.id)
+          );
+          if (accidentalStepIds.size > 0) {
+            const cleaned = annotations.filter((a) => !accidentalStepIds.has(a.id));
+            setAnnotations(cleaned);
+            handleCopy(cleaned);
+            return;
+          }
+          // Double-clicking any blank space (inside or outside the selection) copies immediately.
+          if (!hit) {
+            handleCopy();
+          }
         }}
         className="block h-full w-full"
         style={{
@@ -1103,7 +1193,7 @@ export default function OverlayApp() {
                 type="button"
                 title={isZh ? "复制 (Enter)" : "Copy (Enter)"}
                 aria-label="Copy"
-                onClick={handleCopy}
+                onClick={() => handleCopy()}
                 className={`${iconBtnCls} !text-[#9d63ff] hover:!bg-[rgba(157,99,255,0.2)]`}
               >
                 <svg viewBox="0 0 24 24" className={SVG_BASE}>
