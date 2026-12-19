@@ -44,6 +44,7 @@ interface ActionPanelProps {
   actions: ActionOption[];
   selectedIndex: number;
   title: string;
+  anchor: { x: number; y: number } | null;
   onHover: (idx: number) => void;
   onSelect: (kind: ActionKind) => void;
   onClose: () => void;
@@ -54,18 +55,49 @@ export function ActionPanel({
   actions,
   selectedIndex,
   title,
+  anchor,
   onHover,
   onSelect,
   onClose,
 }: ActionPanelProps) {
+  const menuW = 240;
+  const estH = 54 + actions.length * 36;
+  const panelStyle: React.CSSProperties | undefined = anchor
+    ? (() => {
+        const margin = 8;
+        const maxLeft = Math.max(margin, window.innerWidth - menuW - margin);
+        const maxTop = Math.max(margin, window.innerHeight - estH - margin);
+        const left =
+          anchor.x + menuW + margin <= window.innerWidth
+            ? Math.max(margin, anchor.x)
+            : Math.max(margin, Math.min(maxLeft, anchor.x - menuW));
+        const top =
+          anchor.y + estH + margin <= window.innerHeight
+            ? Math.max(margin, anchor.y)
+            : Math.max(margin, Math.min(maxTop, anchor.y - estH));
+        return { left, top, width: menuW };
+      })()
+    : undefined;
+
   return (
     <div
       className="fixed inset-0 z-40"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
-      <div className="absolute right-4 bottom-11 w-64 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] shadow-xl">
+      <div
+        className={
+          anchor
+            ? "fixed overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] shadow-xl"
+            : "absolute right-4 bottom-11 w-64 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] shadow-xl"
+        }
+        style={panelStyle}
+      >
         <div className="border-b border-[var(--border)] px-3 py-2">
           <div className="text-[11px] font-medium uppercase tracking-wide text-[var(--fg-muted)]">
             {title}

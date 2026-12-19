@@ -89,6 +89,7 @@ export interface TranslateConfig {
 export interface HomeData {
   pinned: LaunchItem[];
   recent: LaunchItem[];
+  searchHistory: string[];
   totalIndexed: number;
   indexing: boolean;
 }

@@ -134,6 +134,7 @@ pub struct SearchResponse {
 pub struct HomeData {
     pub pinned: Vec<LaunchItem>,
     pub recent: Vec<LaunchItem>,
+    pub search_history: Vec<String>,
     pub total_indexed: usize,
     pub indexing: bool,
 }

@@ -230,6 +230,21 @@ impl Database {
         }
     }
 
+    pub fn list_search_history(&self, limit: i64) -> Vec<String> {
+        let Ok(conn) = self.conn.lock() else {
+            return Vec::new();
+        };
+        let Ok(mut stmt) = conn.prepare(
+            "SELECT query FROM search_history ORDER BY last_used_at DESC LIMIT ?1",
+        ) else {
+            return Vec::new();
+        };
+        stmt.query_map(params![limit.clamp(1, 30)], |row| row.get::<_, String>(0))
+            .ok()
+            .map(|rows| rows.filter_map(Result::ok).collect())
+            .unwrap_or_default()
+    }
+
     pub fn load_pinned(&self) -> Vec<PinnedRecord> {
         let Ok(conn) = self.conn.lock() else {
             return Vec::new();
