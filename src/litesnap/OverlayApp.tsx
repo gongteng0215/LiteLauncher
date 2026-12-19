@@ -33,6 +33,16 @@ interface OcrResult {
   lines: string[];
 }
 
+interface OcrTranslateResult {
+  ocr: OcrResult;
+  translate: {
+    sourceText: string;
+    translatedText: string;
+    provider: string;
+    targetLang: string;
+  };
+}
+
 interface Rect {
   x: number;
   y: number;
@@ -245,7 +255,7 @@ function isMeaningfulDrag(ann: Annotation): boolean {
 
 export default function OverlayApp() {
   const [meta, setMeta] = useState<CaptureMeta | null>(null);
-  const [mode, setMode] = useState<"capture" | "picker">("capture");
+  const [mode, setMode] = useState<"capture" | "picker" | "editor">("capture");
   const [sel, setSel] = useState<Rect | null>(null);
   const [hoverRect, setHoverRect] = useState<Rect | null>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -276,8 +286,10 @@ export default function OverlayApp() {
   } | null>(null);
   const [ocrState, setOcrState] = useState<{
     loading: boolean;
+    title: string;
     text: string;
-    language: string;
+    sourceText?: string;
+    badge: string;
     error: string | null;
   } | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
@@ -366,7 +378,12 @@ export default function OverlayApp() {
         }
 
         setMeta(m);
-        setMode(m.mode === "picker" ? "picker" : "capture");
+        const nextMode =
+          m.mode === "picker" ? "picker" : m.mode === "editor" ? "editor" : "capture";
+        setMode(nextMode);
+        if (nextMode === "editor") {
+          setSel({ x: 0, y: 0, w: m.width, h: m.height });
+        }
         invoke("litesnap_overlay_ready", { seq: m.seq }).catch(() => {});
       } catch (_) {
         // Ignore if pre-warmed overlay mounted before first capture.
@@ -473,7 +490,15 @@ export default function OverlayApp() {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(src, 0, 0);
 
-    if (mode === "capture") {
+    if (mode === "editor") {
+      for (const ann of annotations) {
+        if (textEditor?.editId === ann.id) continue;
+        drawAnnotation(ctx, ann, src, srcPixels, ann.id === selectedAnnId);
+      }
+      if (draftAnn) {
+        drawAnnotation(ctx, draftAnn, src, srcPixels, false);
+      }
+    } else if (mode === "capture") {
       ctx.fillStyle = "rgba(6, 8, 14, 0.42)";
       const activeBox = sel && sel.w >= 2 && sel.h >= 2 ? sel : !isDragging ? hoverRect : null;
       if (!activeBox || activeBox.w < 2 || activeBox.h < 2) {
@@ -672,15 +697,79 @@ export default function OverlayApp() {
     const committed = commitTextEditor();
     const dataUrl = exportCroppedPng(committed ?? undefined);
     if (!dataUrl) return;
-    setOcrState({ loading: true, text: "", language: "", error: null });
+    setOcrState({
+      loading: true,
+      title: isZh ? "WinRT OCR 识别结果" : "WinRT OCR Result",
+      text: "",
+      badge: "",
+      error: null,
+    });
     invoke<OcrResult>("litesnap_ocr", { pngBase64: dataUrl, language: null })
       .then((res) => {
-        setOcrState({ loading: false, text: res.text, language: res.language, error: null });
+        setOcrState({
+          loading: false,
+          title: isZh ? "WinRT OCR 识别结果" : "WinRT OCR Result",
+          text: res.text,
+          badge: res.language,
+          error: null,
+        });
       })
       .catch((err) => {
-        setOcrState({ loading: false, text: "", language: "", error: String(err) });
+        setOcrState({
+          loading: false,
+          title: isZh ? "WinRT OCR 识别结果" : "WinRT OCR Result",
+          text: "",
+          badge: "",
+          error: String(err),
+        });
       });
-  }, [commitTextEditor, exportCroppedPng]);
+  }, [commitTextEditor, exportCroppedPng, isZh]);
+
+  const handleTranslate = useCallback(() => {
+    const committed = commitTextEditor();
+    const dataUrl = exportCroppedPng(committed ?? undefined);
+    if (!dataUrl) return;
+    setOcrState({
+      loading: true,
+      title: isZh ? "截图翻译" : "Screenshot Translate",
+      text: "",
+      badge: "",
+      error: null,
+    });
+    invoke<OcrTranslateResult>("litesnap_ocr_translate", { pngBase64: dataUrl })
+      .then((res) => {
+        setOcrState({
+          loading: false,
+          title: isZh ? "截图翻译" : "Screenshot Translate",
+          sourceText: res.ocr.text,
+          text: res.translate.translatedText,
+          badge: `${res.translate.provider} → ${res.translate.targetLang}`,
+          error: null,
+        });
+      })
+      .catch((err) => {
+        setOcrState({
+          loading: false,
+          title: isZh ? "截图翻译" : "Screenshot Translate",
+          text: "",
+          badge: "",
+          error: String(err),
+        });
+      });
+  }, [commitTextEditor, exportCroppedPng, isZh]);
+
+  const handleStartLong = useCallback(() => {
+    if (!meta || !sel || sel.w < 32 || sel.h < 48) {
+      setBanner(isZh ? "请先框选至少 32×48 的区域再开始长截图" : "Select at least 32×48 for long capture");
+      return;
+    }
+    invoke("litesnap_start_long", {
+      x: meta.x + sel.x,
+      y: meta.y + sel.y,
+      width: sel.w,
+      height: sel.h,
+    }).catch((e) => setBanner(String(e)));
+  }, [meta, sel, isZh]);
 
   const handleUndo = useCallback(() => {
     setUndoStack((u) => {
@@ -823,6 +912,8 @@ export default function OverlayApp() {
       e.preventDefault();
       if (textEditor) {
         setTextEditor(null);
+      } else if (mode === "editor") {
+        handleClose();
       } else if (sel) {
         resetSession();
       } else {
@@ -880,6 +971,7 @@ export default function OverlayApp() {
         return;
       }
       setSelectedAnnId(null);
+      if (mode === "editor") return;
       dragRef.current = { kind: "move-sel", startX: pt.x, startY: pt.y, orig: { ...sel } };
       setIsDragging(true);
       return;
@@ -1168,8 +1260,16 @@ export default function OverlayApp() {
   const selCss = sel && sel.w >= 6 && sel.h >= 6 ? activeDisplayCss : null;
 
   const toolbarPos = (() => {
+    if (mode === "editor") {
+      const tbW = Math.min(720, window.innerWidth - 20);
+      const tbH = activeStyleTool ? 84 : 42;
+      return {
+        left: Math.max(10, Math.round((window.innerWidth - tbW) / 2)),
+        top: Math.max(10, window.innerHeight - tbH - 18),
+      };
+    }
     if (!selCss) return null;
-    const tbW = Math.min(660, window.innerWidth - 20);
+    const tbW = Math.min(720, window.innerWidth - 20);
     const tbH = activeStyleTool ? 84 : 42;
     const left = Math.max(10, Math.min(window.innerWidth - tbW - 10, selCss.x + selCss.w - tbW));
     let top = selCss.y + selCss.h + 10;
@@ -1185,8 +1285,9 @@ export default function OverlayApp() {
     return { left, top };
   })();
 
-  const handles: { kind: HandleKind; style: React.CSSProperties; cursor: string }[] = selCss
-    ? [
+  const handles: { kind: HandleKind; style: React.CSSProperties; cursor: string }[] =
+    mode !== "editor" && selCss
+      ? [
         { kind: "nw", style: { left: selCss.x - 7, top: selCss.y - 7 }, cursor: "nwse-resize" },
         { kind: "n", style: { left: selCss.x + selCss.w / 2 - 7, top: selCss.y - 7 }, cursor: "ns-resize" },
         { kind: "ne", style: { left: selCss.x + selCss.w - 7, top: selCss.y - 7 }, cursor: "nesw-resize" },
@@ -1263,9 +1364,25 @@ export default function OverlayApp() {
   const iconBtnCls =
     "inline-flex h-[30px] w-[30px] items-center justify-center rounded-[4px] text-[#f0f0f0] transition-colors hover:bg-white/12 disabled:opacity-35 cursor-pointer";
 
+  const editorCanvasStyle: React.CSSProperties | undefined =
+    mode === "editor" && meta
+      ? (() => {
+          const maxW = Math.max(240, window.innerWidth - 64);
+          const scale = Math.min(1, maxW / meta.width);
+          return {
+            width: `${Math.round(meta.width * scale)}px`,
+            height: `${Math.round(meta.height * scale)}px`,
+          };
+        })()
+      : undefined;
+
   return (
     <div
-      className="fixed inset-0 overflow-hidden select-none bg-[#0a0f16]"
+      className={
+        mode === "editor"
+          ? "fixed inset-0 overflow-auto bg-[rgba(10,12,18,0.92)] p-6 pb-28 select-none flex justify-center items-start"
+          : "fixed inset-0 overflow-hidden select-none bg-[#0a0f16]"
+      }
       onMouseMove={onMouseMove}
       onMouseUp={finishDrag}
       onContextMenu={(e) => e.preventDefault()}
@@ -1274,7 +1391,7 @@ export default function OverlayApp() {
         ref={canvasRef}
         onMouseDown={onCanvasMouseDown}
         onDoubleClick={(e) => {
-          if (mode !== "capture" || !sel || sel.w < 6 || sel.h < 6) return;
+          if (mode === "picker" || !sel || sel.w < 6 || sel.h < 6) return;
           const pt = toImgCoords(e.clientX, e.clientY);
           const hit = hitTestAnnotation(annotations, pt.x, pt.y);
           if (hit && hit.tool === "text") {
@@ -1308,14 +1425,21 @@ export default function OverlayApp() {
             handleCopy();
           }
         }}
-        className="block h-full w-full"
+        className={
+          mode === "editor"
+            ? "block shrink-0 border-2 border-[#9d63ff] shadow-2xl"
+            : "block h-full w-full"
+        }
         style={{
+          ...editorCanvasStyle,
           cursor: hideNativeCursor
             ? "none"
             : mode === "picker" || !sel
               ? "crosshair"
               : tool === "select"
-                ? "move"
+                ? mode === "editor"
+                  ? "default"
+                  : "move"
                 : tool === "text"
                   ? "text"
                   : "crosshair",
@@ -1622,6 +1746,37 @@ export default function OverlayApp() {
               </button>
               <button
                 type="button"
+                title={isZh ? "截图翻译" : "Translate"}
+                aria-label="Translate"
+                onClick={handleTranslate}
+                className={iconBtnCls}
+              >
+                <svg viewBox="0 0 24 24" className={SVG_BASE}>
+                  <path d="m5 8 4 12" />
+                  <path d="M7 8h6" />
+                  <path d="M9 16h2" />
+                  <path d="M14 8v12" />
+                  <path d="M14 12h4" />
+                  <path d="M18 16h-3" />
+                </svg>
+              </button>
+              {mode === "capture" && (
+                <button
+                  type="button"
+                  title={isZh ? "滚动长截图（手动/自动双向拼接）" : "Long Scrolling Capture"}
+                  aria-label="Long Capture"
+                  onClick={handleStartLong}
+                  className={iconBtnCls}
+                >
+                  <svg viewBox="0 0 24 24" className={SVG_BASE}>
+                    <rect x="6" y="3" width="12" height="18" rx="2" />
+                    <path d="M12 7v10" />
+                    <path d="m9.5 14.5 2.5 2.5 2.5-2.5" />
+                  </svg>
+                </button>
+              )}
+              <button
+                type="button"
                 title={isZh ? "贴图 (F3)" : "Pin (F3)"}
                 aria-label="Pin"
                 onClick={handlePin}
@@ -1744,7 +1899,7 @@ export default function OverlayApp() {
         </div>
       )}
 
-      {/* OCR result card */}
+      {/* OCR / Translate result card */}
       {ocrState && (
         <div
           onMouseDown={(e) => e.stopPropagation()}
@@ -1752,10 +1907,10 @@ export default function OverlayApp() {
         >
           <div className="flex items-center justify-between">
             <div className="font-semibold">
-              {isZh ? "WinRT OCR 识别结果" : "WinRT OCR Result"}
-              {ocrState.language && (
+              {ocrState.title}
+              {ocrState.badge && (
                 <span className="ml-2 rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px] text-purple-200">
-                  {ocrState.language}
+                  {ocrState.badge}
                 </span>
               )}
             </div>
@@ -1769,19 +1924,24 @@ export default function OverlayApp() {
           </div>
           {ocrState.loading ? (
             <div className="py-6 text-center text-white/70">
-              {isZh ? "正在识别文字..." : "Recognizing text..."}
+              {isZh ? "正在处理..." : "Processing..."}
             </div>
           ) : ocrState.error ? (
             <div className="rounded bg-red-500/20 p-2.5 text-red-200">{ocrState.error}</div>
           ) : (
             <>
+              {ocrState.sourceText && (
+                <div className="max-h-24 overflow-y-auto rounded-lg border border-white/10 bg-black/25 p-2 text-[11px] text-white/70 select-text whitespace-pre-wrap">
+                  {ocrState.sourceText}
+                </div>
+              )}
               <textarea
                 readOnly
                 value={ocrState.text || (isZh ? "未识别到文字" : "No text detected")}
                 rows={6}
                 className="w-full select-text rounded-lg border border-white/15 bg-black/40 p-2.5 text-xs text-white focus:outline-none"
               />
-              <div className="flex justify-end">
+              <div className="flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => {
@@ -1790,7 +1950,7 @@ export default function OverlayApp() {
                   disabled={!ocrState.text}
                   className="rounded-md bg-[#9d63ff] px-3 py-1.5 font-medium text-white hover:opacity-90 disabled:opacity-40 cursor-pointer"
                 >
-                  {isZh ? "复制文字并关闭" : "Copy & Close"}
+                  {isZh ? "复制结果并关闭" : "Copy & Close"}
                 </button>
               </div>
             </>

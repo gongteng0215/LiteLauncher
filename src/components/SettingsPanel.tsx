@@ -1,7 +1,14 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useState } from "react";
 import { interpolate, type Messages } from "../i18n";
-import type { AppSettings, ErrorLogEntry, LiteSnapStatus, ThemeMode } from "../types";
+import type {
+  AppSettings,
+  ErrorLogEntry,
+  LiteSnapStatus,
+  SnapHistoryEntry,
+  ThemeMode,
+  TranslateConfig,
+} from "../types";
 
 type TabId = "appearance" | "search" | "litesnap" | "system" | "logs";
 
@@ -41,6 +48,16 @@ export function SettingsPanel({
   const [tab, setTab] = useState<TabId>("appearance");
   const [logs, setLogs] = useState<ErrorLogEntry[]>([]);
   const [snapStatus, setSnapStatus] = useState<LiteSnapStatus | null>(null);
+  const [snapHistory, setSnapHistory] = useState<SnapHistoryEntry[]>([]);
+  const [translateCfg, setTranslateCfg] = useState<TranslateConfig>({
+    provider: "baidu",
+    baiduAppId: "",
+    baiduSecret: "",
+    llmApiUrl: "https://api.openai.com/v1/chat/completions",
+    llmApiKey: "",
+    llmModel: "gpt-4o-mini",
+    targetLang: "auto",
+  });
 
   const loadLogs = useCallback(() => {
     invoke<ErrorLogEntry[]>("get_error_logs", { limit: 100 })
@@ -51,6 +68,12 @@ export function SettingsPanel({
   const loadSnapStatus = useCallback(() => {
     invoke<LiteSnapStatus>("litesnap_get_status")
       .then((st) => setSnapStatus(st))
+      .catch(() => {});
+    invoke<SnapHistoryEntry[]>("litesnap_list_history", { limit: 18 })
+      .then((list) => setSnapHistory(list))
+      .catch(() => {});
+    invoke<TranslateConfig>("get_translate_config")
+      .then((cfg) => setTranslateCfg(cfg))
       .catch(() => {});
   }, []);
 
@@ -444,6 +467,218 @@ export function SettingsPanel({
                   <span className="text-[var(--fg-muted)]">{t.settings.litesnapOcrNone}</span>
                 )}
               </div>
+            </div>
+
+            {/* Translate Engine Config */}
+            <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-sm font-medium">{t.settings.litesnapTranslate}</div>
+                <div className="flex items-center gap-1 rounded-lg bg-[var(--surface-subtle)] p-0.5">
+                  {[
+                    { id: "baidu", label: t.settings.litesnapTranslateBaidu },
+                    { id: "llm", label: t.settings.litesnapTranslateLlm },
+                  ].map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setTranslateCfg((c) => ({ ...c, provider: opt.id }))}
+                      className={`rounded-md px-2 py-0.5 text-[11px] cursor-pointer ${
+                        translateCfg.provider === opt.id
+                          ? "bg-[var(--accent)] text-white font-medium"
+                          : "text-[var(--fg-muted)] hover:text-[var(--fg)]"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {translateCfg.provider === "baidu" ? (
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    placeholder="Baidu AppID"
+                    value={translateCfg.baiduAppId}
+                    onChange={(e) =>
+                      setTranslateCfg((c) => ({ ...c, baiduAppId: e.target.value }))
+                    }
+                    className="rounded-md border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-xs focus:outline-none focus:border-[var(--accent)]"
+                  />
+                  <input
+                    type="password"
+                    placeholder="Baidu Secret"
+                    value={translateCfg.baiduSecret}
+                    onChange={(e) =>
+                      setTranslateCfg((c) => ({ ...c, baiduSecret: e.target.value }))
+                    }
+                    className="rounded-md border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-xs focus:outline-none focus:border-[var(--accent)]"
+                  />
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <input
+                    type="text"
+                    placeholder="API URL (https://.../v1/chat/completions)"
+                    value={translateCfg.llmApiUrl}
+                    onChange={(e) =>
+                      setTranslateCfg((c) => ({ ...c, llmApiUrl: e.target.value }))
+                    }
+                    className="w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-xs focus:outline-none focus:border-[var(--accent)]"
+                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="password"
+                      placeholder="API Key"
+                      value={translateCfg.llmApiKey}
+                      onChange={(e) =>
+                        setTranslateCfg((c) => ({ ...c, llmApiKey: e.target.value }))
+                      }
+                      className="rounded-md border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-xs focus:outline-none focus:border-[var(--accent)]"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Model (e.g. gpt-4o-mini)"
+                      value={translateCfg.llmModel}
+                      onChange={(e) =>
+                        setTranslateCfg((c) => ({ ...c, llmModel: e.target.value }))
+                      }
+                      className="rounded-md border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-xs focus:outline-none focus:border-[var(--accent)]"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between pt-0.5">
+                <div className="flex items-center gap-2">
+                  <span className="text-[var(--fg-muted)]">{t.settings.litesnapTranslateTarget}:</span>
+                  <select
+                    value={translateCfg.targetLang}
+                    onChange={(e) =>
+                      setTranslateCfg((c) => ({ ...c, targetLang: e.target.value }))
+                    }
+                    className="rounded border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-xs focus:outline-none"
+                  >
+                    <option value="auto">{t.settings.litesnapTranslateAuto}</option>
+                    <option value="zh">中文 (zh)</option>
+                    <option value="en">English (en)</option>
+                  </select>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    invoke("save_translate_config", { config: translateCfg })
+                      .then(() => onToast(t.settings.litesnapTranslateSaved))
+                      .catch((e) => onToast(String(e)))
+                  }
+                  className="rounded-md bg-[var(--accent)] px-3 py-1 font-medium text-white hover:opacity-90 cursor-pointer"
+                >
+                  {t.settings.litesnapTranslateSave}
+                </button>
+              </div>
+            </div>
+
+            {/* Screenshot History */}
+            <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-medium">
+                  {t.settings.litesnapHistory} ({snapHistory.length})
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={loadSnapStatus}
+                    className="rounded border border-[var(--border)] bg-[var(--surface-subtle)] px-2 py-0.5 hover:opacity-85 cursor-pointer"
+                  >
+                    {t.settings.logsRefresh}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={snapHistory.length === 0}
+                    onClick={() =>
+                      invoke("litesnap_clear_history")
+                        .then(() => setSnapHistory([]))
+                        .catch(() => {})
+                    }
+                    className="rounded border border-[var(--border)] px-2 py-0.5 text-[var(--danger)] hover:bg-[var(--surface-subtle)] disabled:opacity-40 cursor-pointer"
+                  >
+                    {t.settings.logsClear}
+                  </button>
+                </div>
+              </div>
+              {snapHistory.length === 0 ? (
+                <div className="py-5 text-center text-[var(--fg-muted)]">
+                  {t.settings.litesnapHistoryEmpty}
+                </div>
+              ) : (
+                <div className="grid grid-cols-3 gap-2.5">
+                  {snapHistory.map((item) => (
+                    <div
+                      key={item.id}
+                      className="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--bg)] flex flex-col"
+                    >
+                      <div className="relative h-24 bg-black/25 flex items-center justify-center overflow-hidden">
+                        {item.thumbnailDataUrl && (
+                          <img
+                            src={item.thumbnailDataUrl}
+                            alt=""
+                            className="h-full w-full object-contain"
+                          />
+                        )}
+                        <span className="absolute right-1 bottom-1 rounded bg-black/70 px-1 py-0.5 font-mono text-[10px] text-white">
+                          {item.width}×{item.height}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-1 p-1.5 text-[11px]">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            invoke("litesnap_open_history", { id: item.id }).catch(() => {})
+                          }
+                          className="rounded bg-[var(--accent-soft)] px-1.5 py-0.5 font-medium text-[var(--accent)] hover:opacity-85 cursor-pointer"
+                        >
+                          {t.settings.litesnapHistoryEdit}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            invoke("litesnap_copy_history", { id: item.id })
+                              .then(() => onToast(t.toast.copied))
+                              .catch(() => {})
+                          }
+                          className="rounded bg-[var(--surface-subtle)] px-1.5 py-0.5 hover:opacity-85 cursor-pointer"
+                        >
+                          {t.settings.litesnapHistoryCopy}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            invoke("litesnap_pin_history", { id: item.id })
+                              .then(loadSnapStatus)
+                              .catch(() => {})
+                          }
+                          className="rounded bg-[var(--surface-subtle)] px-1.5 py-0.5 hover:opacity-85 cursor-pointer"
+                        >
+                          {t.settings.litesnapHistoryPin}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            invoke("litesnap_delete_history", { id: item.id })
+                              .then(() =>
+                                setSnapHistory((prev) => prev.filter((x) => x.id !== item.id))
+                              )
+                              .catch(() => {})
+                          }
+                          className="text-[var(--danger)] px-1 hover:opacity-80 cursor-pointer"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </>
         )}

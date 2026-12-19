@@ -66,6 +66,26 @@ export interface LiteSnapStatus {
   pinShortcut: string | null;
 }
 
+export interface SnapHistoryEntry {
+  id: number;
+  filePath: string;
+  width: number;
+  height: number;
+  kind: string;
+  createdAt: number;
+  thumbnailDataUrl: string | null;
+}
+
+export interface TranslateConfig {
+  provider: string;
+  baiduAppId: string;
+  baiduSecret: string;
+  llmApiUrl: string;
+  llmApiKey: string;
+  llmModel: string;
+  targetLang: string;
+}
+
 export interface HomeData {
   pinned: LaunchItem[];
   recent: LaunchItem[];

@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Default capability for LiteLauncher windows",
-  "windows": ["main", "litesnap-overlay"],
+  "windows": ["main", "litesnap-overlay", "litesnap-long-controls"],
   "permissions": [
     "core:default",
     "core:window:allow-hide",

@@ -11,6 +11,7 @@ mod providers;
 mod search;
 mod settings;
 mod shortcut;
+mod translate;
 mod tray;
 mod types;
 mod window;
@@ -30,12 +31,19 @@ use catalog::IndexedEntry;
 use db::Database;
 use i18n::Locale;
 use icons::IconCache;
-use litesnap::{capture::CaptureMeta, ocr::OcrResult, LiteSnapState, LiteSnapStatus};
+use litesnap::{
+    capture::CaptureMeta,
+    history::SnapHistoryEntry,
+    long_capture::LongCaptureProgress,
+    ocr::OcrResult,
+    LiteSnapState, LiteSnapStatus,
+};
 use providers::ProviderRegistry;
 use search::SearchScope;
 use serde::Serialize;
 use settings::AppSettings;
 use shortcut::RegisteredShortcuts;
+use translate::{TranslateConfig, TranslateResult};
 use tauri::{ipc::Response as IpcResponse, AppHandle, Emitter, Manager, State, WindowEvent};
 use types::{
     ActionKind, ErrorLogEntry, ExecuteResponse, HomeData, ItemType, LaunchItem, SearchResponse,
@@ -549,10 +557,14 @@ fn litesnap_copy_image(
     png_base64: String,
 ) -> Result<(), String> {
     let bytes = decode_data_url_png(&png_base64)?;
-    if let Err(e) = litesnap::copy_png_to_clipboard(&bytes) {
-        state.db.log_error("litesnap", "copy image failed", Some(&e));
-        return Err(e);
-    }
+    let (w, h) = match litesnap::copy_png_to_clipboard(&bytes) {
+        Ok(dims) => dims,
+        Err(e) => {
+            state.db.log_error("litesnap", "copy image failed", Some(&e));
+            return Err(e);
+        }
+    };
+    let _ = litesnap::history::record_snapshot(&app, &state.db, &bytes, w, h, "capture");
     litesnap::close_overlay(&app);
     Ok(())
 }
@@ -564,7 +576,9 @@ fn litesnap_save_image(
     png_base64: String,
 ) -> Result<String, String> {
     let bytes = decode_data_url_png(&png_base64)?;
-    let _ = litesnap::copy_png_to_clipboard(&bytes);
+    if let Ok((w, h)) = litesnap::copy_png_to_clipboard(&bytes) {
+        let _ = litesnap::history::record_snapshot(&app, &state.db, &bytes, w, h, "save");
+    }
     let saved = match litesnap::save_png_to_disk(&app, &state.db, &bytes) {
         Ok(p) => p,
         Err(e) => {
@@ -587,10 +601,14 @@ fn litesnap_pin_image(
 ) -> Result<(), String> {
     let bytes = decode_data_url_png(&png_base64)?;
     litesnap::close_overlay(&app);
-    if let Err(e) = litesnap::pin_png(&snap, &bytes, screen_x, screen_y) {
-        state.db.log_error("litesnap", "pin image failed", Some(&e));
-        return Err(e);
-    }
+    let (w, h) = match litesnap::pin_png(&snap, &bytes, screen_x, screen_y) {
+        Ok(dims) => dims,
+        Err(e) => {
+            state.db.log_error("litesnap", "pin image failed", Some(&e));
+            return Err(e);
+        }
+    };
+    let _ = litesnap::history::record_snapshot(&app, &state.db, &bytes, w, h, "pin");
     Ok(())
 }
 
@@ -634,6 +652,204 @@ async fn litesnap_ocr(
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct OcrTranslateResult {
+    ocr: OcrResult,
+    translate: TranslateResult,
+}
+
+#[tauri::command]
+async fn litesnap_ocr_translate(
+    state: State<'_, AppState>,
+    png_base64: String,
+) -> Result<OcrTranslateResult, String> {
+    let bytes = decode_data_url_png(&png_base64)?;
+    let db = Arc::clone(&state.db);
+    let default_to_zh = state.current_locale() == Locale::ZhCn;
+    tauri::async_runtime::spawn_blocking(move || {
+        let ocr = litesnap::ocr::recognize_png(&bytes, None).map_err(|e| {
+            db.log_error("litesnap-translate", "OCR failed", Some(&e));
+            e
+        })?;
+        if ocr.text.trim().is_empty() {
+            return Err("未识别到可翻译的文字".to_string());
+        }
+        let cfg = TranslateConfig::load(&db);
+        let tr = translate::translate_text(&ocr.text, &cfg, default_to_zh).map_err(|e| {
+            db.log_error("litesnap-translate", "translate failed", Some(&e));
+            e
+        })?;
+        Ok(OcrTranslateResult { ocr, translate: tr })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn get_translate_config(state: State<'_, AppState>) -> TranslateConfig {
+    TranslateConfig::load(&state.db)
+}
+
+#[tauri::command]
+fn save_translate_config(
+    state: State<'_, AppState>,
+    config: TranslateConfig,
+) -> Result<TranslateConfig, String> {
+    config.save(&state.db)
+}
+
+#[tauri::command]
+async fn litesnap_start_long(
+    app: AppHandle,
+    snap: State<'_, LiteSnapState>,
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+) -> Result<(), String> {
+    litesnap::close_overlay(&app);
+    snap.long_capture.start(&app, x, y, width, height)
+}
+
+#[tauri::command]
+fn litesnap_long_status(snap: State<'_, LiteSnapState>) -> LongCaptureProgress {
+    snap.long_capture.current_progress()
+}
+
+#[tauri::command]
+fn litesnap_long_set_auto_scroll(
+    app: AppHandle,
+    snap: State<'_, LiteSnapState>,
+    enabled: bool,
+) -> LongCaptureProgress {
+    snap.long_capture.set_auto_scroll(&app, enabled)
+}
+
+#[tauri::command]
+async fn litesnap_long_finish(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    snap: State<'_, LiteSnapState>,
+    action: Option<String>,
+) -> Result<(), String> {
+    let Some(result) = snap.long_capture.finish(&app) else {
+        return Ok(());
+    };
+    let png_bytes = litesnap::capture::encode_rgba_to_png(&result.rgba, result.width, result.height)?;
+    let _ = litesnap::history::record_snapshot(
+        &app,
+        &state.db,
+        &png_bytes,
+        result.width,
+        result.height,
+        "long",
+    );
+
+    match action.as_deref().unwrap_or("edit") {
+        "copy" => {
+            let _ = litesnap::copy_png_to_clipboard(&png_bytes);
+        }
+        "save" => {
+            let _ = litesnap::copy_png_to_clipboard(&png_bytes);
+            let _ = litesnap::save_png_to_disk(&app, &state.db, &png_bytes);
+        }
+        _ => {
+            litesnap::open_rgba_in_editor(&app, &result.rgba, result.width, result.height)?;
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn litesnap_long_cancel(app: AppHandle, snap: State<'_, LiteSnapState>) {
+    snap.long_capture.cancel(&app);
+}
+
+#[tauri::command]
+async fn litesnap_list_history(
+    state: State<'_, AppState>,
+    limit: Option<usize>,
+) -> Result<Vec<SnapHistoryEntry>, String> {
+    let db = Arc::clone(&state.db);
+    let max = limit.unwrap_or(24);
+    tauri::async_runtime::spawn_blocking(move || {
+        let rows = db.list_snap_history(max);
+        rows.into_iter()
+            .filter_map(|(id, file_path, width, height, kind, created_at)| {
+                let bytes = litesnap::history::load_png_bytes(&file_path).ok()?;
+                let thumb = Some(format!("data:image/png;base64,{}", BASE64.encode(bytes)));
+                Some(SnapHistoryEntry {
+                    id,
+                    file_path,
+                    width,
+                    height,
+                    kind,
+                    created_at,
+                    thumbnail_data_url: thumb,
+                })
+            })
+            .collect()
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn litesnap_open_history(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: i64,
+) -> Result<(), String> {
+    let path = state
+        .db
+        .get_snap_history_path(id)
+        .ok_or_else(|| "history item not found".to_string())?;
+    let bytes = litesnap::history::load_png_bytes(&path)?;
+    let (rgba, width, height) = litesnap::capture::decode_png_to_rgba(&bytes)?;
+    litesnap::open_rgba_in_editor(&app, &rgba, width, height)
+}
+
+#[tauri::command]
+fn litesnap_copy_history(state: State<'_, AppState>, id: i64) -> Result<(), String> {
+    let path = state
+        .db
+        .get_snap_history_path(id)
+        .ok_or_else(|| "history item not found".to_string())?;
+    let bytes = litesnap::history::load_png_bytes(&path)?;
+    litesnap::copy_png_to_clipboard(&bytes)?;
+    Ok(())
+}
+
+#[tauri::command]
+fn litesnap_pin_history(
+    state: State<'_, AppState>,
+    snap: State<'_, LiteSnapState>,
+    id: i64,
+) -> Result<(), String> {
+    let path = state
+        .db
+        .get_snap_history_path(id)
+        .ok_or_else(|| "history item not found".to_string())?;
+    let bytes = litesnap::history::load_png_bytes(&path)?;
+    litesnap::pin_png(&snap, &bytes, None, None)?;
+    Ok(())
+}
+
+#[tauri::command]
+fn litesnap_delete_history(state: State<'_, AppState>, id: i64) {
+    if let Some(path) = state.db.delete_snap_history(id) {
+        litesnap::history::remove_file_quietly(&path);
+    }
+}
+
+#[tauri::command]
+fn litesnap_clear_history(state: State<'_, AppState>) {
+    for path in state.db.clear_snap_history() {
+        litesnap::history::remove_file_quietly(&path);
+    }
 }
 
 #[tauri::command]
@@ -897,6 +1113,7 @@ fn execute_action(
                 return ExecuteResponse::ok_keep("toast.localeChanged");
             }
             "quit" => {
+                snap.long_capture.cancel(&app);
                 snap.pins.close_all();
                 app.exit(0);
                 return ExecuteResponse::ok_hide();
@@ -1023,6 +1240,14 @@ pub fn run() {
                 }
                 return;
             }
+            if win.label() == litesnap::long_capture::LONG_CONTROLS_LABEL {
+                if let WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    let app = win.app_handle();
+                    app.state::<LiteSnapState>().long_capture.cancel(app);
+                }
+                return;
+            }
             if win.label() != window::MAIN_WINDOW_LABEL {
                 return;
             }
@@ -1067,6 +1292,20 @@ pub fn run() {
             litesnap_pin_clipboard,
             litesnap_copy_color,
             litesnap_ocr,
+            litesnap_ocr_translate,
+            get_translate_config,
+            save_translate_config,
+            litesnap_start_long,
+            litesnap_long_status,
+            litesnap_long_set_auto_scroll,
+            litesnap_long_finish,
+            litesnap_long_cancel,
+            litesnap_list_history,
+            litesnap_open_history,
+            litesnap_copy_history,
+            litesnap_pin_history,
+            litesnap_delete_history,
+            litesnap_clear_history,
             litesnap_close_overlay,
             litesnap_toggle_pins_visibility,
             litesnap_toggle_pins_click_through,

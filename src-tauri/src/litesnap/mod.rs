@@ -1,6 +1,9 @@
 pub mod capture;
+pub mod history;
+pub mod long_capture;
 pub mod ocr;
 pub mod pin_window;
+pub mod stitch;
 
 use std::{
     path::PathBuf,
@@ -20,6 +23,7 @@ use crate::{db::Database, window};
 
 use self::{
     capture::{CaptureMeta, CapturedFrame},
+    long_capture::LongCaptureManager,
     pin_window::PinManager,
 };
 
@@ -30,6 +34,7 @@ pub struct LiteSnapState {
     pub active_mode: Mutex<String>,
     pub frame_seq: AtomicU64,
     pub pins: PinManager,
+    pub long_capture: LongCaptureManager,
 }
 
 impl Default for LiteSnapState {
@@ -39,6 +44,7 @@ impl Default for LiteSnapState {
             active_mode: Mutex::new("capture".to_string()),
             frame_seq: AtomicU64::new(0),
             pins: PinManager::new(),
+            long_capture: LongCaptureManager::default(),
         }
     }
 }
@@ -92,26 +98,7 @@ pub fn prewarm_overlay(app: &AppHandle) {
     .build();
 }
 
-pub fn start_capture_session(app: &AppHandle, mode: &str) -> Result<(), String> {
-    let mut need_wait = false;
-    if let Some(main_win) = app.get_webview_window(window::MAIN_WINDOW_LABEL) {
-        if main_win.is_visible().unwrap_or(false) {
-            window::hide_main_window(app);
-            need_wait = true;
-        }
-    }
-    if let Some(existing) = app.get_webview_window(OVERLAY_LABEL) {
-        if existing.is_visible().unwrap_or(false) {
-            let _ = existing.hide();
-            need_wait = true;
-        }
-    }
-    if need_wait {
-        // Minimal DWM compositor settle wait only when a LiteLauncher window was visible.
-        std::thread::sleep(std::time::Duration::from_millis(35));
-    }
-
-    let frame = capture::capture_active_monitor()?;
+fn present_frame_in_overlay(app: &AppHandle, frame: CapturedFrame, mode: &str) -> Result<(), String> {
     let snap = app.state::<LiteSnapState>();
     let seq = snap.frame_seq.fetch_add(1, Ordering::SeqCst) + 1;
     let meta = CaptureMeta {
@@ -131,11 +118,23 @@ pub fn start_capture_session(app: &AppHandle, mode: &str) -> Result<(), String> 
         *guard = mode.to_string();
     }
 
+    // For editor mode (re-editing history or tall long captures), cover the active monitor cleanly.
+    let (win_x, win_y, win_w, win_h) = if mode == "editor" {
+        if let Ok(Some(mon)) = app.primary_monitor() {
+            let p = mon.position();
+            let s = mon.size();
+            (p.x, p.y, s.width, s.height)
+        } else {
+            (0, 0, meta.width.min(1920), meta.height.min(1080))
+        }
+    } else {
+        (meta.x, meta.y, meta.width, meta.height)
+    };
+
     if let Some(overlay) = app.get_webview_window(OVERLAY_LABEL) {
-        let _ = overlay.set_position(PhysicalPosition::new(meta.x, meta.y));
-        let _ = overlay.set_size(PhysicalSize::new(meta.width, meta.height));
+        let _ = overlay.set_position(PhysicalPosition::new(win_x, win_y));
+        let _ = overlay.set_size(PhysicalSize::new(win_w, win_h));
         let _ = app.emit_to(OVERLAY_LABEL, "litesnap:frame-ready", &meta);
-        // Safety fallback in case overlay hasn't finished initial JS hydration yet.
         let handle = app.clone();
         std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(120));
@@ -170,9 +169,55 @@ pub fn start_capture_session(app: &AppHandle, mode: &str) -> Result<(), String> 
     .build()
     .map_err(|e| e.to_string())?;
 
-    let _ = win.set_position(PhysicalPosition::new(meta.x, meta.y));
-    let _ = win.set_size(PhysicalSize::new(meta.width, meta.height));
+    let _ = win.set_position(PhysicalPosition::new(win_x, win_y));
+    let _ = win.set_size(PhysicalSize::new(win_w, win_h));
     Ok(())
+}
+
+pub fn start_capture_session(app: &AppHandle, mode: &str) -> Result<(), String> {
+    let snap = app.state::<LiteSnapState>();
+    if snap.long_capture.is_active() {
+        snap.long_capture.cancel(app);
+    }
+
+    let mut need_wait = false;
+    if let Some(main_win) = app.get_webview_window(window::MAIN_WINDOW_LABEL) {
+        if main_win.is_visible().unwrap_or(false) {
+            window::hide_main_window(app);
+            need_wait = true;
+        }
+    }
+    if let Some(existing) = app.get_webview_window(OVERLAY_LABEL) {
+        if existing.is_visible().unwrap_or(false) {
+            let _ = existing.hide();
+            need_wait = true;
+        }
+    }
+    if need_wait {
+        std::thread::sleep(std::time::Duration::from_millis(35));
+    }
+
+    let frame = capture::capture_active_monitor()?;
+    present_frame_in_overlay(app, frame, mode)
+}
+
+pub fn open_rgba_in_editor(
+    app: &AppHandle,
+    rgba: &[u8],
+    width: u32,
+    height: u32,
+) -> Result<(), String> {
+    window::hide_main_window(app);
+    let bmp_bytes = capture::rgba_to_bmp_bytes(rgba, width, height);
+    let frame = CapturedFrame {
+        x: 0,
+        y: 0,
+        width,
+        height,
+        bmp_bytes,
+        window_rects: Vec::new(),
+    };
+    present_frame_in_overlay(app, frame, "editor")
 }
 
 pub fn show_overlay_ready(app: &AppHandle, seq: u64) {
@@ -198,7 +243,7 @@ pub fn close_overlay(app: &AppHandle) {
     }
 }
 
-pub fn copy_png_to_clipboard(png_bytes: &[u8]) -> Result<(), String> {
+pub fn copy_png_to_clipboard(png_bytes: &[u8]) -> Result<(u32, u32), String> {
     let (rgba, width, height) = capture::decode_png_to_rgba(png_bytes)?;
     let mut clipboard = arboard::Clipboard::new().map_err(|e| e.to_string())?;
     clipboard
@@ -207,7 +252,8 @@ pub fn copy_png_to_clipboard(png_bytes: &[u8]) -> Result<(), String> {
             height: height as usize,
             bytes: std::borrow::Cow::Owned(rgba),
         })
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    Ok((width, height))
 }
 
 pub fn save_png_to_disk(app: &AppHandle, db: &Database, png_bytes: &[u8]) -> Result<String, String> {
@@ -227,9 +273,10 @@ pub fn pin_png(
     png_bytes: &[u8],
     screen_x: Option<i32>,
     screen_y: Option<i32>,
-) -> Result<(), String> {
+) -> Result<(u32, u32), String> {
     let (rgba, width, height) = capture::decode_png_to_rgba(png_bytes)?;
-    snap.pins.spawn_pin(rgba, width, height, screen_x, screen_y)
+    snap.pins.spawn_pin(rgba, width, height, screen_x, screen_y)?;
+    Ok((width, height))
 }
 
 pub fn pin_from_clipboard(snap: &LiteSnapState) -> Result<(), String> {
