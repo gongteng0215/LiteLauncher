@@ -4,11 +4,14 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 import {
   ANNOTATION_COLORS,
   type Annotation,
+  annotationBounds,
+  type AnnotationHandle,
   DEFAULT_TOOL_WIDTHS,
   drawAnnotation,
   type DrawToolKind,
   hitTestAnnotation,
   hitTestAnnotationRadius,
+  resizeAnnotation,
   toolBrushRadiusImg,
   type ToolKind,
   translateAnnotation,
@@ -293,7 +296,15 @@ export default function OverlayApp() {
     | { kind: "move-sel"; startX: number; startY: number; orig: Rect }
     | { kind: "resize-sel"; handle: HandleKind; startX: number; startY: number; orig: Rect }
     | { kind: "draw-ann"; ann: Annotation }
-    | { kind: "move-ann"; annId: number; lastX: number; lastY: number }
+    | { kind: "move-ann"; annId: number; lastX: number; lastY: number; pushedUndo: boolean }
+    | {
+        kind: "resize-ann";
+        annId: number;
+        handle: AnnotationHandle;
+        orig: Annotation;
+        origBounds: Rect;
+        pushedUndo: boolean;
+      }
     | { kind: "erase"; pushedUndo: boolean }
     | null
   >(null);
@@ -858,7 +869,13 @@ export default function OverlayApp() {
       const hit = hitTestAnnotation(annotations, pt.x, pt.y);
       if (hit) {
         setSelectedAnnId(hit.id);
-        dragRef.current = { kind: "move-ann", annId: hit.id, lastX: pt.x, lastY: pt.y };
+        dragRef.current = {
+          kind: "move-ann",
+          annId: hit.id,
+          lastX: pt.x,
+          lastY: pt.y,
+          pushedUndo: false,
+        };
         setIsDragging(true);
         return;
       }
@@ -1030,9 +1047,24 @@ export default function OverlayApp() {
       const dy = pt.y - d.lastY;
       d.lastX = pt.x;
       d.lastY = pt.y;
-      setAnnotations((prev) =>
-        prev.map((a) => (a.id === d.annId ? translateAnnotation(a, dx, dy) : a))
-      );
+      setAnnotations((prev) => {
+        if (!d.pushedUndo) {
+          d.pushedUndo = true;
+          setUndoStack((u) => [...u.slice(-49), prev]);
+          setRedoStack([]);
+        }
+        return prev.map((a) => (a.id === d.annId ? translateAnnotation(a, dx, dy) : a));
+      });
+    } else if (d.kind === "resize-ann") {
+      const resized = resizeAnnotation(d.orig, d.origBounds, d.handle, pt.x, pt.y);
+      setAnnotations((prev) => {
+        if (!d.pushedUndo) {
+          d.pushedUndo = true;
+          setUndoStack((u) => [...u.slice(-49), prev]);
+          setRedoStack([]);
+        }
+        return prev.map((a) => (a.id === d.annId ? resized : a));
+      });
     } else if (d.kind === "erase") {
       eraseAt(pt.x, pt.y, d);
     }
@@ -1066,8 +1098,29 @@ export default function OverlayApp() {
     return () => window.removeEventListener("mouseup", finishDrag);
   }, [finishDrag]);
 
-  const activeStrokeWidth = tool === "select" ? 3 : toolWidths[tool];
+  const selectedAnn =
+    selectedAnnId !== null ? annotations.find((a) => a.id === selectedAnnId) ?? null : null;
+
+  const activeStyleTool: DrawToolKind | null =
+    tool !== "select" ? tool : selectedAnn ? selectedAnn.tool : null;
+
+  const activeStrokeWidth =
+    tool !== "select"
+      ? toolWidths[tool]
+      : selectedAnn
+        ? selectedAnn.width
+        : 3;
+
+  const activeColor = tool !== "select" ? color : selectedAnn?.color ?? color;
+  const activeFilled = tool !== "select" ? filled : Boolean(selectedAnn?.filled);
+
   const setActiveStrokeWidth = (val: number) => {
+    if (tool === "select" && selectedAnn) {
+      commitAnnotations((prev) =>
+        prev.map((a) => (a.id === selectedAnn.id ? { ...a, width: val } : a))
+      );
+      return;
+    }
     if (tool === "select") return;
     setToolWidths((prev) => {
       const next = { ...prev, [tool]: val };
@@ -1077,6 +1130,25 @@ export default function OverlayApp() {
       invoke("litesnap_set_tool_widths", { widths: next }).catch(() => {});
       return next;
     });
+  };
+
+  const applyColor = (hex: string) => {
+    setColor(hex);
+    if (tool === "select" && selectedAnn) {
+      commitAnnotations((prev) =>
+        prev.map((a) => (a.id === selectedAnn.id ? { ...a, color: hex } : a))
+      );
+    }
+  };
+
+  const applyToggleFilled = () => {
+    if (tool === "select" && selectedAnn) {
+      commitAnnotations((prev) =>
+        prev.map((a) => (a.id === selectedAnn.id ? { ...a, filled: !a.filled } : a))
+      );
+      return;
+    }
+    setFilled((v) => !v);
   };
 
   const activeDisplayRect =
@@ -1098,7 +1170,7 @@ export default function OverlayApp() {
   const toolbarPos = (() => {
     if (!selCss) return null;
     const tbW = Math.min(660, window.innerWidth - 20);
-    const tbH = tool === "select" ? 42 : 84;
+    const tbH = activeStyleTool ? 84 : 42;
     const left = Math.max(10, Math.min(window.innerWidth - tbW - 10, selCss.x + selCss.w - tbW));
     let top = selCss.y + selCss.h + 10;
     if (top + tbH > window.innerHeight - 10) {
@@ -1115,16 +1187,54 @@ export default function OverlayApp() {
 
   const handles: { kind: HandleKind; style: React.CSSProperties; cursor: string }[] = selCss
     ? [
-        { kind: "nw", style: { left: selCss.x - 4, top: selCss.y - 4 }, cursor: "nwse-resize" },
-        { kind: "n", style: { left: selCss.x + selCss.w / 2 - 4, top: selCss.y - 4 }, cursor: "ns-resize" },
-        { kind: "ne", style: { left: selCss.x + selCss.w - 4, top: selCss.y - 4 }, cursor: "nesw-resize" },
-        { kind: "e", style: { left: selCss.x + selCss.w - 4, top: selCss.y + selCss.h / 2 - 4 }, cursor: "ew-resize" },
-        { kind: "se", style: { left: selCss.x + selCss.w - 4, top: selCss.y + selCss.h - 4 }, cursor: "nwse-resize" },
-        { kind: "s", style: { left: selCss.x + selCss.w / 2 - 4, top: selCss.y + selCss.h - 4 }, cursor: "ns-resize" },
-        { kind: "sw", style: { left: selCss.x - 4, top: selCss.y + selCss.h - 4 }, cursor: "nesw-resize" },
-        { kind: "w", style: { left: selCss.x - 4, top: selCss.y + selCss.h / 2 - 4 }, cursor: "ew-resize" },
+        { kind: "nw", style: { left: selCss.x - 7, top: selCss.y - 7 }, cursor: "nwse-resize" },
+        { kind: "n", style: { left: selCss.x + selCss.w / 2 - 7, top: selCss.y - 7 }, cursor: "ns-resize" },
+        { kind: "ne", style: { left: selCss.x + selCss.w - 7, top: selCss.y - 7 }, cursor: "nesw-resize" },
+        { kind: "e", style: { left: selCss.x + selCss.w - 7, top: selCss.y + selCss.h / 2 - 7 }, cursor: "ew-resize" },
+        { kind: "se", style: { left: selCss.x + selCss.w - 7, top: selCss.y + selCss.h - 7 }, cursor: "nwse-resize" },
+        { kind: "s", style: { left: selCss.x + selCss.w / 2 - 7, top: selCss.y + selCss.h - 7 }, cursor: "ns-resize" },
+        { kind: "sw", style: { left: selCss.x - 7, top: selCss.y + selCss.h - 7 }, cursor: "nesw-resize" },
+        { kind: "w", style: { left: selCss.x - 7, top: selCss.y + selCss.h / 2 - 7 }, cursor: "ew-resize" },
       ]
     : [];
+
+  const annHandles: {
+    handle: AnnotationHandle;
+    left: number;
+    top: number;
+    cursor: string;
+    isEndpoint?: boolean;
+  }[] = (() => {
+    if (!selectedAnn || !sel || textEditor) return [];
+    if (selectedAnn.tool === "line" || selectedAnn.tool === "arrow") {
+      const p1 = toCssCoords(selectedAnn.x1, selectedAnn.y1);
+      const p2 = toCssCoords(selectedAnn.x2, selectedAnn.y2);
+      return [
+        { handle: "start", left: p1.x - 7, top: p1.y - 7, cursor: "crosshair", isEndpoint: true },
+        { handle: "end", left: p2.x - 7, top: p2.y - 7, cursor: "crosshair", isEndpoint: true },
+      ];
+    }
+    const b = annotationBounds(selectedAnn);
+    const tl = toCssCoords(b.x - 4, b.y - 4);
+    const br = toCssCoords(b.x + b.w + 4, b.y + b.h + 4);
+    const w = br.x - tl.x;
+    const h = br.y - tl.y;
+    const list: { handle: AnnotationHandle; left: number; top: number; cursor: string }[] = [
+      { handle: "nw", left: tl.x - 7, top: tl.y - 7, cursor: "nwse-resize" },
+      { handle: "ne", left: br.x - 7, top: tl.y - 7, cursor: "nesw-resize" },
+      { handle: "se", left: br.x - 7, top: br.y - 7, cursor: "nwse-resize" },
+      { handle: "sw", left: tl.x - 7, top: br.y - 7, cursor: "nesw-resize" },
+    ];
+    if (selectedAnn.tool !== "step") {
+      list.push(
+        { handle: "n", left: tl.x + w / 2 - 7, top: tl.y - 7, cursor: "ns-resize" },
+        { handle: "s", left: tl.x + w / 2 - 7, top: br.y - 7, cursor: "ns-resize" },
+        { handle: "w", left: tl.x - 7, top: tl.y + h / 2 - 7, cursor: "ew-resize" },
+        { handle: "e", left: br.x - 7, top: tl.y + h / 2 - 7, cursor: "ew-resize" }
+      );
+    }
+    return list;
+  })();
 
   const showLoupe = (mode === "picker" || !sel) && cursor !== null;
   const loupePos = cursor
@@ -1282,7 +1392,7 @@ export default function OverlayApp() {
         </div>
       )}
 
-      {/* 8 circular resize handles */}
+      {/* 8 circular resize handles for screenshot selection (14px hit target) */}
       {sel &&
         handles.map((h) => (
           <div
@@ -1299,9 +1409,43 @@ export default function OverlayApp() {
               };
               setIsDragging(true);
             }}
-            className="fixed z-20 h-[9px] w-[9px] rounded-full border border-[#9d63ff] bg-[#f8fafc] shadow-sm"
+            className="fixed z-20 flex h-[14px] w-[14px] items-center justify-center"
             style={{ ...h.style, cursor: h.cursor }}
-          />
+          >
+            <span className="h-[9px] w-[9px] rounded-full border border-[#9d63ff] bg-[#f8fafc] shadow-sm" />
+          </div>
+        ))}
+
+      {/* Interactive resize / endpoint handles for the selected annotation */}
+      {selectedAnn &&
+        annHandles.map((ah) => (
+          <div
+            key={ah.handle}
+            onMouseDown={(e) => {
+              e.stopPropagation();
+              e.preventDefault();
+              dragRef.current = {
+                kind: "resize-ann",
+                annId: selectedAnn.id,
+                handle: ah.handle,
+                orig: {
+                  ...selectedAnn,
+                  points: selectedAnn.points?.map((p) => ({ ...p })),
+                },
+                origBounds: annotationBounds(selectedAnn),
+                pushedUndo: false,
+              };
+              setIsDragging(true);
+            }}
+            className="fixed z-24 flex h-[14px] w-[14px] items-center justify-center"
+            style={{ left: ah.left, top: ah.top, cursor: ah.cursor }}
+          >
+            <span
+              className={`h-[9px] w-[9px] border border-[#0e7490] bg-[#e0f2fe] shadow-[0_0_0_1px_rgba(2,6,23,0.72)] ${
+                ah.isEndpoint ? "rounded-full" : "rounded-[2px]"
+              }`}
+            />
+          </div>
         ))}
 
       {/* Color picker loupe */}
@@ -1529,7 +1673,7 @@ export default function OverlayApp() {
           </div>
 
           {/* Style sub-row (size preview dot + slider + colors + fill toggle) */}
-          {tool !== "select" && (
+          {activeStyleTool && (
             <div className="flex items-center gap-[8px] rounded-[6px] border border-white/10 bg-[rgba(45,45,45,0.96)] px-[8px] py-[6px] shadow-[0_8px_24px_rgba(0,0,0,0.35)]">
               <div className="flex items-center gap-2">
                 <span className="flex h-5 w-5 items-center justify-center">
@@ -1554,37 +1698,39 @@ export default function OverlayApp() {
                 </span>
               </div>
 
-              {tool !== "mosaic" && tool !== "blur" && tool !== "eraser" && (
-                <>
-                  <div className="mx-[2px] w-px self-stretch bg-white/16" />
-                  <div className="flex items-center gap-[6px]">
-                    {ANNOTATION_COLORS.map((hex) => (
-                      <button
-                        key={hex}
-                        type="button"
-                        onClick={() => setColor(hex)}
-                        style={{ backgroundColor: hex }}
-                        className={`h-[16px] w-[16px] rounded-[3px] border-2 cursor-pointer ${
-                          color === hex
-                            ? "border-white shadow-[0_0_0_1px_rgba(0,0,0,0.45)]"
-                            : "border-transparent shadow-[0_0_0_1px_rgba(0,0,0,0.35)]"
-                        }`}
-                      />
-                    ))}
-                  </div>
-                </>
-              )}
+              {activeStyleTool !== "mosaic" &&
+                activeStyleTool !== "blur" &&
+                activeStyleTool !== "eraser" && (
+                  <>
+                    <div className="mx-[2px] w-px self-stretch bg-white/16" />
+                    <div className="flex items-center gap-[6px]">
+                      {ANNOTATION_COLORS.map((hex) => (
+                        <button
+                          key={hex}
+                          type="button"
+                          onClick={() => applyColor(hex)}
+                          style={{ backgroundColor: hex }}
+                          className={`h-[16px] w-[16px] rounded-[3px] border-2 cursor-pointer ${
+                            activeColor === hex
+                              ? "border-white shadow-[0_0_0_1px_rgba(0,0,0,0.45)]"
+                              : "border-transparent shadow-[0_0_0_1px_rgba(0,0,0,0.35)]"
+                          }`}
+                        />
+                      ))}
+                    </div>
+                  </>
+                )}
 
-              {(tool === "rect" || tool === "ellipse") && (
+              {(activeStyleTool === "rect" || activeStyleTool === "ellipse") && (
                 <>
                   <div className="mx-[2px] w-px self-stretch bg-white/16" />
                   <button
                     type="button"
                     title={isZh ? "填充形状" : "Fill shape"}
                     aria-label="Fill"
-                    onClick={() => setFilled((v) => !v)}
+                    onClick={applyToggleFilled}
                     className={`${iconBtnCls} !h-[24px] !w-[24px] ${
-                      filled ? "!bg-[rgba(157,99,255,0.32)] !text-[#c4a0ff]" : ""
+                      activeFilled ? "!bg-[rgba(157,99,255,0.32)] !text-[#c4a0ff]" : ""
                     }`}
                   >
                     <svg viewBox="0 0 24 24" className="h-[15px] w-[15px] fill-current">

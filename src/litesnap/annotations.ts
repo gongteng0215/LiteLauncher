@@ -496,3 +496,97 @@ export function translateAnnotation(ann: Annotation, dx: number, dy: number): An
     points: ann.points?.map((p) => ({ x: p.x + dx, y: p.y + dy })),
   };
 }
+
+export type AnnotationHandle =
+  | "nw"
+  | "n"
+  | "ne"
+  | "e"
+  | "se"
+  | "s"
+  | "sw"
+  | "w"
+  | "start"
+  | "end";
+
+export function resizeAnnotation(
+  orig: Annotation,
+  origBounds: { x: number; y: number; w: number; h: number },
+  handle: AnnotationHandle,
+  px: number,
+  py: number
+): Annotation {
+  if (orig.tool === "line" || orig.tool === "arrow") {
+    if (handle === "start") {
+      return { ...orig, x1: px, y1: py };
+    }
+    if (handle === "end") {
+      return { ...orig, x2: px, y2: py };
+    }
+  }
+
+  let x1 = origBounds.x;
+  let y1 = origBounds.y;
+  let x2 = origBounds.x + origBounds.w;
+  let y2 = origBounds.y + origBounds.h;
+  if (handle.includes("w")) x1 = px;
+  if (handle.includes("e")) x2 = px;
+  if (handle.includes("n")) y1 = py;
+  if (handle.includes("s")) y2 = py;
+
+  const nx = Math.min(x1, x2);
+  const ny = Math.min(y1, y2);
+  const nw = Math.max(12, Math.abs(x2 - x1));
+  const nh = Math.max(12, Math.abs(y2 - y1));
+
+  if (orig.tool === "rect" || orig.tool === "ellipse") {
+    return { ...orig, x1: nx, y1: ny, x2: nx + nw, y2: ny + nh };
+  }
+
+  if (orig.tool === "text") {
+    const isCorner = handle.length === 2;
+    const scaleY = nh / Math.max(12, origBounds.h);
+    const nextWidth = isCorner
+      ? Math.max(2, Math.min(40, Math.round(orig.width * scaleY)))
+      : orig.width;
+    return {
+      ...orig,
+      x1: handle.includes("w") ? nx : orig.x1,
+      y1: handle.includes("n") ? ny : orig.y1,
+      maxWidth: Math.max(40, Math.round(nw)),
+      width: nextWidth,
+    };
+  }
+
+  if (orig.tool === "step") {
+    const scale = Math.max(nw / Math.max(16, origBounds.w), nh / Math.max(16, origBounds.h));
+    const nextWidth = Math.max(2, Math.min(24, Math.round(orig.width * scale)));
+    return {
+      ...orig,
+      x1: nx + nw / 2,
+      y1: ny + nh / 2,
+      x2: nx + nw / 2,
+      y2: ny + nh / 2,
+      width: nextWidth,
+    };
+  }
+
+  if (orig.points && orig.points.length > 0) {
+    const sx = nw / Math.max(1, origBounds.w);
+    const sy = nh / Math.max(1, origBounds.h);
+    const scaledPoints = orig.points.map((p) => ({
+      x: nx + (p.x - origBounds.x) * sx,
+      y: ny + (p.y - origBounds.y) * sy,
+    }));
+    return {
+      ...orig,
+      x1: nx,
+      y1: ny,
+      x2: nx + nw,
+      y2: ny + nh,
+      points: scaledPoints,
+    };
+  }
+
+  return orig;
+}
