@@ -301,14 +301,23 @@ export default function OverlayApp() {
   const sourcePixelsRef = useRef<ImageData | null>(null);
   const nextIdRef = useRef(1);
   const stepCounterRef = useRef(1);
-  const recentStepsRef = useRef<{ id: number; time: number; x: number; y: number }[]>([]);
+  const recentQuickAnnsRef = useRef<{ id: number; time: number; x: number; y: number }[]>([]);
 
   const dragRef = useRef<
     | { kind: "new-sel"; startX: number; startY: number; snapCandidate: Rect | null }
-    | { kind: "move-sel"; startX: number; startY: number; orig: Rect }
+    | { kind: "move-sel"; startX: number; startY: number; orig: Rect; moved: boolean }
     | { kind: "resize-sel"; handle: HandleKind; startX: number; startY: number; orig: Rect }
-    | { kind: "draw-ann"; ann: Annotation }
-    | { kind: "move-ann"; annId: number; lastX: number; lastY: number; pushedUndo: boolean }
+    | { kind: "draw-ann"; ann: Annotation; startX: number; startY: number }
+    | {
+        kind: "move-ann";
+        annId: number;
+        startX: number;
+        startY: number;
+        lastX: number;
+        lastY: number;
+        moved: boolean;
+        pushedUndo: boolean;
+      }
     | {
         kind: "resize-ann";
         annId: number;
@@ -337,7 +346,7 @@ export default function OverlayApp() {
     setOcrState(null);
     setBanner(null);
     stepCounterRef.current = 1;
-    recentStepsRef.current = [];
+    recentQuickAnnsRef.current = [];
     dragRef.current = null;
   }, []);
 
@@ -460,8 +469,8 @@ export default function OverlayApp() {
       if (!canvas || !meta) return { x: ix, y: iy };
       const rect = canvas.getBoundingClientRect();
       return {
-        x: (ix / meta.width) * rect.width,
-        y: (iy / meta.height) * rect.height,
+        x: rect.left + (ix / meta.width) * rect.width,
+        y: rect.top + (iy / meta.height) * rect.height,
       };
     },
     [meta]
@@ -591,19 +600,20 @@ export default function OverlayApp() {
   }, [cursor]);
 
   const exportCroppedPng = useCallback(
-    (overrideAnnotations?: Annotation[]): string | null => {
+    (overrideAnnotations?: Annotation[], overrideSel?: Rect): string | null => {
       const src = sourceCanvasRef.current;
       const srcPixels = sourcePixelsRef.current;
-      if (!src || !sel || sel.w < 2 || sel.h < 2) return null;
+      const box = overrideSel ?? sel;
+      if (!src || !box || box.w < 2 || box.h < 2) return null;
       const list = overrideAnnotations ?? annotations;
       const out = document.createElement("canvas");
-      out.width = sel.w;
-      out.height = sel.h;
+      out.width = box.w;
+      out.height = box.h;
       const ctx = out.getContext("2d");
       if (!ctx) return null;
-      ctx.drawImage(src, sel.x, sel.y, sel.w, sel.h, 0, 0, sel.w, sel.h);
+      ctx.drawImage(src, box.x, box.y, box.w, box.h, 0, 0, box.w, box.h);
       ctx.save();
-      ctx.translate(-sel.x, -sel.y);
+      ctx.translate(-box.x, -box.y);
       for (const ann of list) {
         drawAnnotation(ctx, ann, src, srcPixels, false);
       }
@@ -664,9 +674,9 @@ export default function OverlayApp() {
   }, []);
 
   const handleCopy = useCallback(
-    (overrideAnnotations?: Annotation[]) => {
+    (overrideAnnotations?: Annotation[], overrideSel?: Rect) => {
       const committed = commitTextEditor();
-      const dataUrl = exportCroppedPng(overrideAnnotations ?? committed ?? undefined);
+      const dataUrl = exportCroppedPng(overrideAnnotations ?? committed ?? undefined, overrideSel);
       if (!dataUrl) return;
       invoke("litesnap_copy_image", { pngBase64: dataUrl }).catch((e) => setBanner(String(e)));
     },
@@ -963,17 +973,24 @@ export default function OverlayApp() {
         dragRef.current = {
           kind: "move-ann",
           annId: hit.id,
+          startX: pt.x,
+          startY: pt.y,
           lastX: pt.x,
           lastY: pt.y,
+          moved: false,
           pushedUndo: false,
         };
-        setIsDragging(true);
         return;
       }
       setSelectedAnnId(null);
       if (mode === "editor") return;
-      dragRef.current = { kind: "move-sel", startX: pt.x, startY: pt.y, orig: { ...sel } };
-      setIsDragging(true);
+      dragRef.current = {
+        kind: "move-sel",
+        startX: pt.x,
+        startY: pt.y,
+        orig: { ...sel },
+        moved: false,
+      };
       return;
     }
 
@@ -1000,8 +1017,8 @@ export default function OverlayApp() {
         y2: pt.y,
         stepNum: stepCounterRef.current++,
       };
-      recentStepsRef.current.push({ id, time: Date.now(), x: pt.x, y: pt.y });
-      if (recentStepsRef.current.length > 6) recentStepsRef.current.shift();
+      recentQuickAnnsRef.current.push({ id, time: Date.now(), x: pt.x, y: pt.y });
+      if (recentQuickAnnsRef.current.length > 8) recentQuickAnnsRef.current.shift();
       commitAnnotations((prev) => [...prev, ann]);
       return;
     }
@@ -1059,7 +1076,7 @@ export default function OverlayApp() {
           : undefined,
     };
     setDraftAnn(newAnn);
-    dragRef.current = { kind: "draw-ann", ann: newAnn };
+    dragRef.current = { kind: "draw-ann", ann: newAnn, startX: pt.x, startY: pt.y };
     setIsDragging(true);
   };
 
@@ -1115,6 +1132,11 @@ export default function OverlayApp() {
     } else if (d.kind === "move-sel") {
       const dx = Math.round(pt.x - d.startX);
       const dy = Math.round(pt.y - d.startY);
+      if (!d.moved && Math.hypot(dx, dy) < 4) return;
+      if (!d.moved) {
+        d.moved = true;
+        setIsDragging(true);
+      }
       const nx = Math.max(0, Math.min(meta.width - d.orig.w, d.orig.x + dx));
       const ny = Math.max(0, Math.min(meta.height - d.orig.h, d.orig.y + dy));
       setSel({ x: nx, y: ny, w: d.orig.w, h: d.orig.h });
@@ -1135,6 +1157,11 @@ export default function OverlayApp() {
       d.ann = updated;
       setDraftAnn(updated);
     } else if (d.kind === "move-ann") {
+      if (!d.moved && Math.hypot(pt.x - d.startX, pt.y - d.startY) < 4) return;
+      if (!d.moved) {
+        d.moved = true;
+        setIsDragging(true);
+      }
       const dx = pt.x - d.lastX;
       const dy = pt.y - d.lastY;
       d.lastX = pt.x;
@@ -1179,6 +1206,18 @@ export default function OverlayApp() {
       });
     } else if (d.kind === "draw-ann") {
       if (isMeaningfulDrag(d.ann)) {
+        if (
+          (d.ann.tool === "mosaic" || d.ann.tool === "blur") &&
+          Math.hypot(d.ann.x2 - d.startX, d.ann.y2 - d.startY) < 6
+        ) {
+          recentQuickAnnsRef.current.push({
+            id: d.ann.id,
+            time: Date.now(),
+            x: d.startX,
+            y: d.startY,
+          });
+          if (recentQuickAnnsRef.current.length > 8) recentQuickAnnsRef.current.shift();
+        }
         commitAnnotations((prev) => [...prev, d.ann]);
       }
       setDraftAnn(null);
@@ -1385,14 +1424,39 @@ export default function OverlayApp() {
       }
       onMouseMove={onMouseMove}
       onMouseUp={finishDrag}
+      onDoubleClick={(e) => {
+        if (mode === "editor" && sel && sel.w >= 6 && sel.h >= 6 && !ocrState && e.target === e.currentTarget) {
+          handleCopy();
+        }
+      }}
       onContextMenu={(e) => e.preventDefault()}
     >
       <canvas
         ref={canvasRef}
         onMouseDown={onCanvasMouseDown}
         onDoubleClick={(e) => {
-          if (mode === "picker" || !sel || sel.w < 6 || sel.h < 6) return;
+          if (mode === "picker" || ocrState) return;
           const pt = toImgCoords(e.clientX, e.clientY);
+          if (!sel || sel.w < 6 || sel.h < 6) {
+            const snap = hoverRect ?? findWindowRectAt(pt.x, pt.y);
+            if (snap && snap.w >= 6 && snap.h >= 6) {
+              setSel({ ...snap });
+              handleCopy(annotations, snap);
+            }
+            return;
+          }
+          const now = Date.now();
+          const accidentalIds = new Set(
+            recentQuickAnnsRef.current
+              .filter((s) => now - s.time < 480 && Math.hypot(s.x - pt.x, s.y - pt.y) < 18)
+              .map((s) => s.id)
+          );
+          if (accidentalIds.size > 0) {
+            const cleaned = annotations.filter((a) => !accidentalIds.has(a.id));
+            setAnnotations(cleaned);
+            handleCopy(cleaned);
+            return;
+          }
           const hit = hitTestAnnotation(annotations, pt.x, pt.y);
           if (hit && hit.tool === "text") {
             const maxW = Math.max(48, sel.x + sel.w - hit.x1 - 8);
@@ -1402,24 +1466,12 @@ export default function OverlayApp() {
               maxWidth: hit.maxWidth ?? maxW,
               value: hit.text ?? "",
               editId: hit.id,
-              openedAt: Date.now(),
+              openedAt: now,
             });
             return;
           }
           if (textEditor && !textEditor.value.trim()) {
             setTextEditor(null);
-          }
-          const now = Date.now();
-          const accidentalStepIds = new Set(
-            recentStepsRef.current
-              .filter((s) => now - s.time < 450 && Math.hypot(s.x - pt.x, s.y - pt.y) < 16)
-              .map((s) => s.id)
-          );
-          if (accidentalStepIds.size > 0) {
-            const cleaned = annotations.filter((a) => !accidentalStepIds.has(a.id));
-            setAnnotations(cleaned);
-            handleCopy(cleaned);
-            return;
           }
           if (!hit) {
             handleCopy();
@@ -1606,6 +1658,13 @@ export default function OverlayApp() {
             ref={textInputRef}
             value={textEditor.value}
             onMouseDown={(e) => e.stopPropagation()}
+            onDoubleClick={(e) => {
+              e.stopPropagation();
+              if (!textEditor.value.trim() && Date.now() - textEditor.openedAt < 500) {
+                setTextEditor(null);
+                handleCopy();
+              }
+            }}
             onChange={(e) => setTextEditor({ ...textEditor, value: e.target.value })}
             onBlur={() => {
               if (Date.now() - textEditor.openedAt < 220) return;
@@ -1647,6 +1706,7 @@ export default function OverlayApp() {
       {toolbarPos && !isDragging && (
         <div
           onMouseDown={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => e.stopPropagation()}
           onMouseEnter={() => setPointerCss(null)}
           className="fixed z-30 flex max-w-[calc(100vw-20px)] flex-col items-start gap-[6px]"
           style={{ left: toolbarPos.left, top: toolbarPos.top }}
@@ -1903,6 +1963,7 @@ export default function OverlayApp() {
       {ocrState && (
         <div
           onMouseDown={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => e.stopPropagation()}
           className="fixed right-6 top-6 z-40 w-96 max-w-[90vw] space-y-2.5 rounded-xl border border-[#9d63ff]/50 bg-[rgba(30,26,38,0.96)] p-4 text-xs text-white shadow-2xl"
         >
           <div className="flex items-center justify-between">

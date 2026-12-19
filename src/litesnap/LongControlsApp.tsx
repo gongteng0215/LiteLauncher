@@ -25,14 +25,20 @@ export default function LongControlsApp() {
   const isZh = navigator.language.toLowerCase().startsWith("zh");
 
   useEffect(() => {
-    invoke<LongCaptureProgress>("litesnap_long_status")
-      .then((p) => setProgress(p))
-      .catch(() => {});
+    const syncStatus = () => {
+      invoke<LongCaptureProgress>("litesnap_long_status")
+        .then((p) => setProgress(p))
+        .catch(() => {});
+    };
+    syncStatus();
 
     const unlisten = listen<LongCaptureProgress>("litesnap:long-progress", (e) => {
       setProgress(e.payload);
     });
 
+    const onVisibility = () => {
+      if (!document.hidden) syncStatus();
+    };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         invoke("litesnap_long_cancel").catch(() => {});
@@ -44,9 +50,13 @@ export default function LongControlsApp() {
       }
     };
     window.addEventListener("keydown", onKey);
+    window.addEventListener("focus", syncStatus);
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       unlisten.then((u) => u()).catch(() => {});
       window.removeEventListener("keydown", onKey);
+      window.removeEventListener("focus", syncStatus);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, []);
 
@@ -79,7 +89,11 @@ export default function LongControlsApp() {
         ? isZh
           ? "达上限"
           : "Max"
-        : "";
+        : progress.frames <= 1
+          ? isZh
+            ? "滚轮上下滚动"
+            : "Scroll up/down"
+          : "";
 
   return (
     <div
