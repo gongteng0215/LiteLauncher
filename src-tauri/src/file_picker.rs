@@ -19,12 +19,37 @@ pub fn pick_path(
     }
 }
 
+/// Opens a native Win32 "Save As" dialog for saving a PNG image, pre-filled with
+/// `default_dir` and `default_filename`. Returns `Ok(None)` if the user cancels.
+pub fn pick_save_png(
+    title: &str,
+    default_dir: Option<&str>,
+    default_filename: &str,
+) -> Result<Option<String>, String> {
+    #[cfg(windows)]
+    {
+        let title_owned = title.to_string();
+        let dir_owned = default_dir.map(|s| s.to_string());
+        let name_owned = default_filename.to_string();
+        std::thread::spawn(move || {
+            win::show_save_png_dialog(&title_owned, dir_owned.as_deref(), &name_owned)
+        })
+        .join()
+        .map_err(|_| "save dialog thread panicked".to_string())?
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (title, default_dir, default_filename);
+        Err("Unsupported platform".to_string())
+    }
+}
+
 #[cfg(windows)]
 mod win {
     use std::{ffi::OsStr, os::windows::ffi::OsStrExt};
 
     use windows::{
-        core::{HRESULT, PCWSTR},
+        core::{w, HRESULT, PCWSTR},
         Win32::{
             Foundation::{ERROR_CANCELLED, HWND},
             System::Com::{
@@ -32,11 +57,83 @@ mod win {
                 CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
             },
             UI::Shell::{
-                FileOpenDialog, IFileOpenDialog, FOS_FILEMUSTEXIST, FOS_NODEREFERENCELINKS,
+                Common::COMDLG_FILTERSPEC, FileOpenDialog, FileSaveDialog, IFileOpenDialog,
+                IFileSaveDialog, IShellItem, SHCreateItemFromParsingName, FOS_FILEMUSTEXIST,
+                FOS_FORCEFILESYSTEM, FOS_NODEREFERENCELINKS, FOS_OVERWRITEPROMPT,
                 FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, SIGDN_FILESYSPATH,
             },
         },
     };
+
+    fn to_wide_null(s: &str) -> Vec<u16> {
+        OsStr::new(s)
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect()
+    }
+
+    pub fn show_save_png_dialog(
+        title: &str,
+        default_dir: Option<&str>,
+        default_filename: &str,
+    ) -> Result<Option<String>, String> {
+        unsafe {
+            let com_hr = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            let com_inited = com_hr.is_ok();
+            let result = (|| -> Result<Option<String>, String> {
+                let dialog: IFileSaveDialog =
+                    CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER)
+                        .map_err(|e| e.to_string())?;
+                let mut opts = dialog.GetOptions().map_err(|e| e.to_string())?;
+                opts |= FOS_OVERWRITEPROMPT | FOS_PATHMUSTEXIST | FOS_FORCEFILESYSTEM;
+                dialog.SetOptions(opts).map_err(|e| e.to_string())?;
+
+                let filter = [COMDLG_FILTERSPEC {
+                    pszName: w!("PNG Image (*.png)"),
+                    pszSpec: w!("*.png"),
+                }];
+                let _ = dialog.SetFileTypes(&filter);
+                let _ = dialog.SetFileTypeIndex(1);
+                let _ = dialog.SetDefaultExtension(w!("png"));
+
+                let title_w = to_wide_null(title);
+                let _ = dialog.SetTitle(PCWSTR(title_w.as_ptr()));
+
+                let name_w = to_wide_null(default_filename);
+                let _ = dialog.SetFileName(PCWSTR(name_w.as_ptr()));
+
+                if let Some(dir) = default_dir {
+                    let _ = std::fs::create_dir_all(dir);
+                    let dir_w = to_wide_null(dir);
+                    if let Ok(folder) =
+                        SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(dir_w.as_ptr()), None)
+                    {
+                        let _ = dialog.SetFolder(&folder);
+                    }
+                }
+
+                if let Err(err) = dialog.Show(None) {
+                    if err.code() == HRESULT::from_win32(ERROR_CANCELLED.0) {
+                        return Ok(None);
+                    }
+                    return Err(err.to_string());
+                }
+
+                let item = dialog.GetResult().map_err(|e| e.to_string())?;
+                let pwstr = item
+                    .GetDisplayName(SIGDN_FILESYSPATH)
+                    .map_err(|e| e.to_string())?;
+                let path = pwstr.to_string().map_err(|e| e.to_string())?;
+                CoTaskMemFree(Some(pwstr.0 as *const _));
+                Ok(Some(path))
+            })();
+
+            if com_inited {
+                CoUninitialize();
+            }
+            result
+        }
+    }
 
     pub fn show_dialog(
         title: &str,

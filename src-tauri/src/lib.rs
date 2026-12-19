@@ -570,24 +570,50 @@ fn litesnap_copy_image(
 }
 
 #[tauri::command]
-fn litesnap_save_image(
+async fn litesnap_save_image(
     app: AppHandle,
     state: State<'_, AppState>,
     png_base64: String,
-) -> Result<String, String> {
+) -> Result<Option<String>, String> {
     let bytes = decode_data_url_png(&png_base64)?;
-    if let Ok((w, h)) = litesnap::copy_png_to_clipboard(&bytes) {
-        let _ = litesnap::history::record_snapshot(&app, &state.db, &bytes, w, h, "save");
+    let title = match state.current_locale() {
+        Locale::ZhCn => "保存截图",
+        Locale::EnUs => "Save Screenshot",
     }
-    let saved = match litesnap::save_png_to_disk(&app, &state.db, &bytes) {
+    .to_string();
+    let default_dir = litesnap::resolve_save_dir(&app, &state.db)
+        .to_string_lossy()
+        .to_string();
+    let default_name = litesnap::default_save_filename("LiteSnap");
+
+    // Hide topmost overlay so the native Windows Save As dialog opens cleanly in front.
+    litesnap::hide_overlay_only(&app);
+
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        file_picker::pick_save_png(&title, Some(&default_dir), &default_name)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+
+    let Some(target_path) = picked else {
+        // User cancelled Save As: restore overlay with annotations intact.
+        litesnap::reshow_overlay(&app);
+        return Ok(None);
+    };
+
+    let saved = match litesnap::write_png_to_path(&state.db, &target_path, &bytes) {
         Ok(p) => p,
         Err(e) => {
             state.db.log_error("litesnap", "save image failed", Some(&e));
+            litesnap::reshow_overlay(&app);
             return Err(e);
         }
     };
+    if let Ok((w, h)) = litesnap::copy_png_to_clipboard(&bytes) {
+        let _ = litesnap::history::record_snapshot(&app, &state.db, &bytes, w, h, "save");
+    }
     litesnap::close_overlay(&app);
-    Ok(saved)
+    Ok(Some(saved))
 }
 
 #[tauri::command]
@@ -769,20 +795,41 @@ async fn litesnap_long_finish(
         }
         "save" => {
             let _ = litesnap::copy_rgba_to_clipboard(&result.rgba, width, height);
-            let handle = app.clone();
-            let db = Arc::clone(&state.db);
-            let rgba = result.rgba;
-            let saved = tauri::async_runtime::spawn_blocking(move || -> Result<String, String> {
-                let png_bytes = litesnap::capture::encode_rgba_to_png(&rgba, width, height)?;
-                let _ = litesnap::history::record_snapshot(
-                    &handle, &db, &png_bytes, width, height, "long",
-                );
-                litesnap::save_png_to_disk(&handle, &db, &png_bytes)
+            snap.long_capture.hide_controls(&app);
+
+            let title = match state.current_locale() {
+                Locale::ZhCn => "保存长截图",
+                Locale::EnUs => "Save Long Screenshot",
+            }
+            .to_string();
+            let default_dir = litesnap::resolve_save_dir(&app, &state.db)
+                .to_string_lossy()
+                .to_string();
+            let default_name = litesnap::default_save_filename("LiteSnap_Long");
+
+            // Encode PNG in parallel while the user chooses the save path in Windows Save As!
+            let rgba_for_encode = result.rgba;
+            let encode_handle = std::thread::spawn(move || {
+                litesnap::capture::encode_rgba_to_png(&rgba_for_encode, width, height)
+            });
+
+            let picked = tauri::async_runtime::spawn_blocking(move || {
+                file_picker::pick_save_png(&title, Some(&default_dir), &default_name)
             })
             .await
-            .map_err(|e| e.to_string())?;
-            snap.long_capture.hide_controls(&app);
-            match saved {
+            .map_err(|e| e.to_string())??;
+
+            let png_bytes = encode_handle
+                .join()
+                .map_err(|_| "png encoder thread panicked".to_string())??;
+            let _ = litesnap::history::record_snapshot(
+                &app, &state.db, &png_bytes, width, height, "long",
+            );
+
+            let Some(target_path) = picked else {
+                return Ok(None);
+            };
+            match litesnap::write_png_to_path(&state.db, &target_path, &png_bytes) {
                 Ok(path) => Ok(Some(path)),
                 Err(e) => {
                     state
