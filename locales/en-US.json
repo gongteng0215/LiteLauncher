@@ -21,7 +21,10 @@
   },
   "home": {
     "pinned": "Pinned",
-    "recent": "Recent",
+    "recent": "Recent Visits",
+    "searchHistory": "Recent Searches",
+    "pinnedEmpty": "Right-click any result to pin it here, or add a file/folder on the right.",
+    "recentEmpty": "Apps and files launched here are automatically tracked by recency & frequency.",
     "pinFile": "+ File / Shortcut",
     "pinFolder": "+ Folder",
     "emptyTitle": "Type anything to start",

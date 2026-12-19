@@ -268,6 +268,7 @@ fn get_home_data(state: State<'_, AppState>) -> HomeData {
     HomeData {
         pinned,
         recent: recent_items,
+        search_history: state.db.list_search_history(8),
         total_indexed: state.catalog.read().map(|g| g.len()).unwrap_or(0),
         indexing: state.indexing.load(Ordering::SeqCst),
     }

@@ -21,7 +21,10 @@
   },
   "home": {
     "pinned": "已置顶",
-    "recent": "最近使用",
+    "recent": "历史访问",
+    "searchHistory": "最近搜索",
+    "pinnedEmpty": "右键任意搜索结果选择「置顶到首页」，或点右上角直接添加常用文件/目录。",
+    "recentEmpty": "通过启动器打开过的应用与文件会自动记录在这里，按频次和最近访问排序。",
     "pinFile": "+ 文件/快捷方式",
     "pinFolder": "+ 文件夹",
     "emptyTitle": "输入关键词立即开始",

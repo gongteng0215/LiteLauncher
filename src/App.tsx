@@ -72,6 +72,7 @@ export default function App() {
   const [home, setHome] = useState<HomeData>({
     pinned: [],
     recent: [],
+    searchHistory: [],
     totalIndexed: 0,
     indexing: false,
   });
@@ -79,6 +80,7 @@ export default function App() {
   const [iconMap, setIconMap] = useState<Record<string, string>>({});
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [actionsOpen, setActionsOpen] = useState(false);
+  const [actionAnchor, setActionAnchor] = useState<{ x: number; y: number } | null>(null);
   const [actionIndex, setActionIndex] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -373,6 +375,7 @@ export default function App() {
     if (e.ctrlKey && e.key.toLowerCase() === "k") {
       e.preventDefault();
       if (selectedItem && currentActions.length > 0) {
+        setActionAnchor(null);
         setActionIndex(0);
         setActionsOpen(true);
       }
@@ -443,6 +446,7 @@ export default function App() {
         onContextMenu={(e) => {
           e.preventDefault();
           setSelectedIndex(flatIdx);
+          setActionAnchor({ x: e.clientX, y: e.clientY });
           setActionIndex(0);
           setActionsOpen(true);
         }}
@@ -570,77 +574,85 @@ export default function App() {
               <div className="text-xs text-[var(--fg-muted)]">{t.search.noResultsHint}</div>
             </div>
           )
-        ) : home.pinned.length > 0 || home.recent.length > 0 ? (
-          <div className="space-y-3">
-            {home.pinned.length > 0 && (
-              <section>
-                <div className="flex items-center justify-between px-3 py-1">
-                  <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--fg-muted)]">
-                    {t.home.pinned}
-                  </span>
-                  <div className="flex items-center gap-2 text-[11px]">
-                    <button
-                      type="button"
-                      onClick={() => handlePickPin(false)}
-                      className="text-[var(--accent)] hover:underline cursor-pointer"
-                    >
-                      {t.home.pinFile}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handlePickPin(true)}
-                      className="text-[var(--accent)] hover:underline cursor-pointer"
-                    >
-                      {t.home.pinFolder}
-                    </button>
-                  </div>
+        ) : (
+          <div className="space-y-3.5 px-1 py-0.5">
+            {/* Pinned section — always visible */}
+            <section>
+              <div className="flex items-center justify-between px-2 py-1">
+                <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--fg-muted)]">
+                  {t.home.pinned}
+                  {home.pinned.length > 0 ? ` (${home.pinned.length})` : ""}
+                </span>
+                <div className="flex items-center gap-2.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => handlePickPin(false)}
+                    className="text-[var(--accent)] hover:underline cursor-pointer"
+                  >
+                    {t.home.pinFile}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handlePickPin(true)}
+                    className="text-[var(--accent)] hover:underline cursor-pointer"
+                  >
+                    {t.home.pinFolder}
+                  </button>
                 </div>
-                <div className="space-y-0.5">
+              </div>
+              {home.pinned.length > 0 ? (
+                <div className="grid grid-cols-2 gap-1">
                   {home.pinned.map((item, idx) => renderRow(item, idx))}
                 </div>
-              </section>
-            )}
-            {home.recent.length > 0 && (
-              <section>
-                <div className="px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--fg-muted)]">
-                  {t.home.recent}
+              ) : (
+                <div className="mx-2 rounded-lg border border-dashed border-[var(--border)] bg-[var(--surface)]/50 px-3 py-2.5 text-xs text-[var(--fg-muted)]">
+                  {t.home.pinnedEmpty}
                 </div>
+              )}
+            </section>
+
+            {/* Recent visits section — always visible */}
+            <section>
+              <div className="flex items-center justify-between px-2 py-1">
+                <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--fg-muted)]">
+                  {t.home.recent}
+                  {home.recent.length > 0 ? ` (${home.recent.length})` : ""}
+                </span>
+              </div>
+              {home.recent.length > 0 ? (
                 <div className="space-y-0.5">
                   {home.recent.map((item, idx) => renderRow(item, home.pinned.length + idx))}
                 </div>
+              ) : (
+                <div className="mx-2 rounded-lg border border-dashed border-[var(--border)] bg-[var(--surface)]/50 px-3 py-2.5 text-xs text-[var(--fg-muted)]">
+                  {t.home.recentEmpty}
+                </div>
+              )}
+            </section>
+
+            {/* Recent search history chips */}
+            {home.searchHistory.length > 0 && (
+              <section>
+                <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--fg-muted)]">
+                  {t.home.searchHistory}
+                </div>
+                <div className="flex flex-wrap gap-1.5 px-2">
+                  {home.searchHistory.map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      onClick={() => {
+                        setQuery(q);
+                        inputRef.current?.focus();
+                      }}
+                      className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs text-[var(--fg)] hover:border-[var(--accent)] hover:text-[var(--accent)] cursor-pointer"
+                    >
+                      {q}
+                    </button>
+                  ))}
+                </div>
               </section>
             )}
-          </div>
-        ) : (
-          <div className="flex h-full flex-col items-center justify-center px-6">
-            <div className="w-full max-w-md space-y-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
-              <div>
-                <h2 className="text-sm font-semibold">{t.home.emptyTitle}</h2>
-                <p className="mt-0.5 text-xs text-[var(--fg-muted)]">{t.home.emptySubtitle}</p>
-              </div>
-              <ul className="space-y-1.5 text-xs text-[var(--fg)]">
-                <li>• {t.home.tipCalc}</li>
-                <li>• {t.home.tipWeb}</li>
-                <li>• {t.home.tipScope}</li>
-                <li>• {t.home.tipActions}</li>
-              </ul>
-              <div className="flex items-center gap-2 pt-1 text-xs">
-                <button
-                  type="button"
-                  onClick={() => handlePickPin(false)}
-                  className="rounded-md border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-1 hover:opacity-85 cursor-pointer"
-                >
-                  {t.home.pinFile}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handlePickPin(true)}
-                  className="rounded-md border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-1 hover:opacity-85 cursor-pointer"
-                >
-                  {t.home.pinFolder}
-                </button>
-              </div>
-            </div>
           </div>
         )}
       </main>
@@ -677,6 +689,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => {
+                setActionAnchor(null);
                 setActionIndex(0);
                 setActionsOpen((v) => !v);
               }}
@@ -703,6 +716,7 @@ export default function App() {
           actions={currentActions}
           selectedIndex={actionIndex}
           title={t.actions.title}
+          anchor={actionAnchor}
           onHover={setActionIndex}
           onSelect={(kind) => triggerAction(selectedItem, kind)}
           onClose={() => {
