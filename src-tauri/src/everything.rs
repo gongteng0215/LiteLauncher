@@ -31,7 +31,7 @@ mod win {
     const EVERYTHING_IPC_FOLDER: u32 = 0x0000_0001;
     const EVERYTHING_IPC_DRIVE: u32 = 0x0000_0002;
     const REPLY_MSG_ID: u32 = 0x4C4C_0001;
-    const REPLY_CLASS: PCWSTR = w!("LiteLauncherEverythingReply");
+    const REPLY_CLASS: PCWSTR = w!("LiteLauncherAirEverythingReply");
     static REGISTER_ONCE: Once = Once::new();
 
     #[repr(C)]

@@ -1,11 +1,11 @@
 {
   "app": {
-    "name": "LiteLauncher",
-    "tooltip": "LiteLauncher — 点击切换窗口"
+    "name": "LiteLauncher Air",
+    "tooltip": "LiteLauncher Air — 点击切换窗口"
   },
   "tray": {
     "show": "显示主界面",
-    "quit": "退出 LiteLauncher"
+    "quit": "退出 LiteLauncher Air"
   },
   "search": {
     "placeholder": "搜索应用、文件、窗口，或输入算式 / g 关键词...",

@@ -52,7 +52,7 @@ mod win {
     };
 
     const RUN_SUBKEY: windows::core::PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Run");
-    const VALUE_NAME: windows::core::PCWSTR = w!("LiteLauncher");
+    const VALUE_NAME: windows::core::PCWSTR = w!("LiteLauncherAir");
 
     fn read_value() -> Option<String> {
         unsafe {

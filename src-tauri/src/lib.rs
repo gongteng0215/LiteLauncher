@@ -1294,7 +1294,7 @@ pub fn run() {
                 .path()
                 .app_data_dir()
                 .expect("failed to resolve app data dir")
-                .join("litelauncher.db");
+                .join("litelauncher-air.db");
             let db = Arc::new(Database::open(&db_path).expect("failed to open sqlite database"));
 
             let initial_locale = db
@@ -1422,5 +1422,5 @@ pub fn run() {
             litesnap_pick_save_dir,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running LiteLauncher");
+        .expect("error while running LiteLauncher Air");
 }
