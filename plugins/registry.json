@@ -47,10 +47,10 @@
         "en-US": "Hardware Inspector"
       },
       "description": {
-        "zh-CN": "主板/BIOS、CPU、逐条内存、64位真实显存、物理硬盘 SMART 健康、显示器、变化对比与 MD/HTML/PNG 报告导出",
-        "en-US": "Full hardware audit: motherboard/BIOS, CPU, per-DIMM RAM, 64-bit VRAM, SMART disks, diff & MD/HTML/PNG export"
+        "zh-CN": "主板/BIOS、CPU、逐条内存、64位真实显存、硬盘 SMART 健康、实时配置预览图（精简图/完整长图）与多格式导出",
+        "en-US": "Full hardware audit with live visual report preview (compact & full PNG), SMART health, 64-bit VRAM & MD/HTML export"
       },
-      "version": "1.1.0",
+      "version": "1.2.0",
       "author": "LiteLauncher",
       "category": "system",
       "keywords": ["hardware", "cpu", "ram", "gpu", "disk", "bios", "smart", "yingjian", "硬件", "配置", "主板", "内存", "显卡", "硬盘"],
