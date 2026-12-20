@@ -17,13 +17,33 @@
       --saber-ivory: #f4f7ff;
       --saber-muted: #93a7cb;
       --saber-border: rgba(96, 165, 250, 0.18);
+      --saber-btn-text: #0a1122;
+      --saber-glow-a: rgba(37, 99, 235, 0.25);
+      --saber-glow-b: rgba(232, 190, 90, 0.12);
+    }
+    body[data-persona="haruhi"] {
+      --saber-bg: #160c1c;
+      --saber-surface: #251228;
+      --saber-surface-2: #381837;
+      --saber-blue: #e11d48;
+      --saber-blue-glow: rgba(225, 29, 72, 0.34);
+      --saber-gold: #facc15;
+      --saber-gold-bright: #fef08a;
+      --saber-gold-line: rgba(250, 204, 21, 0.36);
+      --saber-gold-soft: rgba(250, 204, 21, 0.16);
+      --saber-ivory: #fff7fb;
+      --saber-muted: #d6a9c4;
+      --saber-border: rgba(244, 114, 182, 0.22);
+      --saber-btn-text: #1c0c19;
+      --saber-glow-a: rgba(225, 29, 72, 0.28);
+      --saber-glow-b: rgba(250, 204, 21, 0.14);
     }
     body {
       margin: 0; padding: 12px 16px 22px;
       font-family: "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
       background:
-        radial-gradient(90% 45% at 10% 0%, rgba(37, 99, 235, 0.25) 0%, transparent 60%),
-        radial-gradient(65% 40% at 92% 0%, rgba(232, 190, 90, 0.12) 0%, transparent 55%),
+        radial-gradient(90% 45% at 10% 0%, var(--saber-glow-a) 0%, transparent 60%),
+        radial-gradient(65% 40% at 92% 0%, var(--saber-glow-b) 0%, transparent 55%),
         var(--saber-bg);
       color: var(--saber-ivory);
       font-size: 12.5px;
@@ -52,9 +72,38 @@
       padding: 5px 11px; border-radius: 7px; font-size: 12px; font-weight: 600; cursor: pointer;
     }
     .tab.active {
-      background: linear-gradient(135deg, #1d4ed8, #2563eb);
+      background: linear-gradient(135deg, var(--saber-blue), var(--saber-surface-2));
       color: var(--saber-gold-bright);
-      box-shadow: inset 0 1px 0 rgba(248, 222, 147, 0.35);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24);
+    }
+    .persona-seg {
+      display: inline-flex; gap: 3px; padding: 2px;
+      background: var(--saber-surface); border: 1px solid var(--saber-gold-line); border-radius: 999px;
+    }
+    .persona-seg button {
+      border: 0; background: transparent; color: var(--saber-muted);
+      padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; cursor: pointer;
+      display: inline-flex; align-items: center; gap: 4px;
+    }
+    .persona-seg button.active {
+      background: linear-gradient(135deg, var(--saber-gold), var(--saber-gold-bright));
+      color: var(--saber-btn-text);
+    }
+    .persona-seg img { width: 15px; height: 15px; border-radius: 50%; object-fit: cover; object-position: center top; }
+    .clock-hero-row { display: flex; align-items: center; gap: 11px; }
+    .side-char-frame {
+      width: 78px; height: 78px; border-radius: 13px; flex-shrink: 0; padding: 2px;
+      background: linear-gradient(135deg, var(--saber-gold-bright), var(--saber-blue));
+      box-shadow: 0 6px 18px rgba(0,0,0,.42);
+    }
+    .side-char-frame img {
+      display: block; width: 100%; height: 100%; border-radius: 11px;
+      object-fit: cover; object-position: center top;
+    }
+    .char-quote {
+      margin-top: 7px; font-size: 11px; color: var(--saber-gold-bright); opacity: .9;
+      padding: 5px 8px; border-radius: 7px; background: rgba(0,0,0,.26);
+      border-left: 2px solid var(--saber-gold);
     }
     .actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
     .btn {
@@ -315,14 +364,10 @@
 <body>
   <div class="topbar">
     <div class="brand">
-      <span class="crest-badge">
-        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 2v17" />
-          <path d="M12 2l2.2 3.2L12 7.2 9.8 5.2 12 2z" fill="currentColor" stroke="none" />
-          <path d="M7 15h10M9.5 19h5" />
-        </svg>
-        SABER 日历
-      </span>
+      <div class="persona-seg" id="personaSeg">
+        <button type="button" data-set-persona="saber"><img src="{{ASSET:saber.jpg}}" alt="" />⚔ Saber</button>
+        <button type="button" data-set-persona="haruhi"><img src="{{ASSET:haruhi.jpg}}" alt="" />🎀 凉宫春日</button>
+      </div>
       <div class="tabs">
         <button class="tab active" data-tab="calendar">📅 日历排期</button>
         <button class="tab" data-tab="papers">论文列表</button>
@@ -398,7 +443,20 @@
       { label: "期刊返修截止", time: "23:59", isAoe: false }
     ];
 
-    let state = { version: 1, notes: [], settings: { playSound: true, defaultAoe: true } };
+    const PERSONAS = {
+      saber: {
+        id: "saber", name: "Saber",
+        img: "{{ASSET:saber.jpg}}",
+        quote: "⚔ 「吾王剑锋所指，所有 DDL 尽数斩断！」"
+      },
+      haruhi: {
+        id: "haruhi", name: "凉宫春日",
+        img: "{{ASSET:haruhi.jpg}}",
+        quote: "🎀 「我对普通截稿日没兴趣，SOS团全员按时拿下！」"
+      }
+    };
+
+    let state = { version: 1, notes: [], settings: { playSound: true, defaultAoe: true, persona: "saber" } };
     let activeTab = "calendar";
     let searchQuery = "";
     let stageFilter = "all";
@@ -596,9 +654,9 @@
         await window.LiteAir.widgets.open({
           widgetId: BOARD_WIDGET_ID,
           entry: "sticky.html",
-          title: "SABER · 排期日历",
-          width: 278,
-          height: 340,
+          title: "排期日历挂件",
+          width: 286,
+          height: 378,
           alwaysOnTop: true,
           opacity: 0.96,
           payload: { mode: "board" }
@@ -699,8 +757,16 @@
 
         <div class="side-col">
           <div class="clock-card">
-            <div class="big-clock"><span id="mainClockHM">--:--</span><span class="big-clock-s" id="mainClockS">:--</span></div>
-            <div class="big-date" id="mainClockDate"></div>
+            <div class="clock-hero-row">
+              <div class="side-char-frame">
+                <img src="${(PERSONAS[state?.settings?.persona === "haruhi" ? "haruhi" : "saber"]).img}" alt="character" />
+              </div>
+              <div style="min-width:0;flex:1;">
+                <div class="big-clock" style="font-size:26px;"><span id="mainClockHM">--:--</span><span class="big-clock-s" id="mainClockS">:--</span></div>
+                <div class="big-date" id="mainClockDate"></div>
+              </div>
+            </div>
+            <div class="char-quote">${(PERSONAS[state?.settings?.persona === "haruhi" ? "haruhi" : "saber"]).quote}</div>
             <div class="mini-stats">
               <div class="ms-box"><b>${activeDated.length}</b><span>待办截稿</span></div>
               <div class="ms-box"><b>${urgentCount}</b><span>7天内</span></div>
@@ -873,6 +939,10 @@
     }
 
     function render() {
+      const pId = state?.settings?.persona === "haruhi" ? "haruhi" : "saber";
+      document.body.setAttribute("data-persona", pId);
+      document.querySelectorAll("[data-set-persona]").forEach(b => b.classList.toggle("active", b.dataset.setPersona === pId));
+
       const pinBtn = document.getElementById("pinBoardBtn");
       pinBtn.textContent = openWidgetIds.has(BOARD_WIDGET_ID) ? "📌 收起桌面日历" : "📌 贴日历到桌面";
       pinBtn.className = openWidgetIds.has(BOARD_WIDGET_ID) ? "btn primary" : "btn gold";
@@ -1148,6 +1218,14 @@
     document.getElementById("addPaperBtn").onclick = () => openEditor("paper", null, selectedDateKey || "");
     document.getElementById("addNoteBtn").onclick = () => openEditor("note", null, selectedDateKey || "");
     document.querySelectorAll(".tab").forEach(btn => { btn.onclick = () => { activeTab = btn.dataset.tab; render(); }; });
+    document.querySelectorAll("[data-set-persona]").forEach(btn => {
+      btn.onclick = async () => {
+        if (!state.settings) state.settings = {};
+        state.settings.persona = btn.dataset.setPersona;
+        await persistState(false);
+        window.LiteAir.ui.toast(state.settings.persona === "haruhi" ? "🎀 已切换为凉宫春日主题" : "⚔ 已切换为 Saber 主题");
+      };
+    });
     document.getElementById("importFileInput").onchange = async (e) => {
       const file = e.target.files?.[0]; if (!file) return;
       try {
