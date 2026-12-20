@@ -40,8 +40,11 @@ com.yourname.my-plugin/
 | `storage` | `LiteAir.storage.get / set / remove` | Per-plugin isolated SQLite key-value storage |
 | `openUrl` | `LiteAir.system.openUrl(url)` | Open `http://` or `https://` URL in default browser |
 | `system.ports` | `LiteAir.system.listPorts / killProcess` | Inspect local listening ports & terminate process |
-| `system.hardware` | `LiteAir.system.getHardwareInfo()` | Read local CPU, RAM, GPU, OS, and disk stats |
+| `system.hardware` | `LiteAir.system.getHardwareDetailed(force)` | Read SMBIOS/BIOS/CPU/DIMM/GPU/SMART hardware snapshot |
 | `system.fileHash` | `LiteAir.system.pickFile / hashFile` | Pick a local file & compute MD5/SHA1/SHA256/SHA512 |
+| `system.export` | `LiteAir.system.saveTextFile / savePngDataUrl` | Save exported files via native Windows Save As dialog |
+| `reminders` | `LiteAir.reminders.list / upsert / remove / snooze / complete / test` | Schedule persistent Rust background reminders with desktop alert popup |
+| `window.float` | `LiteAir.widgets.list / open / update / close` | Detach persistent frameless desktop widget windows (always-on-top, desktop layer, opacity, collapse) |
 
 ## 3. Host SDK (`window.LiteAir`) & Theme Variables
 

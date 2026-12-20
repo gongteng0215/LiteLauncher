@@ -1,0 +1,558 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; height: 100%; overflow: hidden;
+      font-family: "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+      color: #f4f2fa;
+      background: #171422;
+      user-select: none;
+    }
+    .shell {
+      height: 100%; display: flex; flex-direction: column;
+      border: 1px solid rgba(255,255,255,.12);
+      border-radius: 10px;
+      overflow: hidden;
+      background: var(--sticky-bg, #181426);
+    }
+    .shell.c-purple { --sticky-bg: #1a1429; --sticky-head: #281d44; --sticky-accent: #a774ff; }
+    .shell.c-blue   { --sticky-bg: #111b2b; --sticky-head: #192b46; --sticky-accent: #60a5fa; }
+    .shell.c-amber  { --sticky-bg: #231c12; --sticky-head: #362915; --sticky-accent: #fbbf24; }
+    .shell.c-emerald{ --sticky-bg: #10211c; --sticky-head: #16332a; --sticky-accent: #34d399; }
+    .shell.c-rose   { --sticky-bg: #25131b; --sticky-head: #3a1a28; --sticky-accent: #fb7185; }
+
+    .header {
+      height: 40px; shrink: 0; flex-shrink: 0;
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      padding: 0 8px 0 11px;
+      background: var(--sticky-head, #261d40);
+      border-bottom: 1px solid rgba(255,255,255,.08);
+      cursor: move;
+    }
+    .header.locked { cursor: default; }
+    .h-left { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--sticky-accent, #a774ff); flex-shrink: 0; }
+    .h-title {
+      font-size: 12.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .h-badge {
+      font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 999px;
+      background: rgba(255,255,255,.12); color: #fff; flex-shrink: 0;
+    }
+    .h-badge.overdue { background: rgba(239,68,68,.35); color: #fecaca; }
+    .h-badge.critical { background: rgba(244,63,94,.32); color: #fecdd3; }
+    .h-badge.soon { background: rgba(245,158,11,.3); color: #fde68a; }
+
+    .h-btns { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
+    .icon-btn {
+      border: 0; background: transparent; color: rgba(255,255,255,.72);
+      width: 24px; height: 24px; border-radius: 6px;
+      display: inline-flex; align-items: center; justify-content: center;
+      font-size: 12px; cursor: pointer; padding: 0;
+    }
+    .icon-btn:hover { background: rgba(255,255,255,.12); color: #fff; }
+    .icon-btn.on { color: var(--sticky-accent, #a774ff); background: rgba(255,255,255,.1); }
+
+    .opacity-pop {
+      display: none; align-items: center; gap: 8px;
+      padding: 6px 11px; background: rgba(0,0,0,.35);
+      border-bottom: 1px solid rgba(255,255,255,.07); font-size: 11px;
+    }
+    .opacity-pop.open { display: flex; }
+    .opacity-pop input[type="range"] { flex: 1; accent-color: var(--sticky-accent, #a774ff); }
+
+    .body {
+      flex: 1; overflow-y: auto; padding: 9px 10px;
+      display: flex; flex-direction: column; gap: 7px;
+      user-select: text;
+    }
+    .body::-webkit-scrollbar { width: 5px; }
+    .body::-webkit-scrollbar-thumb { background: rgba(255,255,255,.16); border-radius: 999px; }
+
+    /* Board view items */
+    .board-item {
+      background: rgba(255,255,255,.045); border: 1px solid rgba(255,255,255,.08);
+      border-left: 3px solid var(--sticky-accent, #a774ff);
+      border-radius: 8px; padding: 7px 9px;
+      display: flex; flex-direction: column; gap: 4px;
+    }
+    .board-item.overdue { border-left-color: #ef4444; background: rgba(239,68,68,.09); }
+    .board-item.critical { border-left-color: #f43f5e; background: rgba(244,63,94,.08); }
+    .board-item.soon { border-left-color: #f59e0b; }
+    .bi-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .bi-title { font-size: 12px; font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .bi-sub { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 10.5px; color: rgba(255,255,255,.68); }
+    .bi-check { display: flex; align-items: center; gap: 5px; cursor: pointer; min-width: 0; }
+    .bi-check input { accent-color: var(--sticky-accent, #a774ff); margin: 0; cursor: pointer; }
+
+    /* Single paper card */
+    .hero-ddl {
+      border-radius: 9px; padding: 8px 10px;
+      background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.09);
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .hero-cd { font-size: 16px; font-weight: 800; color: var(--sticky-accent, #a774ff); }
+    .hero-cd.overdue { color: #fca5a5; }
+    .hero-cd.critical { color: #fda4af; }
+    .hero-cd.soon { color: #fcd34d; }
+
+    .ms-mini {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      padding: 5px 7px; border-radius: 7px; background: rgba(255,255,255,.04);
+      font-size: 11.5px;
+    }
+    .ms-mini.done { opacity: .48; text-decoration: line-through; }
+
+    .memo-area {
+      width: 100%; flex: 1; min-height: 92px; resize: none;
+      background: rgba(0,0,0,.22); border: 1px solid rgba(255,255,255,.08);
+      border-radius: 8px; padding: 8px 9px; color: #f4f2fa;
+      font-family: inherit; font-size: 12px; line-height: 1.55; outline: none;
+    }
+    .memo-area:focus { border-color: var(--sticky-accent, #a774ff); }
+
+    .todo-item {
+      display: flex; align-items: flex-start; gap: 6px; padding: 3px 2px;
+      font-size: 12px; line-height: 1.45; cursor: pointer;
+    }
+    .todo-item input { margin-top: 3px; accent-color: var(--sticky-accent, #a774ff); }
+    .todo-item.done span { text-decoration: line-through; opacity: .5; }
+
+    .footer {
+      height: 28px; flex-shrink: 0;
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      padding: 0 10px; font-size: 10.5px; color: rgba(255,255,255,.55);
+      border-top: 1px solid rgba(255,255,255,.06);
+      background: rgba(0,0,0,.18);
+    }
+    .mini-tabs { display: flex; gap: 4px; }
+    .mini-tab {
+      border: 0; background: transparent; color: rgba(255,255,255,.6);
+      font-size: 10.5px; padding: 2px 6px; border-radius: 5px; cursor: pointer;
+    }
+    .mini-tab.active { background: rgba(255,255,255,.14); color: #fff; font-weight: 600; }
+    .colors { display: flex; gap: 5px; align-items: center; }
+    .cdot { width: 11px; height: 11px; border-radius: 50%; cursor: pointer; opacity: .75; border: 1.5px solid transparent; }
+    .cdot.active { opacity: 1; border-color: #fff; }
+  </style>
+</head>
+<body>
+  <div class="shell c-purple" id="shell">
+    <div class="header" id="dragHeader" title="拖动移动 · 双击折叠/展开">
+      <div class="h-left">
+        <span class="dot"></span>
+        <span class="h-title" id="hTitle">论文排期便利贴</span>
+        <span class="h-badge" id="hBadge" style="display:none;"></span>
+      </div>
+      <div class="h-btns">
+        <button class="icon-btn" id="layerBtn" title="切换层级：置顶 / 贴桌面底层 / 普通">📌</button>
+        <button class="icon-btn" id="opacityBtn" title="调节透明度">◐</button>
+        <button class="icon-btn" id="collapseBtn" title="折叠 / 展开">▾</button>
+        <button class="icon-btn" id="lockBtn" title="锁定位置">🔓</button>
+        <button class="icon-btn" id="openMainBtn" title="在主面板中管理">↗</button>
+        <button class="icon-btn" id="closeBtn" title="从桌面收起">✕</button>
+      </div>
+    </div>
+
+    <div class="opacity-pop" id="opacityPop">
+      <span>透明度</span>
+      <input type="range" id="opacitySlider" min="45" max="100" value="96" />
+      <span id="opacityVal">96%</span>
+    </div>
+
+    <div class="body" id="body"></div>
+    <div class="footer" id="footer"></div>
+  </div>
+
+  <script>
+    const STORAGE_KEY = "sticky_ddl_v1";
+    const COLOR_MAP = {
+      purple: "#9d63ff", blue: "#3b82f6", amber: "#f59e0b", emerald: "#10b981", rose: "#f43f5e"
+    };
+
+    let widget = window.LiteAir.widget || {
+      widgetId: "sticky-ddl-board",
+      alwaysOnTop: true,
+      desktopLayer: false,
+      opacity: 0.96,
+      collapsed: false,
+      locked: false,
+      payload: { mode: "board" }
+    };
+    let state = { version: 1, notes: [] };
+    let boardFilter = "upcoming"; // upcoming | all | notes
+    let editingMemo = false;
+
+    function esc(s) {
+      return String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c]));
+    }
+    function computeDueMs(dueDate, dueTime, isAoe) {
+      if (!dueDate) return 0;
+      const [y, m, d] = dueDate.split("-").map(Number);
+      const [hh, mm] = (dueTime || "23:59").split(":").map(Number);
+      if (!y || !m || !d) return 0;
+      return isAoe
+        ? Date.UTC(y, m - 1, d, hh || 0, mm || 0, 0, 0) + 12 * 3600_000
+        : new Date(y, m - 1, d, hh || 0, mm || 0, 0, 0).getTime();
+    }
+    function fmtShortDt(ms) {
+      if (!ms) return "";
+      const d = new Date(ms);
+      const pad = n => String(n).padStart(2, "0");
+      return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    }
+    function fmtCountdown(dueMs) {
+      if (!dueMs) return { text: "未设", tone: "calm" };
+      const diff = dueMs - Date.now();
+      const abs = Math.abs(diff);
+      const mins = Math.floor(abs / 60_000), hrs = Math.floor(mins / 60), days = Math.floor(hrs / 24);
+      if (diff < 0) return { text: days >= 1 ? `逾期${days}天` : `逾期${Math.max(1, hrs)}时`, tone: "overdue" };
+      if (hrs < 48) return { text: hrs >= 1 ? `${hrs}h${mins % 60}m` : `${Math.max(1, mins)}m`, tone: "critical" };
+      if (days <= 7) return { text: `${days}天${hrs % 24}h`, tone: "soon" };
+      return { text: `${days}天`, tone: "calm" };
+    }
+
+    async function loadData() {
+      try {
+        const raw = await window.LiteAir.storage.get(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && Array.isArray(parsed.notes)) state = parsed;
+        }
+      } catch (_) {}
+      render();
+    }
+
+    async function saveData() {
+      await window.LiteAir.storage.set(STORAGE_KEY, JSON.stringify(state));
+      render();
+    }
+
+    function syncChrome() {
+      const layerBtn = document.getElementById("layerBtn");
+      if (widget.desktopLayer) {
+        layerBtn.textContent = "🖥";
+        layerBtn.title = "当前：贴桌面底层（点击切换为窗口置顶）";
+        layerBtn.classList.add("on");
+      } else if (widget.alwaysOnTop) {
+        layerBtn.textContent = "📌";
+        layerBtn.title = "当前：始终置顶（点击切换为贴桌面底层）";
+        layerBtn.classList.add("on");
+      } else {
+        layerBtn.textContent = "⬜";
+        layerBtn.title = "当前：普通窗口（点击切换为始终置顶）";
+        layerBtn.classList.remove("on");
+      }
+
+      const lockBtn = document.getElementById("lockBtn");
+      lockBtn.textContent = widget.locked ? "🔒" : "🔓";
+      lockBtn.classList.toggle("on", Boolean(widget.locked));
+      document.getElementById("dragHeader").classList.toggle("locked", Boolean(widget.locked));
+
+      const colBtn = document.getElementById("collapseBtn");
+      colBtn.textContent = widget.collapsed ? "▸" : "▾";
+      document.getElementById("body").style.display = widget.collapsed ? "none" : "flex";
+      document.getElementById("footer").style.display = widget.collapsed ? "none" : "flex";
+      if (widget.collapsed) document.getElementById("opacityPop").classList.remove("open");
+
+      const pct = Math.round((widget.opacity || 0.96) * 100);
+      document.getElementById("opacitySlider").value = String(pct);
+      document.getElementById("opacityVal").textContent = `${pct}%`;
+    }
+
+    function renderBoard() {
+      const shell = document.getElementById("shell");
+      shell.className = "shell c-purple";
+      document.getElementById("hTitle").textContent = "论文排期总览";
+
+      const items = [];
+      for (const p of state.notes.filter(n => n.kind === "paper" && n.stage !== "accepted")) {
+        for (const m of (p.milestones || [])) {
+          if (m.done || !m.dueDate) continue;
+          const dueMs = computeDueMs(m.dueDate, m.dueTime, m.isAoe);
+          items.push({ note: p, ms: m, dueMs });
+        }
+      }
+      items.sort((a, b) => a.dueMs - b.dueMs);
+
+      const badge = document.getElementById("hBadge");
+      if (items.length) {
+        const topCd = fmtCountdown(items[0].dueMs);
+        badge.style.display = "inline-block";
+        badge.className = `h-badge ${topCd.tone}`;
+        badge.textContent = topCd.text;
+      } else {
+        badge.style.display = "none";
+      }
+
+      const body = document.getElementById("body");
+      if (boardFilter === "notes") {
+        const free = state.notes.filter(n => n.kind === "note");
+        body.innerHTML = free.length ? free.map(n => `<div class="board-item" style="border-left-color:${COLOR_MAP[n.color] || "#fbbf24"};">
+          <div class="bi-top"><span class="bi-title">${esc(n.title || "便利贴")}</span></div>
+          <div style="font-size:11px;color:rgba(255,255,255,.76);white-space:pre-wrap;line-height:1.45;">${esc((n.memo || "").slice(0, 160))}</div>
+        </div>`).join("") : `<div style="text-align:center;padding:28px 8px;font-size:11.5px;color:rgba(255,255,255,.55);">暂无自由便利贴</div>`;
+      } else {
+        const list = boardFilter === "upcoming"
+          ? items.filter(it => it.dueMs - Date.now() <= 14 * 86400_000)
+          : items;
+        const shown = list.length ? list : items;
+        body.innerHTML = shown.length ? shown.map(it => {
+          const cd = fmtCountdown(it.dueMs);
+          return `<div class="board-item ${cd.tone}">
+            <div class="bi-top">
+              <label class="bi-check">
+                <input type="checkbox" data-done-ms="${it.note.id}::${it.ms.id}" />
+                <span class="bi-title" title="${esc(it.note.title)}">${it.note.venue ? `[${esc(it.note.venue)}] ` : ""}${esc(it.note.title)}</span>
+              </label>
+              <span class="h-badge ${cd.tone}">${cd.text}</span>
+            </div>
+            <div class="bi-sub">
+              <span>${esc(it.ms.label)}</span>
+              <span style="font-family:monospace;">${fmtShortDt(it.dueMs)}${it.ms.isAoe ? " (AoE)" : ""}</span>
+            </div>
+          </div>`;
+        }).join("") : `<div style="text-align:center;padding:30px 10px;font-size:12px;color:rgba(255,255,255,.58);">所有论文里程碑均已完成 🎉</div>`;
+      }
+
+      document.getElementById("footer").innerHTML = `
+        <div class="mini-tabs">
+          <button class="mini-tab ${boardFilter === "upcoming" ? "active" : ""}" data-bf="upcoming">14天内</button>
+          <button class="mini-tab ${boardFilter === "all" ? "active" : ""}" data-bf="all">全部(${items.length})</button>
+          <button class="mini-tab ${boardFilter === "notes" ? "active" : ""}" data-bf="notes">便签</button>
+        </div>
+        <span>双击顶栏折叠</span>
+      `;
+
+      body.querySelectorAll("[data-done-ms]").forEach(cb => {
+        cb.onchange = async () => {
+          const [nid, mid] = cb.dataset.doneMs.split("::");
+          const n = state.notes.find(x => x.id === nid);
+          const m = n?.milestones?.find(x => x.id === mid);
+          if (!m) return;
+          m.done = true;
+          n.updatedAt = Date.now();
+          await saveData();
+          window.LiteAir.ui.toast(`已完成：${m.label}`);
+        };
+      });
+      document.querySelectorAll("[data-bf]").forEach(btn => {
+        btn.onclick = () => { boardFilter = btn.dataset.bf; render(); };
+      });
+    }
+
+    function renderSingleNote(noteId) {
+      const note = state.notes.find(n => n.id === noteId);
+      const body = document.getElementById("body");
+      const badge = document.getElementById("hBadge");
+      if (!note) {
+        document.getElementById("hTitle").textContent = "便签已删除";
+        badge.style.display = "none";
+        body.innerHTML = `<div style="text-align:center;padding:24px;font-size:12px;color:rgba(255,255,255,.6);">该便签已被删除</div>`;
+        return;
+      }
+
+      document.getElementById("shell").className = `shell c-${note.color || "purple"}`;
+      document.getElementById("hTitle").textContent = note.title || "便利贴";
+
+      if (note.kind === "paper") {
+        const upcoming = (note.milestones || []).filter(m => !m.done && m.dueDate)
+          .sort((a, b) => computeDueMs(a.dueDate, a.dueTime, a.isAoe) - computeDueMs(b.dueDate, b.dueTime, b.isAoe));
+        const next = upcoming[0];
+        const nextCd = next ? fmtCountdown(computeDueMs(next.dueDate, next.dueTime, next.isAoe)) : null;
+
+        if (nextCd) {
+          badge.style.display = "inline-block";
+          badge.className = `h-badge ${nextCd.tone}`;
+          badge.textContent = nextCd.text;
+        } else {
+          badge.style.display = "none";
+        }
+
+        body.innerHTML = `
+          ${next ? `<div class="hero-ddl">
+            <div style="min-width:0;">
+              <div style="font-size:10.5px;color:rgba(255,255,255,.65);">${esc(note.venue || "下一截稿")} · ${esc(next.label)}</div>
+              <div style="font-size:11px;font-family:monospace;margin-top:2px;">本地 ${fmtShortDt(computeDueMs(next.dueDate, next.dueTime, next.isAoe))}${next.isAoe ? " (AoE)" : ""}</div>
+            </div>
+            <div class="hero-cd ${nextCd.tone}">${nextCd.text}</div>
+          </div>` : ""}
+
+          ${(note.milestones || []).map(m => {
+            const dueMs = computeDueMs(m.dueDate, m.dueTime, m.isAoe);
+            const cd = m.done ? { text: "✓", tone: "done" } : fmtCountdown(dueMs);
+            return `<label class="ms-mini ${m.done ? "done" : ""}" style="cursor:pointer;">
+              <span style="display:flex;align-items:center;gap:6px;min-width:0;">
+                <input type="checkbox" data-single-ms="${m.id}" ${m.done ? "checked" : ""} style="accent-color:var(--sticky-accent);" />
+                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(m.label)}</span>
+              </span>
+              <span style="font-family:monospace;font-size:10.5px;color:rgba(255,255,255,.72);">${m.done ? "已完成" : cd.text}</span>
+            </label>`;
+          }).join("")}
+
+          <textarea class="memo-area" id="inlineMemo" placeholder="记录实验进度 / 审稿意见...">${esc(note.memo || "")}</textarea>
+        `;
+
+        body.querySelectorAll("[data-single-ms]").forEach(cb => {
+          cb.onchange = async () => {
+            const m = note.milestones.find(x => x.id === cb.dataset.singleMs);
+            if (!m) return;
+            m.done = cb.checked;
+            note.updatedAt = Date.now();
+            await saveData();
+          };
+        });
+      } else {
+        badge.style.display = "none";
+        const hasTodos = /^\s*-\s*\[[ xX]\]/m.test(note.memo || "");
+        if (hasTodos && !editingMemo) {
+          const lines = String(note.memo || "").split("\n");
+          body.innerHTML = `
+            <div style="display:flex;flex-direction:column;gap:2px;flex:1;">
+              ${lines.map((line, idx) => {
+                const m = line.match(/^\s*-\s*\[([ xX])\]\s*(.*)$/);
+                if (m) {
+                  const done = m[1].toLowerCase() === "x";
+                  return `<label class="todo-item ${done ? "done" : ""}">
+                    <input type="checkbox" data-free-todo="${idx}" ${done ? "checked" : ""} />
+                    <span>${esc(m[2])}</span>
+                  </label>`;
+                }
+                return line.trim() ? `<div style="font-size:12px;line-height:1.5;">${esc(line)}</div>` : `<div style="height:5px;"></div>`;
+              }).join("")}
+            </div>
+            <button class="mini-tab active" id="switchEditBtn" style="align-self:flex-end;">编辑正文</button>
+          `;
+          body.querySelectorAll("[data-free-todo]").forEach(cb => {
+            cb.onchange = async () => {
+              const idx = Number(cb.dataset.freeTodo);
+              const ls = String(note.memo || "").split("\n");
+              ls[idx] = ls[idx].replace(/\[([ xX])\]/, cb.checked ? "[x]" : "[ ]");
+              note.memo = ls.join("\n");
+              note.updatedAt = Date.now();
+              await saveData();
+            };
+          });
+          document.getElementById("switchEditBtn")?.addEventListener("click", () => { editingMemo = true; render(); });
+        } else {
+          body.innerHTML = `<textarea class="memo-area" id="inlineMemo" placeholder="随手记点什么（- [ ] 可变勾选框）...">${esc(note.memo || "")}</textarea>`;
+        }
+      }
+
+      const memoEl = document.getElementById("inlineMemo");
+      if (memoEl) {
+        let timer = null;
+        memoEl.oninput = () => {
+          clearTimeout(timer);
+          timer = setTimeout(async () => {
+            note.memo = memoEl.value;
+            note.updatedAt = Date.now();
+            await window.LiteAir.storage.set(STORAGE_KEY, JSON.stringify(state));
+          }, 450);
+        };
+        memoEl.onblur = () => {
+          if (editingMemo) { editingMemo = false; render(); }
+        };
+      }
+
+      document.getElementById("footer").innerHTML = `
+        <div class="colors">
+          ${Object.entries(COLOR_MAP).map(([id, hex]) => `<span class="cdot ${note.color === id ? "active" : ""}" data-scolor="${id}" style="background:${hex};"></span>`).join("")}
+        </div>
+        <span>自动保存</span>
+      `;
+      document.querySelectorAll("[data-scolor]").forEach(dot => {
+        dot.onclick = async () => {
+          note.color = dot.dataset.scolor;
+          note.updatedAt = Date.now();
+          await saveData();
+        };
+      });
+    }
+
+    function render() {
+      syncChrome();
+      const mode = widget.payload?.mode || "board";
+      if (mode === "note" && widget.payload?.noteId) {
+        renderSingleNote(widget.payload.noteId);
+      } else {
+        renderBoard();
+      }
+    }
+
+    // Drag & double-click collapse on header
+    const header = document.getElementById("dragHeader");
+    header.addEventListener("mousedown", (e) => {
+      if (e.target.closest("button") || widget.locked || e.button !== 0) return;
+      if (e.detail === 1) {
+        window.LiteAir.window.startDragging();
+      }
+    });
+    header.addEventListener("dblclick", async (e) => {
+      if (e.target.closest("button")) return;
+      widget = await window.LiteAir.widgets.update(widget.widgetId, { collapsed: !widget.collapsed });
+      syncChrome();
+    });
+
+    document.getElementById("layerBtn").onclick = async () => {
+      // Cycle: Always on Top -> Desktop Bottom Layer -> Normal
+      let patch;
+      if (widget.alwaysOnTop && !widget.desktopLayer) {
+        patch = { alwaysOnTop: false, desktopLayer: true };
+      } else if (widget.desktopLayer) {
+        patch = { alwaysOnTop: false, desktopLayer: false };
+      } else {
+        patch = { alwaysOnTop: true, desktopLayer: false };
+      }
+      widget = await window.LiteAir.widgets.update(widget.widgetId, patch);
+      syncChrome();
+      window.LiteAir.ui.toast(
+        widget.desktopLayer ? "已贴桌面底层（不挡窗口）" : widget.alwaysOnTop ? "已始终置顶" : "已设为普通层级"
+      );
+    };
+
+    document.getElementById("opacityBtn").onclick = () => {
+      document.getElementById("opacityPop").classList.toggle("open");
+    };
+    document.getElementById("opacitySlider").oninput = async (e) => {
+      const val = Number(e.target.value);
+      document.getElementById("opacityVal").textContent = `${val}%`;
+      widget = await window.LiteAir.widgets.update(widget.widgetId, { opacity: val / 100 });
+    };
+    document.getElementById("collapseBtn").onclick = async () => {
+      widget = await window.LiteAir.widgets.update(widget.widgetId, { collapsed: !widget.collapsed });
+      syncChrome();
+    };
+    document.getElementById("lockBtn").onclick = async () => {
+      widget = await window.LiteAir.widgets.update(widget.widgetId, { locked: !widget.locked });
+      syncChrome();
+      window.LiteAir.ui.toast(widget.locked ? "已锁定位置" : "已解锁拖动");
+    };
+    document.getElementById("openMainBtn").onclick = () => {
+      window.LiteAir.widgets.openMainPlugin(widget.payload?.noteId || "");
+    };
+    document.getElementById("closeBtn").onclick = () => {
+      window.LiteAir.widgets.close(widget.widgetId);
+    };
+
+    window.LiteAir.events.onDataChanged(() => {
+      if (document.activeElement?.id === "inlineMemo") return;
+      loadData();
+    });
+    window.LiteAir.events.onWidgetUpdated((next) => {
+      widget = next;
+      syncChrome();
+    });
+
+    setInterval(() => {
+      if (document.activeElement?.id === "inlineMemo") return;
+      render();
+    }, 30_000);
+
+    loadData();
+  </script>
+</body>
+</html>

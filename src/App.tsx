@@ -104,6 +104,7 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [marketplaceOpen, setMarketplaceOpen] = useState(false);
   const [activePluginId, setActivePluginId] = useState<string | null>(null);
+  const [activePluginNoteId, setActivePluginNoteId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   const inputRef = useRef<HTMLInputElement>(null);
@@ -198,6 +199,7 @@ export default function App() {
         setSettingsOpen(false);
         setMarketplaceOpen(false);
         setActivePluginId(null);
+        setActivePluginNoteId(null);
         setPinnedExpanded(false);
         setRecentExpanded(false);
         setQuery("");
@@ -206,6 +208,15 @@ export default function App() {
       }),
       listen("launcher:plugins-updated", () => {
         refreshHome();
+      }),
+      listen<{ pluginId?: string; noteId?: string }>("launcher:open-plugin", (event) => {
+        if (event.payload?.pluginId) {
+          setSettingsOpen(false);
+          setMarketplaceOpen(false);
+          setActionsOpen(false);
+          setActivePluginNoteId(event.payload.noteId || null);
+          setActivePluginId(event.payload.pluginId);
+        }
       }),
       listen<string>("locale:changed", (event) => {
         setSettings((prev) => ({ ...prev, locale: normalizeLocale(event.payload) }));
@@ -466,16 +477,19 @@ export default function App() {
       <div className="h-full border border-[var(--border)]" onKeyDown={handleKeyDown}>
         <PluginRunner
           pluginId={activePluginId}
+          initialNoteId={activePluginNoteId}
           locale={locale}
           theme={settings.theme}
           accent={settings.accent}
           onToast={showToast}
           onOpenMarketplace={() => {
             setActivePluginId(null);
+            setActivePluginNoteId(null);
             setMarketplaceOpen(true);
           }}
           onClose={() => {
             setActivePluginId(null);
+            setActivePluginNoteId(null);
             requestAnimationFrame(() => inputRef.current?.focus());
           }}
         />

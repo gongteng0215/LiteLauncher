@@ -14,6 +14,7 @@ type TabKey = "market" | "installed";
 
 const CATEGORY_LABELS: Record<string, { zh: string; en: string }> = {
   all: { zh: "全部", en: "All" },
+  productivity: { zh: "效率", en: "Productivity" },
   security: { zh: "安全", en: "Security" },
   system: { zh: "系统", en: "System" },
   dev: { zh: "开发", en: "Dev" },
@@ -61,6 +62,15 @@ function PluginIconGlyph({ icon }: { icon: string }): ReactNode {
         <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
           <path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5c0 1.1.9 2 2 2h1" />
           <path d="M16 21h1a2 2 0 0 0 2-2v-5c0-1.1.9-2 2-2a2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1" />
+        </svg>
+      );
+    case "sticky":
+      return (
+        <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M16 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8Z" />
+          <path d="M15 3v4a2 2 0 0 0 2 2h4" />
+          <path d="M8 13h8" />
+          <path d="M8 17h5" />
         </svg>
       );
     case "clock":

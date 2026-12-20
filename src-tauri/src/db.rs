@@ -6,6 +6,7 @@ use std::{
 };
 
 use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
 
 use crate::types::{ErrorLogEntry, ItemType, LaunchItem, PinnedRecord, UsageRecord};
 
@@ -14,6 +15,53 @@ pub fn now_unix_secs() -> i64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0)
+}
+
+pub fn now_unix_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginReminderRecord {
+    pub id: String,
+    pub plugin_id: String,
+    pub note_id: String,
+    pub title: String,
+    pub body: String,
+    pub due_at_ms: i64,
+    pub fire_at_ms: i64,
+    pub fired_at_ms: Option<i64>,
+    pub snooze_until_ms: Option<i64>,
+    pub status: String,
+    pub priority: String,
+    pub play_sound: bool,
+    pub meta_json: String,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginWidgetRecord {
+    pub widget_id: String,
+    pub plugin_id: String,
+    pub entry: String,
+    pub title: String,
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+    pub always_on_top: bool,
+    pub desktop_layer: bool,
+    pub opacity: f64,
+    pub collapsed: bool,
+    pub locked: bool,
+    pub payload_json: String,
+    pub is_open: bool,
+    pub updated_at: i64,
 }
 
 pub struct Database {
@@ -85,6 +133,42 @@ impl Database {
                 value TEXT NOT NULL,
                 updated_at INTEGER NOT NULL,
                 PRIMARY KEY (plugin_id, key)
+            );
+            CREATE TABLE IF NOT EXISTS plugin_reminders (
+                id TEXT PRIMARY KEY,
+                plugin_id TEXT NOT NULL,
+                note_id TEXT NOT NULL DEFAULT '',
+                title TEXT NOT NULL,
+                body TEXT NOT NULL DEFAULT '',
+                due_at_ms INTEGER NOT NULL DEFAULT 0,
+                fire_at_ms INTEGER NOT NULL,
+                fired_at_ms INTEGER,
+                snooze_until_ms INTEGER,
+                status TEXT NOT NULL DEFAULT 'pending',
+                priority TEXT NOT NULL DEFAULT 'normal',
+                play_sound INTEGER NOT NULL DEFAULT 1,
+                meta_json TEXT NOT NULL DEFAULT '{}',
+                updated_at INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_plugin_reminders_fire
+                ON plugin_reminders(status, fire_at_ms, snooze_until_ms);
+            CREATE TABLE IF NOT EXISTS plugin_widgets (
+                widget_id TEXT PRIMARY KEY,
+                plugin_id TEXT NOT NULL,
+                entry TEXT NOT NULL DEFAULT 'index.html',
+                title TEXT NOT NULL DEFAULT '',
+                x INTEGER NOT NULL DEFAULT 120,
+                y INTEGER NOT NULL DEFAULT 120,
+                width INTEGER NOT NULL DEFAULT 320,
+                height INTEGER NOT NULL DEFAULT 420,
+                always_on_top INTEGER NOT NULL DEFAULT 1,
+                desktop_layer INTEGER NOT NULL DEFAULT 0,
+                opacity REAL NOT NULL DEFAULT 0.96,
+                collapsed INTEGER NOT NULL DEFAULT 0,
+                locked INTEGER NOT NULL DEFAULT 0,
+                payload_json TEXT NOT NULL DEFAULT '{}',
+                is_open INTEGER NOT NULL DEFAULT 1,
+                updated_at INTEGER NOT NULL
             );
             ",
         )?;
@@ -486,6 +570,329 @@ impl Database {
     pub fn plugin_kv_clear(&self, plugin_id: &str) {
         if let Ok(conn) = self.conn.lock() {
             let _ = conn.execute("DELETE FROM plugin_kv WHERE plugin_id = ?1", params![plugin_id]);
+            let _ = conn.execute("DELETE FROM plugin_reminders WHERE plugin_id = ?1", params![plugin_id]);
+            let _ = conn.execute("DELETE FROM plugin_widgets WHERE plugin_id = ?1", params![plugin_id]);
         }
+    }
+
+    // ==================== Plugin Reminders ====================
+
+    pub fn reminder_upsert(&self, rec: &PluginReminderRecord) -> rusqlite::Result<()> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.execute(
+            "INSERT INTO plugin_reminders (
+                id, plugin_id, note_id, title, body, due_at_ms, fire_at_ms,
+                fired_at_ms, snooze_until_ms, status, priority, play_sound, meta_json, updated_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+             ON CONFLICT(id) DO UPDATE SET
+                note_id = excluded.note_id,
+                title = excluded.title,
+                body = excluded.body,
+                due_at_ms = excluded.due_at_ms,
+                fire_at_ms = excluded.fire_at_ms,
+                fired_at_ms = excluded.fired_at_ms,
+                snooze_until_ms = excluded.snooze_until_ms,
+                status = excluded.status,
+                priority = excluded.priority,
+                play_sound = excluded.play_sound,
+                meta_json = excluded.meta_json,
+                updated_at = excluded.updated_at",
+            params![
+                rec.id,
+                rec.plugin_id,
+                rec.note_id,
+                rec.title,
+                rec.body,
+                rec.due_at_ms,
+                rec.fire_at_ms,
+                rec.fired_at_ms,
+                rec.snooze_until_ms,
+                rec.status,
+                rec.priority,
+                if rec.play_sound { 1 } else { 0 },
+                rec.meta_json,
+                now_unix_secs(),
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn reminder_list_for_plugin(&self, plugin_id: &str) -> Vec<PluginReminderRecord> {
+        let Ok(conn) = self.conn.lock() else {
+            return Vec::new();
+        };
+        let Ok(mut stmt) = conn.prepare(
+            "SELECT id, plugin_id, note_id, title, body, due_at_ms, fire_at_ms,
+                    fired_at_ms, snooze_until_ms, status, priority, play_sound, meta_json, updated_at
+             FROM plugin_reminders
+             WHERE plugin_id = ?1
+             ORDER BY fire_at_ms ASC",
+        ) else {
+            return Vec::new();
+        };
+        stmt.query_map(params![plugin_id], Self::map_reminder_row)
+            .ok()
+            .map(|rows| rows.filter_map(Result::ok).collect())
+            .unwrap_or_default()
+    }
+
+    pub fn reminder_list_due(&self, now_ms: i64) -> Vec<PluginReminderRecord> {
+        let Ok(conn) = self.conn.lock() else {
+            return Vec::new();
+        };
+        let Ok(mut stmt) = conn.prepare(
+            "SELECT id, plugin_id, note_id, title, body, due_at_ms, fire_at_ms,
+                    fired_at_ms, snooze_until_ms, status, priority, play_sound, meta_json, updated_at
+             FROM plugin_reminders
+             WHERE (status = 'pending' AND fire_at_ms <= ?1)
+                OR (status = 'snoozed' AND snooze_until_ms IS NOT NULL AND snooze_until_ms <= ?1)
+             ORDER BY fire_at_ms ASC",
+        ) else {
+            return Vec::new();
+        };
+        stmt.query_map(params![now_ms], Self::map_reminder_row)
+            .ok()
+            .map(|rows| rows.filter_map(Result::ok).collect())
+            .unwrap_or_default()
+    }
+
+    pub fn reminder_list_active_alerts(&self) -> Vec<PluginReminderRecord> {
+        let Ok(conn) = self.conn.lock() else {
+            return Vec::new();
+        };
+        let Ok(mut stmt) = conn.prepare(
+            "SELECT id, plugin_id, note_id, title, body, due_at_ms, fire_at_ms,
+                    fired_at_ms, snooze_until_ms, status, priority, play_sound, meta_json, updated_at
+             FROM plugin_reminders
+             WHERE status = 'fired'
+             ORDER BY due_at_ms ASC, fire_at_ms ASC",
+        ) else {
+            return Vec::new();
+        };
+        stmt.query_map([], Self::map_reminder_row)
+            .ok()
+            .map(|rows| rows.filter_map(Result::ok).collect())
+            .unwrap_or_default()
+    }
+
+    pub fn reminder_get(&self, id: &str) -> Option<PluginReminderRecord> {
+        let conn = self.conn.lock().ok()?;
+        conn.query_row(
+            "SELECT id, plugin_id, note_id, title, body, due_at_ms, fire_at_ms,
+                    fired_at_ms, snooze_until_ms, status, priority, play_sound, meta_json, updated_at
+             FROM plugin_reminders WHERE id = ?1",
+            params![id],
+            Self::map_reminder_row,
+        )
+        .optional()
+        .ok()
+        .flatten()
+    }
+
+    pub fn reminder_mark_fired(&self, id: &str, now_ms: i64) {
+        if let Ok(conn) = self.conn.lock() {
+            let _ = conn.execute(
+                "UPDATE plugin_reminders
+                 SET status = 'fired', fired_at_ms = ?2, snooze_until_ms = NULL, updated_at = ?3
+                 WHERE id = ?1",
+                params![id, now_ms, now_unix_secs()],
+            );
+        }
+    }
+
+    pub fn reminder_snooze(&self, id: &str, snooze_until_ms: i64) -> rusqlite::Result<()> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.execute(
+            "UPDATE plugin_reminders
+             SET status = 'snoozed', snooze_until_ms = ?2, updated_at = ?3
+             WHERE id = ?1",
+            params![id, snooze_until_ms, now_unix_secs()],
+        )?;
+        Ok(())
+    }
+
+    pub fn reminder_set_status(&self, id: &str, status: &str) -> rusqlite::Result<()> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.execute(
+            "UPDATE plugin_reminders
+             SET status = ?2, snooze_until_ms = NULL, updated_at = ?3
+             WHERE id = ?1",
+            params![id, status, now_unix_secs()],
+        )?;
+        Ok(())
+    }
+
+    pub fn reminder_delete(&self, plugin_id: &str, id: &str) -> rusqlite::Result<()> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.execute(
+            "DELETE FROM plugin_reminders WHERE plugin_id = ?1 AND id = ?2",
+            params![plugin_id, id],
+        )?;
+        Ok(())
+    }
+
+    pub fn reminder_delete_by_note(&self, plugin_id: &str, note_id: &str) -> rusqlite::Result<()> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.execute(
+            "DELETE FROM plugin_reminders WHERE plugin_id = ?1 AND note_id = ?2",
+            params![plugin_id, note_id],
+        )?;
+        Ok(())
+    }
+
+    fn map_reminder_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<PluginReminderRecord> {
+        Ok(PluginReminderRecord {
+            id: row.get(0)?,
+            plugin_id: row.get(1)?,
+            note_id: row.get(2)?,
+            title: row.get(3)?,
+            body: row.get(4)?,
+            due_at_ms: row.get(5)?,
+            fire_at_ms: row.get(6)?,
+            fired_at_ms: row.get(7)?,
+            snooze_until_ms: row.get(8)?,
+            status: row.get(9)?,
+            priority: row.get(10)?,
+            play_sound: row.get::<_, i64>(11)? != 0,
+            meta_json: row.get(12)?,
+            updated_at: row.get(13)?,
+        })
+    }
+
+    // ==================== Plugin Floating Widgets ====================
+
+    pub fn widget_upsert(&self, rec: &PluginWidgetRecord) -> rusqlite::Result<()> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.execute(
+            "INSERT INTO plugin_widgets (
+                widget_id, plugin_id, entry, title, x, y, width, height,
+                always_on_top, desktop_layer, opacity, collapsed, locked, payload_json, is_open, updated_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
+             ON CONFLICT(widget_id) DO UPDATE SET
+                entry = excluded.entry,
+                title = excluded.title,
+                x = excluded.x,
+                y = excluded.y,
+                width = excluded.width,
+                height = excluded.height,
+                always_on_top = excluded.always_on_top,
+                desktop_layer = excluded.desktop_layer,
+                opacity = excluded.opacity,
+                collapsed = excluded.collapsed,
+                locked = excluded.locked,
+                payload_json = excluded.payload_json,
+                is_open = excluded.is_open,
+                updated_at = excluded.updated_at",
+            params![
+                rec.widget_id,
+                rec.plugin_id,
+                rec.entry,
+                rec.title,
+                rec.x,
+                rec.y,
+                rec.width,
+                rec.height,
+                if rec.always_on_top { 1 } else { 0 },
+                if rec.desktop_layer { 1 } else { 0 },
+                rec.opacity,
+                if rec.collapsed { 1 } else { 0 },
+                if rec.locked { 1 } else { 0 },
+                rec.payload_json,
+                if rec.is_open { 1 } else { 0 },
+                now_unix_secs(),
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn widget_get(&self, widget_id: &str) -> Option<PluginWidgetRecord> {
+        let conn = self.conn.lock().ok()?;
+        conn.query_row(
+            "SELECT widget_id, plugin_id, entry, title, x, y, width, height,
+                    always_on_top, desktop_layer, opacity, collapsed, locked, payload_json, is_open, updated_at
+             FROM plugin_widgets WHERE widget_id = ?1",
+            params![widget_id],
+            Self::map_widget_row,
+        )
+        .optional()
+        .ok()
+        .flatten()
+    }
+
+    pub fn widget_list_for_plugin(&self, plugin_id: &str) -> Vec<PluginWidgetRecord> {
+        let Ok(conn) = self.conn.lock() else {
+            return Vec::new();
+        };
+        let Ok(mut stmt) = conn.prepare(
+            "SELECT widget_id, plugin_id, entry, title, x, y, width, height,
+                    always_on_top, desktop_layer, opacity, collapsed, locked, payload_json, is_open, updated_at
+             FROM plugin_widgets
+             WHERE plugin_id = ?1
+             ORDER BY updated_at DESC",
+        ) else {
+            return Vec::new();
+        };
+        stmt.query_map(params![plugin_id], Self::map_widget_row)
+            .ok()
+            .map(|rows| rows.filter_map(Result::ok).collect())
+            .unwrap_or_default()
+    }
+
+    pub fn widget_list_all_open(&self) -> Vec<PluginWidgetRecord> {
+        let Ok(conn) = self.conn.lock() else {
+            return Vec::new();
+        };
+        let Ok(mut stmt) = conn.prepare(
+            "SELECT widget_id, plugin_id, entry, title, x, y, width, height,
+                    always_on_top, desktop_layer, opacity, collapsed, locked, payload_json, is_open, updated_at
+             FROM plugin_widgets
+             WHERE is_open = 1
+             ORDER BY updated_at ASC",
+        ) else {
+            return Vec::new();
+        };
+        stmt.query_map([], Self::map_widget_row)
+            .ok()
+            .map(|rows| rows.filter_map(Result::ok).collect())
+            .unwrap_or_default()
+    }
+
+    pub fn widget_set_open(&self, widget_id: &str, is_open: bool) {
+        if let Ok(conn) = self.conn.lock() {
+            let _ = conn.execute(
+                "UPDATE plugin_widgets SET is_open = ?2, updated_at = ?3 WHERE widget_id = ?1",
+                params![widget_id, if is_open { 1 } else { 0 }, now_unix_secs()],
+            );
+        }
+    }
+
+    pub fn widget_update_bounds(&self, widget_id: &str, x: i32, y: i32, width: i32, height: i32) {
+        if let Ok(conn) = self.conn.lock() {
+            let _ = conn.execute(
+                "UPDATE plugin_widgets SET x = ?2, y = ?3, width = ?4, height = ?5, updated_at = ?6 WHERE widget_id = ?1",
+                params![widget_id, x, y, width, height, now_unix_secs()],
+            );
+        }
+    }
+
+    fn map_widget_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<PluginWidgetRecord> {
+        Ok(PluginWidgetRecord {
+            widget_id: row.get(0)?,
+            plugin_id: row.get(1)?,
+            entry: row.get(2)?,
+            title: row.get(3)?,
+            x: row.get(4)?,
+            y: row.get(5)?,
+            width: row.get(6)?,
+            height: row.get(7)?,
+            always_on_top: row.get::<_, i64>(8)? != 0,
+            desktop_layer: row.get::<_, i64>(9)? != 0,
+            opacity: row.get(10)?,
+            collapsed: row.get::<_, i64>(11)? != 0,
+            locked: row.get::<_, i64>(12)? != 0,
+            payload_json: row.get(13)?,
+            is_open: row.get::<_, i64>(14)? != 0,
+            updated_at: row.get(15)?,
+        })
     }
 }
