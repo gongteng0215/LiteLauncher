@@ -124,7 +124,7 @@
     "litesnapTranslateSave": "Save Translate Config",
     "litesnapTranslateSaved": "Translate config saved",
     "shortcut": "Global Shortcut",
-    "shortcutDesc": "Defaults to Ctrl+Space during dev; will switch to Alt+Space at release",
+    "shortcutDesc": "Defaults to Alt+Space (falls back to Ctrl+Space if occupied)",
     "shortcutUnbound": "Unregistered",
     "customPins": "Custom Pins",
     "customPinsDesc": "Uses native IFileOpenDialog (FOS_NODEREFERENCELINKS) to preserve original .lnk identity & arguments",

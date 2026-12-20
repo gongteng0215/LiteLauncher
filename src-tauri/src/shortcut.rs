@@ -3,17 +3,17 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 use crate::{litesnap, window};
 
-// TODO(release): swap back to Alt+Space as primary once Rust edition replaces Electron.
+// Match original LiteLauncher defaults (Alt+Space, F1, F3, Ctrl+Shift+T) with safe fallbacks.
 const LAUNCHER_FALLBACKS: &[&str] = &[
-    "Ctrl+Space",
     "Alt+Space",
+    "Ctrl+Space",
     "Alt+Shift+Space",
     "Ctrl+Alt+Space",
 ];
 
-// Avoid colliding with old Electron LiteLauncher's F1/F3 during parallel dev.
-const CAPTURE_FALLBACKS: &[&str] = &["Ctrl+Shift+A", "Alt+A", "F1"];
-const PIN_FALLBACKS: &[&str] = &["Ctrl+Shift+P", "Shift+F3", "F3"];
+const CAPTURE_FALLBACKS: &[&str] = &["F1", "Ctrl+Shift+A", "Alt+A"];
+const PIN_FALLBACKS: &[&str] = &["F3", "Ctrl+Shift+P", "Shift+F3"];
+const CLICK_THROUGH_FALLBACKS: &[&str] = &["Ctrl+Shift+T"];
 
 #[derive(Debug, Clone, Default)]
 pub struct RegisteredShortcuts {
@@ -72,6 +72,13 @@ pub fn register_all_shortcuts(app: &AppHandle) -> RegisteredShortcuts {
     let pin = register_first(app, &pin_candidates, |app_handle| {
         let snap = app_handle.state::<litesnap::LiteSnapState>();
         let _ = litesnap::pin_from_clipboard(&snap);
+    });
+
+    let click_through_candidates: Vec<String> =
+        CLICK_THROUGH_FALLBACKS.iter().map(|s| s.to_string()).collect();
+    let _ = register_first(app, &click_through_candidates, |app_handle| {
+        let snap = app_handle.state::<litesnap::LiteSnapState>();
+        snap.pins.toggle_click_through();
     });
 
     RegisteredShortcuts {

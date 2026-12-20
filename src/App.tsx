@@ -79,7 +79,7 @@ export default function App() {
     ...DEFAULT_SETTINGS,
     locale: normalizeLocale(navigator.language),
   }));
-  const [shortcut, setShortcut] = useState<string | null>("Ctrl+Space");
+  const [shortcut, setShortcut] = useState<string | null>("Alt+Space");
   const [captureShortcut, setCaptureShortcut] = useState<string | null>(null);
   const [everythingRunning, setEverythingRunning] = useState(false);
   const [isDebugBuild, setIsDebugBuild] = useState(false);
