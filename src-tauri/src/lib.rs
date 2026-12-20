@@ -9,6 +9,7 @@ mod icons;
 mod litesnap;
 mod plugins;
 mod providers;
+mod reminders;
 mod search;
 mod settings;
 mod shortcut;
@@ -16,6 +17,7 @@ mod system_tools;
 mod translate;
 mod tray;
 mod types;
+mod widgets;
 mod window;
 mod windows_list;
 
@@ -30,7 +32,7 @@ use std::{
 
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use catalog::IndexedEntry;
-use db::Database;
+use db::{Database, PluginReminderRecord, PluginWidgetRecord};
 use i18n::Locale;
 use icons::IconCache;
 use litesnap::{
@@ -1406,6 +1408,7 @@ fn plugins_uninstall(
     state: State<'_, AppState>,
     plugin_id: String,
 ) -> Result<(), String> {
+    widgets::close_plugin_widgets(&app, &state.db, &plugin_id);
     state.plugins.uninstall(&state.db, &plugin_id)?;
     let _ = state.db.unpin_item(&format!("ext:{}", plugin_id));
     let _ = app.emit("launcher:plugins-updated", ());
@@ -1521,6 +1524,139 @@ fn plugins_open_dir(state: State<'_, AppState>) -> Result<(), String> {
     executor::open_target(&dir)
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WidgetContextResponse {
+    widget: PluginWidgetRecord,
+    bundle: PluginBundle,
+    locale: String,
+    settings: AppSettings,
+}
+
+#[tauri::command]
+fn widgets_get_context(
+    state: State<'_, AppState>,
+    widget_id: String,
+) -> Result<WidgetContextResponse, String> {
+    let widget = state
+        .db
+        .widget_get(&widget_id)
+        .ok_or_else(|| format!("Widget not found: {}", widget_id))?;
+    let bundle = state
+        .plugins
+        .load_bundle_entry(&widget.plugin_id, Some(&widget.entry))?;
+    let locale = state.current_locale();
+    let settings = AppSettings::load(&state.db, locale);
+    Ok(WidgetContextResponse {
+        widget,
+        bundle,
+        locale: locale.code().to_string(),
+        settings,
+    })
+}
+
+#[tauri::command]
+fn widgets_update(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    widget_id: String,
+    patch: serde_json::Value,
+) -> Result<PluginWidgetRecord, String> {
+    widgets::update_widget(&app, &state.db, &widget_id, &patch)
+}
+
+#[tauri::command]
+fn widgets_close(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    widget_id: String,
+) -> Result<(), String> {
+    widgets::close_widget(&app, &state.db, &widget_id)
+}
+
+#[tauri::command]
+fn widgets_open_main_plugin(
+    app: AppHandle,
+    plugin_id: String,
+    note_id: Option<String>,
+) -> Result<(), String> {
+    window::show_main_window(&app);
+    let _ = app.emit(
+        "launcher:open-plugin",
+        serde_json::json!({ "pluginId": plugin_id, "noteId": note_id.unwrap_or_default() }),
+    );
+    Ok(())
+}
+
+#[tauri::command]
+fn reminders_get_active(state: State<'_, AppState>) -> Vec<PluginReminderRecord> {
+    state.db.reminder_list_active_alerts()
+}
+
+#[tauri::command]
+fn reminders_snooze(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    minutes: i64,
+) -> Result<(), String> {
+    let until = db::now_unix_ms() + minutes.clamp(1, 60 * 24 * 30) * 60_000;
+    state
+        .db
+        .reminder_snooze(&id, until)
+        .map_err(|e| e.to_string())?;
+    let remaining = state.db.reminder_list_active_alerts();
+    if remaining.is_empty() {
+        reminders::hide_alert_window(&app);
+    }
+    let _ = app.emit("reminders:updated", serde_json::json!({ "playSound": false }));
+    let _ = app.emit("plugins:data-changed", serde_json::json!({ "source": "reminders" }));
+    Ok(())
+}
+
+#[tauri::command]
+fn reminders_complete(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<(), String> {
+    state
+        .db
+        .reminder_set_status(&id, "done")
+        .map_err(|e| e.to_string())?;
+    let remaining = state.db.reminder_list_active_alerts();
+    if remaining.is_empty() {
+        reminders::hide_alert_window(&app);
+    }
+    let _ = app.emit("reminders:updated", serde_json::json!({ "playSound": false }));
+    let _ = app.emit("plugins:data-changed", serde_json::json!({ "source": "reminders" }));
+    Ok(())
+}
+
+#[tauri::command]
+fn reminders_dismiss(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<(), String> {
+    state
+        .db
+        .reminder_set_status(&id, "dismissed")
+        .map_err(|e| e.to_string())?;
+    let remaining = state.db.reminder_list_active_alerts();
+    if remaining.is_empty() {
+        reminders::hide_alert_window(&app);
+    }
+    let _ = app.emit("reminders:updated", serde_json::json!({ "playSound": false }));
+    let _ = app.emit("plugins:data-changed", serde_json::json!({ "source": "reminders" }));
+    Ok(())
+}
+
+#[tauri::command]
+fn reminders_close_alert(app: AppHandle) {
+    reminders::hide_alert_window(&app);
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -1552,6 +1688,10 @@ pub fn run() {
                 .collect();
             let usage_map = db.load_usage_map();
 
+            let db_for_reminders = Arc::clone(&db);
+            let db_for_widgets = Arc::clone(&db);
+            let plugins_for_widgets = Arc::clone(&plugins);
+
             app.manage(AppState {
                 db,
                 providers: Arc::new(ProviderRegistry::with_defaults()),
@@ -1574,11 +1714,16 @@ pub fn run() {
             app.state::<WindowState>().mark_shown();
 
             spawn_reindex(handle.clone());
-            // Pre-warm the hidden LiteSnap overlay WebView after startup so Ctrl+Shift+A is instant.
+            // Start background reminder scheduler for plugin DDL/schedule alerts.
+            reminders::spawn_scheduler(handle.clone(), db_for_reminders);
+
+            // Pre-warm LiteSnap overlay & restore pinned desktop plugin widgets after startup.
             let prewarm_handle = handle.clone();
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_millis(500));
                 litesnap::prewarm_overlay(&prewarm_handle);
+                std::thread::sleep(std::time::Duration::from_millis(250));
+                widgets::restore_open_widgets(&prewarm_handle, &db_for_widgets, &plugins_for_widgets);
             });
             Ok(())
         })
@@ -1595,6 +1740,26 @@ pub fn run() {
                     api.prevent_close();
                     let app = win.app_handle();
                     app.state::<LiteSnapState>().long_capture.cancel(app);
+                }
+                return;
+            }
+            if win.label() == reminders::REMINDER_WINDOW_LABEL {
+                if let WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    reminders::hide_alert_window(win.app_handle());
+                }
+                return;
+            }
+            if widgets::is_widget_label(win.label()) {
+                match event {
+                    WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
+                        let app = win.app_handle();
+                        if let Some(wv) = app.get_webview_window(win.label()) {
+                            let state = app.state::<AppState>();
+                            widgets::persist_window_bounds(&state.db, &wv);
+                        }
+                    }
+                    _ => {}
                 }
                 return;
             }
@@ -1676,6 +1841,15 @@ pub fn run() {
             plugins_get_registry_config,
             plugins_set_registry_config,
             plugins_open_dir,
+            widgets_get_context,
+            widgets_update,
+            widgets_close,
+            widgets_open_main_plugin,
+            reminders_get_active,
+            reminders_snooze,
+            reminders_complete,
+            reminders_dismiss,
+            reminders_close_alert,
         ])
         .run(tauri::generate_context!())
         .expect("error while running LiteLauncher Air");

@@ -13,14 +13,15 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 
 use crate::{
-    db::Database,
+    db::{now_unix_ms, Database, PluginReminderRecord},
     executor, file_picker,
     i18n::Locale,
-    system_tools,
+    reminders, system_tools,
     types::{ItemType, LaunchItem},
+    widgets,
 };
 
 pub const GITHUB_RAW_PLUGINS_BASE: &str =
@@ -281,10 +282,22 @@ impl PluginManager {
     }
 
     pub fn load_bundle(&self, plugin_id: &str) -> Result<PluginBundle, String> {
+        self.load_bundle_entry(plugin_id, None)
+    }
+
+    pub fn load_bundle_entry(
+        &self,
+        plugin_id: &str,
+        entry_override: Option<&str>,
+    ) -> Result<PluginBundle, String> {
         let info = self
             .get_installed(plugin_id)
             .ok_or_else(|| format!("Plugin not installed: {}", plugin_id))?;
-        let entry_rel = sanitize_relative_path(&info.manifest.entry)?;
+        let entry_raw = entry_override
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&info.manifest.entry);
+        let entry_rel = sanitize_relative_path(entry_raw)?;
         let entry_path = Path::new(&info.dir).join(&entry_rel);
         let html = std::fs::read_to_string(&entry_path)
             .map_err(|e| format!("Failed to read plugin entry {}: {}", entry_rel, e))?;
@@ -623,6 +636,10 @@ impl PluginManager {
                     .ok_or("missing 'value'")?;
                 db.plugin_kv_set(plugin_id, key, value)
                     .map_err(|e| e.to_string())?;
+                let _ = app.emit(
+                    "plugins:data-changed",
+                    json!({ "pluginId": plugin_id, "key": key, "source": "storage" }),
+                );
                 Ok(json!(true))
             }
             "storage.remove" => {
@@ -633,6 +650,10 @@ impl PluginManager {
                     .ok_or("missing 'key'")?;
                 db.plugin_kv_remove(plugin_id, key)
                     .map_err(|e| e.to_string())?;
+                let _ = app.emit(
+                    "plugins:data-changed",
+                    json!({ "pluginId": plugin_id, "key": key, "source": "storage" }),
+                );
                 Ok(json!(true))
             }
             "system.openUrl" => {
@@ -809,6 +830,244 @@ impl PluginManager {
                     .ok_or("missing 'path'")?;
                 let result = system_tools::hash_file(path)?;
                 serde_json::to_value(result).map_err(|e| e.to_string())
+            }
+            // ==================== SDK v1.1: Background Reminders ====================
+            "reminders.list" => {
+                require("reminders")?;
+                let list = db.reminder_list_for_plugin(plugin_id);
+                serde_json::to_value(list).map_err(|e| e.to_string())
+            }
+            "reminders.upsert" => {
+                require("reminders")?;
+                let id = params
+                    .get("id")
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or("missing 'id'")?
+                    .to_string();
+                let title = params
+                    .get("title")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("提醒")
+                    .to_string();
+                let fire_at_ms = params
+                    .get("fireAtMs")
+                    .and_then(|v| v.as_i64())
+                    .ok_or("missing 'fireAtMs'")?;
+                let existing = db.reminder_get(&id);
+                let rec = PluginReminderRecord {
+                    id,
+                    plugin_id: plugin_id.to_string(),
+                    note_id: params
+                        .get("noteId")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string(),
+                    title,
+                    body: params
+                        .get("body")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string(),
+                    due_at_ms: params
+                        .get("dueAtMs")
+                        .and_then(|v| v.as_i64())
+                        .unwrap_or(fire_at_ms),
+                    fire_at_ms,
+                    fired_at_ms: existing.as_ref().and_then(|e| e.fired_at_ms),
+                    snooze_until_ms: existing.as_ref().and_then(|e| e.snooze_until_ms),
+                    status: params
+                        .get("status")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.to_string())
+                        .or_else(|| {
+                            existing.as_ref().and_then(|e| {
+                                if e.fire_at_ms == fire_at_ms {
+                                    Some(e.status.clone())
+                                } else {
+                                    None
+                                }
+                            })
+                        })
+                        .unwrap_or_else(|| "pending".to_string()),
+                    priority: params
+                        .get("priority")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("normal")
+                        .to_string(),
+                    play_sound: params
+                        .get("playSound")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(true),
+                    meta_json: params
+                        .get("meta")
+                        .map(|v| v.to_string())
+                        .unwrap_or_else(|| "{}".to_string()),
+                    updated_at: 0,
+                };
+                db.reminder_upsert(&rec).map_err(|e| e.to_string())?;
+                let _ = app.emit(
+                    "plugins:data-changed",
+                    json!({ "pluginId": plugin_id, "source": "reminders" }),
+                );
+                serde_json::to_value(rec).map_err(|e| e.to_string())
+            }
+            "reminders.remove" => {
+                require("reminders")?;
+                let id = params
+                    .get("id")
+                    .and_then(|v| v.as_str())
+                    .ok_or("missing 'id'")?;
+                db.reminder_delete(plugin_id, id)
+                    .map_err(|e| e.to_string())?;
+                let _ = app.emit(
+                    "plugins:data-changed",
+                    json!({ "pluginId": plugin_id, "source": "reminders" }),
+                );
+                Ok(json!(true))
+            }
+            "reminders.removeByNote" => {
+                require("reminders")?;
+                let note_id = params
+                    .get("noteId")
+                    .and_then(|v| v.as_str())
+                    .ok_or("missing 'noteId'")?;
+                db.reminder_delete_by_note(plugin_id, note_id)
+                    .map_err(|e| e.to_string())?;
+                let _ = app.emit(
+                    "plugins:data-changed",
+                    json!({ "pluginId": plugin_id, "source": "reminders" }),
+                );
+                Ok(json!(true))
+            }
+            "reminders.snooze" => {
+                require("reminders")?;
+                let id = params
+                    .get("id")
+                    .and_then(|v| v.as_str())
+                    .ok_or("missing 'id'")?;
+                let snooze_until_ms = params
+                    .get("snoozeUntilMs")
+                    .and_then(|v| v.as_i64())
+                    .unwrap_or_else(|| {
+                        let mins = params
+                            .get("minutes")
+                            .and_then(|v| v.as_i64())
+                            .unwrap_or(15)
+                            .clamp(1, 60 * 24 * 30);
+                        now_unix_ms() + mins * 60_000
+                    });
+                db.reminder_snooze(id, snooze_until_ms)
+                    .map_err(|e| e.to_string())?;
+                let _ = app.emit("reminders:updated", json!({ "playSound": false }));
+                let _ = app.emit(
+                    "plugins:data-changed",
+                    json!({ "pluginId": plugin_id, "source": "reminders" }),
+                );
+                Ok(json!(true))
+            }
+            "reminders.complete" => {
+                require("reminders")?;
+                let id = params
+                    .get("id")
+                    .and_then(|v| v.as_str())
+                    .ok_or("missing 'id'")?;
+                db.reminder_set_status(id, "done")
+                    .map_err(|e| e.to_string())?;
+                let _ = app.emit("reminders:updated", json!({ "playSound": false }));
+                let _ = app.emit(
+                    "plugins:data-changed",
+                    json!({ "pluginId": plugin_id, "source": "reminders" }),
+                );
+                Ok(json!(true))
+            }
+            "reminders.test" => {
+                require("reminders")?;
+                let now_ms = now_unix_ms();
+                let rec = PluginReminderRecord {
+                    id: format!("test-{}", now_ms),
+                    plugin_id: plugin_id.to_string(),
+                    note_id: params
+                        .get("noteId")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string(),
+                    title: params
+                        .get("title")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("论文排期提醒测试")
+                        .to_string(),
+                    body: params
+                        .get("body")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("这是一条即时测试提醒，确认右下角弹窗与提示音正常工作。")
+                        .to_string(),
+                    due_at_ms: params
+                        .get("dueAtMs")
+                        .and_then(|v| v.as_i64())
+                        .unwrap_or(now_ms + 3600_000),
+                    fire_at_ms: now_ms,
+                    fired_at_ms: Some(now_ms),
+                    snooze_until_ms: None,
+                    status: "fired".to_string(),
+                    priority: params
+                        .get("priority")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("urgent")
+                        .to_string(),
+                    play_sound: params
+                        .get("playSound")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(true),
+                    meta_json: json!({ "isTest": true }).to_string(),
+                    updated_at: 0,
+                };
+                let fired = reminders::trigger_immediate_alert(app, db, rec)?;
+                serde_json::to_value(fired).map_err(|e| e.to_string())
+            }
+            // ==================== SDK v1.1: Floating Desktop Widgets ====================
+            "widgets.list" => {
+                require("window.float")?;
+                let list = db.widget_list_for_plugin(plugin_id);
+                serde_json::to_value(list).map_err(|e| e.to_string())
+            }
+            "widgets.open" => {
+                require("window.float")?;
+                let rec = widgets::open_widget(app, db, plugin_id, &params)?;
+                serde_json::to_value(rec).map_err(|e| e.to_string())
+            }
+            "widgets.update" => {
+                require("window.float")?;
+                let widget_id = params
+                    .get("widgetId")
+                    .and_then(|v| v.as_str())
+                    .ok_or("missing 'widgetId'")?;
+                let patch = params.get("patch").unwrap_or(&params);
+                let rec = widgets::update_widget(app, db, widget_id, patch)?;
+                serde_json::to_value(rec).map_err(|e| e.to_string())
+            }
+            "widgets.close" => {
+                require("window.float")?;
+                let widget_id = params
+                    .get("widgetId")
+                    .and_then(|v| v.as_str())
+                    .ok_or("missing 'widgetId'")?;
+                widgets::close_widget(app, db, widget_id)?;
+                Ok(json!(true))
+            }
+            "widgets.openMainPlugin" => {
+                require("window.float")?;
+                let note_id = params
+                    .get("noteId")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                crate::window::show_main_window(app);
+                let _ = app.emit(
+                    "launcher:open-plugin",
+                    json!({ "pluginId": plugin_id, "noteId": note_id }),
+                );
+                Ok(json!(true))
             }
             other => Err(format!("Unknown LiteAir RPC method: {}", other)),
         }
