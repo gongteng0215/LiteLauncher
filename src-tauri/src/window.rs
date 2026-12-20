@@ -64,9 +64,50 @@ pub fn show_main_window(app: &AppHandle) {
 
 pub fn hide_main_window(app: &AppHandle) {
     if let Some(win) = app.get_webview_window(MAIN_WINDOW_LABEL) {
+        #[cfg(windows)]
+        dismiss_native_tooltips(&win);
         let _ = win.hide();
     }
     let _ = app.emit("launcher:hidden", ());
+}
+
+#[cfg(windows)]
+fn dismiss_native_tooltips(win: &tauri::WebviewWindow) {
+    use windows::{
+        core::BOOL,
+        Win32::{
+            Foundation::{HWND, LPARAM, WPARAM},
+            UI::WindowsAndMessaging::{
+                EnumWindows, GetClassNameW, GetWindowThreadProcessId, IsWindowVisible, PostMessageW,
+                ShowWindow, SW_HIDE, WM_CANCELMODE,
+            },
+        },
+    };
+    if let Ok(hwnd_raw) = win.hwnd() {
+        let hwnd = HWND(hwnd_raw.0);
+        unsafe {
+            let _ = PostMessageW(Some(hwnd), WM_CANCELMODE, WPARAM(0), LPARAM(0));
+            let mut my_pid = 0u32;
+            GetWindowThreadProcessId(hwnd, Some(&mut my_pid));
+            unsafe extern "system" fn hide_proc_tooltips(w: HWND, lp: LPARAM) -> BOOL {
+                let target_pid = lp.0 as u32;
+                let mut pid = 0u32;
+                GetWindowThreadProcessId(w, Some(&mut pid));
+                if pid == target_pid && IsWindowVisible(w).as_bool() {
+                    let mut cls = [0u16; 64];
+                    let len = GetClassNameW(w, &mut cls);
+                    if len > 0 {
+                        let name = String::from_utf16_lossy(&cls[..len as usize]);
+                        if name.eq_ignore_ascii_case("tooltips_class32") {
+                            let _ = ShowWindow(w, SW_HIDE);
+                        }
+                    }
+                }
+                BOOL(1)
+            }
+            let _ = EnumWindows(Some(hide_proc_tooltips), LPARAM(my_pid as isize));
+        }
+    }
 }
 
 pub fn toggle_main_window(app: &AppHandle) {

@@ -9,7 +9,7 @@
     "zh-CN": "专为论文多阶段排期与桌面常驻打造的便利贴：支持 AoE 时区倒计时、总览墙/单卡贴桌面、置顶/贴桌面底层、透明度与后台多级弹窗提醒",
     "en-US": "Desktop sticky notes & paper deadline tracker with AoE countdowns, floating desktop pins, opacity/collapse & background popup reminders"
   },
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "LiteLauncher",
   "category": "productivity",
   "keywords": [
