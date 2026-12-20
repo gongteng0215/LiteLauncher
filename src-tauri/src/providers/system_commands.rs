@@ -11,31 +11,58 @@ impl CommandProvider for SystemCommandsProvider {
     }
 
     fn catalog_items(&self, locale: Locale) -> Vec<LaunchItem> {
-        let (settings_t, settings_s, reindex_t, reindex_s, lang_t, lang_s, quit_t, quit_s) =
-            match locale {
-                Locale::ZhCn => (
-                    "打开设置中心",
-                    "外观主题、语言、搜索、置顶、开机自启与错误日志",
-                    "重建应用索引",
-                    "重新扫描开始菜单与桌面快捷方式",
-                    "切换界面语言 (中文 / English)",
-                    "即时切换中英文显示与托盘菜单",
-                    "退出 LiteLauncher",
-                    "完全关闭启动器与后台托盘",
-                ),
-                Locale::EnUs => (
-                    "Open Settings",
-                    "Appearance, language, search, pins, autostart, and error logs",
-                    "Rebuild App Index",
-                    "Rescan Start Menu and Desktop shortcuts",
-                    "Switch Language (English / 中文)",
-                    "Toggle UI and tray language immediately",
-                    "Quit LiteLauncher",
-                    "Exit launcher and background tray",
-                ),
-            };
+        let (
+            market_t,
+            market_s,
+            settings_t,
+            settings_s,
+            reindex_t,
+            reindex_s,
+            lang_t,
+            lang_s,
+            quit_t,
+            quit_s,
+        ) = match locale {
+            Locale::ZhCn => (
+                "插件市场",
+                "从 GitHub 浏览、安装、管理或导入本地插件",
+                "打开设置中心",
+                "外观主题、语言、搜索、置顶、开机自启与错误日志",
+                "重建应用索引",
+                "重新扫描开始菜单与桌面快捷方式",
+                "切换界面语言 (中文 / English)",
+                "即时切换中英文显示与托盘菜单",
+                "退出 LiteLauncher Air",
+                "完全关闭启动器与后台托盘",
+            ),
+            Locale::EnUs => (
+                "Plugin Marketplace",
+                "Browse, install, manage GitHub plugins or load local folders",
+                "Open Settings",
+                "Appearance, language, search, pins, autostart, and error logs",
+                "Rebuild App Index",
+                "Rescan Start Menu and Desktop shortcuts",
+                "Switch Language (English / 中文)",
+                "Toggle UI and tray language immediately",
+                "Quit LiteLauncher Air",
+                "Exit launcher and background tray",
+            ),
+        };
 
         vec![
+            LaunchItem {
+                id: "cmd:marketplace".to_string(),
+                title: market_t.to_string(),
+                subtitle: market_s.to_string(),
+                target: "command:system:marketplace".to_string(),
+                item_type: ItemType::Command,
+                keywords: "plugin marketplace store extensions 插件 市场 扩展 工具 cj sc".to_string(),
+                pinned: false,
+                provider_id: self.id().to_string(),
+                score: 0,
+                copy_value: None,
+                icon_path: None,
+            },
             LaunchItem {
                 id: "cmd:settings".to_string(),
                 title: settings_t.to_string(),

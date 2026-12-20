@@ -7,10 +7,12 @@ mod file_picker;
 mod i18n;
 mod icons;
 mod litesnap;
+mod plugins;
 mod providers;
 mod search;
 mod settings;
 mod shortcut;
+mod system_tools;
 mod translate;
 mod tray;
 mod types;
@@ -38,6 +40,7 @@ use litesnap::{
     ocr::OcrResult,
     LiteSnapState, LiteSnapStatus,
 };
+use plugins::{InstalledPluginInfo, MarketplaceResponse, PluginBundle, PluginManager};
 use providers::ProviderRegistry;
 use search::SearchScope;
 use serde::Serialize;
@@ -54,6 +57,7 @@ use window::WindowState;
 struct AppState {
     db: Arc<Database>,
     providers: Arc<ProviderRegistry>,
+    plugins: Arc<PluginManager>,
     catalog: Arc<RwLock<Vec<IndexedEntry>>>,
     usage: Arc<RwLock<HashMap<String, UsageRecord>>>,
     icons: Arc<IconCache>,
@@ -72,6 +76,9 @@ impl AppState {
         let mut entries = self.catalog.read().map(|g| g.clone()).unwrap_or_default();
         let disabled = self.db.get_disabled_plugins();
         for item in self.providers.catalog_items(locale, &disabled) {
+            entries.push(IndexedEntry::from_item(item));
+        }
+        for item in self.plugins.launch_items(locale) {
             entries.push(IndexedEntry::from_item(item));
         }
         entries
@@ -296,6 +303,7 @@ async fn search_items(
     let locale = state.current_locale();
     let db = Arc::clone(&state.db);
     let providers = Arc::clone(&state.providers);
+    let plugins = Arc::clone(&state.plugins);
     let catalog = Arc::clone(&state.catalog);
     let usage = Arc::clone(&state.usage);
     let latest_search_id = Arc::clone(&state.latest_search_id);
@@ -309,6 +317,9 @@ async fn search_items(
         let mut entries = catalog.read().map(|g| g.clone()).unwrap_or_default();
         let total_indexed = entries.len();
         for item in providers.catalog_items(locale, &disabled) {
+            entries.push(IndexedEntry::from_item(item));
+        }
+        for item in plugins.launch_items(locale) {
             entries.push(IndexedEntry::from_item(item));
         }
 
@@ -450,6 +461,8 @@ async fn pick_and_pin_custom(
             ok: true,
             hide: false,
             open_settings: false,
+            open_marketplace: false,
+            open_plugin_id: None,
             message_key: None,
             message_detail: None,
         });
@@ -1201,8 +1214,14 @@ fn execute_action(
         };
     }
 
+    if let Some(plugin_id) = item.target.strip_prefix("command:plugin:open:") {
+        record_exec(&app, &state, &item, query.as_deref());
+        return ExecuteResponse::ok_open_plugin(plugin_id);
+    }
+
     if let Some(sys_cmd) = item.target.strip_prefix("command:system:") {
         match sys_cmd {
+            "marketplace" => return ExecuteResponse::ok_open_marketplace(),
             "settings" => return ExecuteResponse::ok_open_settings(),
             "reindex" => {
                 spawn_reindex(app);
@@ -1279,6 +1298,213 @@ fn record_exec(
     }
 }
 
+#[tauri::command]
+fn plugins_list_installed(state: State<'_, AppState>) -> Vec<InstalledPluginInfo> {
+    state.plugins.list_installed()
+}
+
+#[tauri::command]
+async fn plugins_fetch_marketplace(
+    state: State<'_, AppState>,
+    source_mode: Option<String>,
+    custom_url: Option<String>,
+) -> Result<MarketplaceResponse, String> {
+    let plugins = Arc::clone(&state.plugins);
+    let mode = source_mode
+        .or_else(|| state.db.get_setting("plugin_registry_mode"))
+        .unwrap_or_else(|| "auto".to_string());
+    let custom = custom_url.or_else(|| state.db.get_setting("plugin_registry_custom_url"));
+    tauri::async_runtime::spawn_blocking(move || plugins.fetch_marketplace(&mode, custom.as_deref()))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn plugins_install_marketplace(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    plugin_id: String,
+    source_mode: Option<String>,
+    custom_url: Option<String>,
+) -> Result<InstalledPluginInfo, String> {
+    let plugins = Arc::clone(&state.plugins);
+    let db = Arc::clone(&state.db);
+    let mode = source_mode
+        .or_else(|| state.db.get_setting("plugin_registry_mode"))
+        .unwrap_or_else(|| "auto".to_string());
+    let custom = custom_url.or_else(|| state.db.get_setting("plugin_registry_custom_url"));
+    let installed = tauri::async_runtime::spawn_blocking(move || {
+        plugins.install_from_marketplace(&plugin_id, &mode, custom.as_deref())
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    match installed {
+        Ok(info) => {
+            let _ = app.emit("launcher:plugins-updated", ());
+            Ok(info)
+        }
+        Err(e) => {
+            db.log_error("plugins", "marketplace install failed", Some(&e));
+            Err(e)
+        }
+    }
+}
+
+#[tauri::command]
+async fn plugins_install_local(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    win_state: State<'_, WindowState>,
+) -> Result<Option<InstalledPluginInfo>, String> {
+    let title = match state.current_locale() {
+        Locale::ZhCn => "选择包含 plugin.json 的插件文件夹",
+        Locale::EnUs => "Select plugin folder containing plugin.json",
+    }
+    .to_string();
+    #[cfg(windows)]
+    let parent_hwnd = app
+        .get_webview_window(window::MAIN_WINDOW_LABEL)
+        .and_then(|w| w.hwnd().ok())
+        .map(|h| h.0 as isize);
+    #[cfg(not(windows))]
+    let parent_hwnd = None;
+
+    win_state.set_auto_hide_suspended(true);
+    let _guard = AutoHideGuard(&win_state);
+
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        file_picker::pick_path(&title, true, parent_hwnd)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+
+    window::show_main_window(&app);
+    let Some(dir) = picked else {
+        return Ok(None);
+    };
+    let info = state.plugins.install_from_local_dir(&dir)?;
+    let _ = app.emit("launcher:plugins-updated", ());
+    Ok(Some(info))
+}
+
+#[tauri::command]
+fn plugins_uninstall(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    plugin_id: String,
+) -> Result<(), String> {
+    state.plugins.uninstall(&state.db, &plugin_id)?;
+    let _ = state.db.unpin_item(&format!("ext:{}", plugin_id));
+    let _ = app.emit("launcher:plugins-updated", ());
+    let _ = app.emit("launcher:home-updated", ());
+    Ok(())
+}
+
+#[tauri::command]
+async fn plugins_export_template(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    win_state: State<'_, WindowState>,
+) -> Result<Option<String>, String> {
+    let title = match state.current_locale() {
+        Locale::ZhCn => "选择导出插件开发模板的目标文件夹",
+        Locale::EnUs => "Select folder to export starter plugin template",
+    }
+    .to_string();
+    #[cfg(windows)]
+    let parent_hwnd = app
+        .get_webview_window(window::MAIN_WINDOW_LABEL)
+        .and_then(|w| w.hwnd().ok())
+        .map(|h| h.0 as isize);
+    #[cfg(not(windows))]
+    let parent_hwnd = None;
+
+    win_state.set_auto_hide_suspended(true);
+    let _guard = AutoHideGuard(&win_state);
+
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        file_picker::pick_path(&title, true, parent_hwnd)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+
+    window::show_main_window(&app);
+    let Some(dir) = picked else {
+        return Ok(None);
+    };
+    let created = state.plugins.export_starter_template(&dir)?;
+    Ok(Some(created))
+}
+
+#[tauri::command]
+fn plugins_load_bundle(state: State<'_, AppState>, plugin_id: String) -> Result<PluginBundle, String> {
+    state.plugins.load_bundle(&plugin_id)
+}
+
+#[tauri::command]
+async fn plugins_rpc(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    win_state: State<'_, WindowState>,
+    plugin_id: String,
+    method: String,
+    params: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let plugins = Arc::clone(&state.plugins);
+    let db = Arc::clone(&state.db);
+    let is_picker = method == "system.pickFile";
+    if is_picker {
+        win_state.set_auto_hide_suspended(true);
+    }
+    let handle = app.clone();
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        plugins.execute_rpc(&handle, &db, &plugin_id, &method, params)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    if is_picker {
+        win_state.set_auto_hide_suspended(false);
+        window::show_main_window(&app);
+    }
+    res
+}
+
+#[tauri::command]
+fn plugins_get_registry_config(state: State<'_, AppState>) -> (String, String) {
+    let mode = state
+        .db
+        .get_setting("plugin_registry_mode")
+        .unwrap_or_else(|| "auto".to_string());
+    let custom = state
+        .db
+        .get_setting("plugin_registry_custom_url")
+        .unwrap_or_default();
+    (mode, custom)
+}
+
+#[tauri::command]
+fn plugins_set_registry_config(
+    state: State<'_, AppState>,
+    source_mode: String,
+    custom_url: String,
+) -> Result<(), String> {
+    state
+        .db
+        .set_setting("plugin_registry_mode", &source_mode)
+        .map_err(|e| e.to_string())?;
+    state
+        .db
+        .set_setting("plugin_registry_custom_url", custom_url.trim())
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+fn plugins_open_dir(state: State<'_, AppState>) -> Result<(), String> {
+    let dir = state.plugins.plugins_dir().to_string_lossy().to_string();
+    executor::open_target(&dir)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -1290,12 +1516,13 @@ pub fn run() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .setup(move |app| {
             let handle = app.handle();
-            let db_path = handle
+            let app_data_dir = handle
                 .path()
                 .app_data_dir()
-                .expect("failed to resolve app data dir")
-                .join("litelauncher-air.db");
+                .expect("failed to resolve app data dir");
+            let db_path = app_data_dir.join("litelauncher-air.db");
             let db = Arc::new(Database::open(&db_path).expect("failed to open sqlite database"));
+            let plugins = Arc::new(PluginManager::open(&app_data_dir));
 
             let initial_locale = db
                 .get_setting("locale")
@@ -1312,6 +1539,7 @@ pub fn run() {
             app.manage(AppState {
                 db,
                 providers: Arc::new(ProviderRegistry::with_defaults()),
+                plugins,
                 catalog: Arc::new(RwLock::new(cached_catalog)),
                 usage: Arc::new(RwLock::new(usage_map)),
                 icons: Arc::new(IconCache::default()),
@@ -1420,6 +1648,17 @@ pub fn run() {
             litesnap_set_tool_widths,
             litesnap_get_status,
             litesnap_pick_save_dir,
+            plugins_list_installed,
+            plugins_fetch_marketplace,
+            plugins_install_marketplace,
+            plugins_install_local,
+            plugins_uninstall,
+            plugins_export_template,
+            plugins_load_bundle,
+            plugins_rpc,
+            plugins_get_registry_config,
+            plugins_set_registry_config,
+            plugins_open_dir,
         ])
         .run(tauri::generate_context!())
         .expect("error while running LiteLauncher Air");

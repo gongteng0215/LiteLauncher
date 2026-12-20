@@ -105,8 +105,62 @@ export interface ExecuteResponse {
   ok: boolean;
   hide: boolean;
   openSettings: boolean;
+  openMarketplace: boolean;
+  openPluginId: string | null;
   messageKey: string | null;
   messageDetail: string | null;
+}
+
+export interface LocalizedText {
+  "zh-CN": string;
+  "en-US": string;
+}
+
+export interface PluginManifest {
+  apiVersion: string;
+  id: string;
+  name: LocalizedText;
+  description: LocalizedText;
+  version: string;
+  author: string;
+  category: string;
+  keywords: string[];
+  icon: string;
+  entry: string;
+  files: string[];
+  permissions: string[];
+  homepage?: string | null;
+}
+
+export interface InstalledPluginInfo {
+  manifest: PluginManifest;
+  dir: string;
+  source: string;
+}
+
+export interface MarketplacePluginItem {
+  id: string;
+  name: LocalizedText;
+  description: LocalizedText;
+  version: string;
+  author: string;
+  category: string;
+  keywords: string[];
+  icon: string;
+  permissions: string[];
+  installed: boolean;
+  installedVersion: string | null;
+  updateAvailable: boolean;
+}
+
+export interface MarketplaceResponse {
+  sourceUsed: string;
+  plugins: MarketplacePluginItem[];
+}
+
+export interface PluginBundle {
+  manifest: PluginManifest;
+  html: string;
 }
 
 export interface ErrorLogEntry {
