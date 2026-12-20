@@ -5,7 +5,7 @@
   <style>
     * { box-sizing: border-box; }
     body {
-      margin: 0; padding: 12px 16px 24px;
+      margin: 0; padding: 12px 16px 20px;
       font-family: "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
       background: var(--bg); color: var(--fg);
     }
@@ -18,46 +18,64 @@
     .btn {
       border: 1px solid var(--border); background: var(--surface); color: var(--fg);
       border-radius: 8px; padding: 5px 10px; font-size: 11.5px; cursor: pointer;
+      transition: border-color .15s, background .15s;
     }
     .btn:hover { border-color: var(--accent); }
     .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+    .btn.active { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
     .btn:disabled { opacity: .45; cursor: wait; }
     .diff-banner {
       padding: 7px 11px; border-radius: 9px; font-size: 11.5px; margin-bottom: 10px;
       border: 1px solid var(--border); background: var(--surface);
     }
     .diff-banner.changed { border-color: #f59e0b; background: rgba(245,158,11,.1); color: #fbbf24; }
-    .overview { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 10px; }
-    @media (max-width: 720px) { .overview { grid-template-columns: repeat(2, 1fr); } }
+
+    /* Split layout: details on left, live preview image panel on right */
+    .workspace {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 292px;
+      gap: 12px;
+      align-items: start;
+    }
+    .workspace.no-preview {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    @media (max-width: 780px) {
+      .workspace { grid-template-columns: minmax(0, 1fr); }
+    }
+
+    .overview { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 10px; }
+    .workspace.no-preview .overview { grid-template-columns: repeat(4, 1fr); }
     .ov-card {
       background: var(--surface); border: 1px solid var(--border);
-      border-radius: 10px; padding: 9px 11px;
+      border-radius: 10px; padding: 9px 11px; min-width: 0;
     }
     .ov-k { font-size: 10.5px; color: var(--fg-muted); margin-bottom: 3px; }
     .ov-v { font-size: 12.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .ov-s { font-size: 10.5px; color: var(--fg-muted); margin-top: 2px; font-family: monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
     details.sec {
       background: var(--surface); border: 1px solid var(--border);
       border-radius: 11px; margin-bottom: 8px; overflow: hidden;
     }
     details.sec summary {
-      list-style: none; padding: 9px 12px; cursor: pointer;
+      list-style: none; padding: 8px 12px; cursor: pointer;
       display: flex; align-items: center; justify-content: space-between;
       font-size: 12.5px; font-weight: 700; background: var(--surface-subtle);
       user-select: none;
     }
     details.sec summary::-webkit-details-marker { display: none; }
-    .sec-body { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+    .sec-body { padding: 9px 11px; display: flex; flex-direction: column; gap: 8px; }
     .entity {
       background: var(--bg); border: 1px solid var(--border);
-      border-radius: 9px; padding: 9px 11px;
+      border-radius: 9px; padding: 8px 10px;
     }
-    .entity-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
-    .entity-title { font-size: 12.5px; font-weight: 700; }
-    .kv-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px 12px; }
-    @media (max-width: 680px) { .kv-grid { grid-template-columns: repeat(2, 1fr); } }
+    .entity-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 6px; flex-wrap: wrap; }
+    .entity-title { font-size: 12px; font-weight: 700; }
+    .kv-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px 10px; }
+    @media (max-width: 860px) { .kv-grid { grid-template-columns: repeat(2, 1fr); } }
     .kv { min-width: 0; }
-    .kv-l { font-size: 10.5px; color: var(--fg-muted); }
+    .kv-l { font-size: 10px; color: var(--fg-muted); }
     .kv-v { font-size: 11.5px; font-weight: 500; word-break: break-all; user-select: text; }
     .badge {
       display: inline-block; padding: 1px 7px; border-radius: 999px;
@@ -69,9 +87,117 @@
     .badge.accent { background: var(--accent-soft); color: var(--accent); }
     .bar { height: 6px; border-radius: 999px; background: var(--surface-subtle); overflow: hidden; margin-top: 5px; }
     .fill { height: 100%; border-radius: 999px; background: var(--accent); }
-    .vol-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px; margin-top: 8px; }
+    .vol-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; margin-top: 7px; }
     .vol { border: 1px solid var(--border); border-radius: 7px; padding: 6px 8px; background: var(--surface); }
     .loading-box { text-align: center; padding: 48px 16px; color: var(--fg-muted); font-size: 12.5px; }
+
+    /* Right sticky visual preview aside */
+    .preview-aside {
+      position: sticky;
+      top: 10px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .preview-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .preview-title { font-size: 12.5px; font-weight: 700; margin: 0; }
+    .seg {
+      display: inline-flex;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 2px;
+      gap: 2px;
+    }
+    .seg button {
+      border: 0; background: transparent; color: var(--fg-muted);
+      font-size: 11px; padding: 3px 8px; border-radius: 5px; cursor: pointer;
+    }
+    .seg button.active {
+      background: var(--accent); color: #fff; font-weight: 600;
+    }
+    .preview-frame {
+      position: relative;
+      background: #e2e8f0;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      overflow-y: auto;
+      overflow-x: hidden;
+      max-height: 390px;
+      cursor: zoom-in;
+    }
+    .preview-frame img {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+    .preview-zoom-hint {
+      position: sticky;
+      bottom: 6px;
+      float: right;
+      margin: -26px 6px 6px 0;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.72);
+      color: #fff;
+      font-size: 10px;
+      pointer-events: none;
+    }
+    .preview-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+    .preview-actions .btn { text-align: center; padding: 6px 6px; }
+    .preview-actions .full-span { grid-column: 1 / -1; }
+
+    /* Lightbox modal for full-width inspection */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(8, 10, 18, 0.82);
+      backdrop-filter: blur(4px);
+      z-index: 999;
+      display: none;
+      flex-direction: column;
+      padding: 14px 18px;
+      gap: 10px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 12px;
+    }
+    .modal-scroll {
+      flex: 1;
+      overflow: auto;
+      border-radius: 10px;
+      background: #dce3ec;
+      padding: 12px;
+      text-align: center;
+    }
+    .modal-scroll img {
+      max-width: 100%;
+      width: 820px;
+      height: auto;
+      border-radius: 8px;
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.32);
+    }
   </style>
 </head>
 <body>
@@ -79,30 +205,58 @@
     <div class="meta-line" id="metaLine"></div>
     <div class="actions">
       <button class="btn" id="refreshBtn"></button>
+      <button class="btn active" id="togglePreviewBtn"></button>
       <button class="btn" id="toggleAllBtn"></button>
       <button class="btn" id="copyMdBtn"></button>
       <button class="btn" id="exportMdBtn">MD</button>
       <button class="btn" id="exportHtmlBtn">HTML</button>
-      <button class="btn" id="copyImgBtn"></button>
-      <button class="btn primary" id="exportPngBtn"></button>
     </div>
   </div>
 
   <div id="diffBanner" class="diff-banner" style="display:none;"></div>
   <div id="root"><div class="loading-box" id="loadingText"></div></div>
 
+  <!-- Fullscreen Report Image Lightbox -->
+  <div class="modal-backdrop" id="imgModal">
+    <div class="modal-bar">
+      <div style="display:flex;align-items:center;gap:10px;">
+        <strong style="font-size:13px;" id="modalTitle"></strong>
+        <div class="seg" id="modalSeg">
+          <button type="button" data-variant="compact" id="modalCompactBtn"></button>
+          <button type="button" data-variant="full" id="modalFullBtn"></button>
+        </div>
+      </div>
+      <div class="actions">
+        <button class="btn" id="modalCopyBtn"></button>
+        <button class="btn primary" id="modalSaveBtn"></button>
+        <button class="btn" id="modalCloseBtn"></button>
+      </div>
+    </div>
+    <div class="modal-scroll" id="modalScroll">
+      <img id="modalImg" alt="Hardware report preview" />
+    </div>
+  </div>
+
   <script>
     const isZh = (window.LiteAir?.locale || "zh-CN") === "zh-CN";
     document.getElementById("refreshBtn").textContent = isZh ? "强制刷新" : "Refresh";
+    document.getElementById("togglePreviewBtn").textContent = isZh ? "配置预览图" : "Preview Card";
     document.getElementById("toggleAllBtn").textContent = isZh ? "全部展开" : "Expand All";
     document.getElementById("copyMdBtn").textContent = isZh ? "复制摘要" : "Copy MD";
-    document.getElementById("copyImgBtn").textContent = isZh ? "复制配置图" : "Copy Image";
-    document.getElementById("exportPngBtn").textContent = isZh ? "导出长图 PNG" : "Export PNG";
     document.getElementById("loadingText").textContent = isZh ? "正在采集主板、BIOS、内存条、64位显存、硬盘 SMART 与显示器信息..." : "Probing motherboard, BIOS, DIMMs, 64-bit VRAM, SMART disks & displays...";
+    document.getElementById("modalTitle").textContent = isZh ? "硬件配置报告大图预览" : "Hardware Report Preview";
+    document.getElementById("modalCompactBtn").textContent = isZh ? "精简速览图" : "Compact";
+    document.getElementById("modalFullBtn").textContent = isZh ? "完整长图" : "Full Report";
+    document.getElementById("modalCopyBtn").textContent = isZh ? "复制当前图片" : "Copy Image";
+    document.getElementById("modalSaveBtn").textContent = isZh ? "保存为 PNG" : "Save PNG";
+    document.getElementById("modalCloseBtn").textContent = isZh ? "关闭 (Esc)" : "Close (Esc)";
 
     let snap = null;
     let prevSnap = null;
     let allExpanded = false;
+    let showPreview = true;
+    let previewVariant = "compact"; // "compact" | "full"
+    const renderedCache = { compact: "", full: "" };
 
     const arr = (v) => Array.isArray(v) ? v : (v ? [v] : []);
     const txt = (v, fb = isZh ? "未知" : "Unknown") => (v !== null && v !== undefined && String(v).trim() !== "") ? String(v).trim() : fb;
@@ -133,7 +287,7 @@
       if (v === 3 || v === "HDD") return "HDD";
       if (v === 4 || v === "SSD") return "SSD";
       if (v === 5 || v === "SCM") return "SCM";
-      return typeof v === "string" ? v : (isZh ? "未知" : "Unknown");
+      return typeof v === "string" && v.trim() ? v.trim() : (isZh ? "未知" : "Unknown");
     }
     function busTypeLabel(v) {
       const map = { 3: "ATA", 7: "USB", 8: "RAID", 10: "SAS", 11: "SATA", 17: "NVMe" };
@@ -146,13 +300,613 @@
       return { text: isZh ? "正常" : "OK", cls: "ok", risk: false };
     }
     function vramSourceLabel(src) {
-      if (src === "nvidia-smi") return "NVIDIA 驱动";
-      if (src === "registry-qword") return "Windows 64位注册表";
+      if (src === "nvidia-smi") return isZh ? "NVIDIA 驱动" : "NVIDIA";
+      if (src === "registry-qword") return isZh ? "64位注册表" : "64-bit Reg";
       if (src === "wmi-uint32") return "WMI";
       return "";
     }
+    function isSataDisk(d) {
+      const b = `${busTypeLabel(d.busType)} ${d.interfaceType || ""}`.toLowerCase();
+      return b.includes("sata") || b.includes("ata") || b.includes("ide");
+    }
+    function isNvmeDisk(d) {
+      const b = `${busTypeLabel(d.busType)} ${d.interfaceType || ""} ${d.model || ""}`.toLowerCase();
+      return b.includes("nvme");
+    }
+    function isRiskDisk(d) {
+      return d.smartPredictFailure === true || healthLabel(d.healthStatus).risk;
+    }
     function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c])); }
     function kv(l, v) { return `<div class="kv"><div class="kv-l">${esc(l)}</div><div class="kv-v">${esc(v)}</div></div>`; }
+
+    function buildRecommendations() {
+      const disks = arr(snap.disks);
+      const mems = arr(snap.memoryModules);
+      const tips = [];
+      const riskDisks = disks.filter(isRiskDisk);
+      const nvmeDisks = disks.filter(isNvmeDisk);
+      const sataDisks = disks.filter(isSataDisk);
+      const ssds = disks.filter(d => mediaTypeLabel(d.mediaType) === "SSD");
+      const hdds = disks.filter(d => mediaTypeLabel(d.mediaType) === "HDD");
+
+      if (riskDisks.length > 0) {
+        tips.push(isZh
+          ? `检测到 ${riskDisks.length} 块磁盘存在健康风险或 SMART 预警，请尽快备份数据：${riskDisks.map(d => txt(d.model)).join("、")}。`
+          : `${riskDisks.length} disk(s) flagged with SMART/health risk — back up immediately.`);
+      }
+      if (nvmeDisks.length > 0) {
+        tips.push(isZh
+          ? "检测到 NVMe 固态硬盘，系统与常用软件优先放在 NVMe 盘可获得更高读写速度。"
+          : "NVMe SSD detected — keep OS and frequent apps on NVMe for peak speed.");
+      }
+      if (sataDisks.length > 0) {
+        tips.push(isZh
+          ? `当前有 ${sataDisks.length} 块 SATA 设备；SSD 建议接主板 SATA3（6Gb/s）口，机械盘可接剩余 SATA 口。`
+          : `${sataDisks.length} SATA drive(s) detected; connect SSDs to SATA3 (6Gb/s) ports.`);
+      }
+      if (ssds.length > 0 && hdds.length > 0) {
+        tips.push(isZh
+          ? "同时存在 SSD 与 HDD，建议系统与常用软件放在 SSD，大文件与冷备份放在 HDD。"
+          : "Mixed SSD + HDD detected — keep OS/apps on SSD and bulk files on HDD.");
+      }
+      if (mems.length === 1 && Number(mems[0]?.Capacity) > 0) {
+        tips.push(isZh
+          ? "当前仅识别到 1 条内存，如需升级可优先补齐同规格组成双通道。"
+          : "Single RAM module detected — adding a matching stick enables dual-channel bandwidth.");
+      }
+      const lowVols = disks.flatMap(d => arr(d.volumes)).filter(v => Number(v.size) > 0 && Number(v.freeSpace) / Number(v.size) < 0.1);
+      if (lowVols.length > 0) {
+        tips.push(isZh
+          ? `以下盘符剩余空间不足 10%：${lowVols.map(v => txt(v.deviceId)).join("、")}，建议及时清理或扩容。`
+          : `Low free space (<10%) on: ${lowVols.map(v => txt(v.deviceId)).join(", ")}.`);
+      }
+      if (tips.length === 0) {
+        tips.push(isZh
+          ? "整机磁盘健康状态正常，硬件配置均衡；导出完整长图可留存主板、内存条与 SMART 详细信息。"
+          : "All storage drives report healthy; export the Full Report PNG to archive complete specs.");
+      }
+      return tips;
+    }
+
+    // ==================== High-DPI Visual Report Poster Renderer (Compact + Full) ====================
+    function renderReportPng(variant = "compact") {
+      if (!snap) return "";
+      if (renderedCache[variant]) return renderedCache[variant];
+
+      const cs = snap.computerSystem || {}, os = snap.operatingSystem || {}, bb = snap.baseBoard || {}, bios = snap.bios || {};
+      const cpus = arr(snap.cpus), mems = arr(snap.memoryModules), gpus = arr(snap.gpus), disks = arr(snap.disks), displays = arr(snap.displays), live = snap.live || {};
+
+      const totalMem = live.memoryTotalBytes || cs.TotalPhysicalMemory || mems.reduce((s, m) => s + (Number(m.Capacity) || 0), 0);
+      const primaryGpu = gpus.find(g => g.vramBytes) || gpus[0];
+      const integratedGpu = gpus.find(g => g !== primaryGpu && /intel|radeon\(tm\) graphics|uhd|iris/i.test(g.name || ""));
+      const riskCount = disks.filter(isRiskDisk).length;
+      const sataCount = disks.filter(isSataDisk).length;
+      const nvmeCount = disks.filter(isNvmeDisk).length;
+      const totalVols = disks.reduce((s, d) => s + arr(d.volumes).length, 0);
+      const boardText = `${txt(bb.Manufacturer, "")} ${txt(bb.Product, "")}`.trim() || (isZh ? "未知主板" : "Unknown Board");
+      const deviceText = `${txt(cs.Manufacturer, "")} ${txt(cs.Model, "")}`.trim() || txt(cs.Name || live.hostname);
+      const memSpeeds = [...new Set(mems.map(m => m.ConfiguredClockSpeed || m.Speed).filter(Boolean))];
+      const memSummary = `${fmtBytes(totalMem)}${memSpeeds.length ? ` · ${memSpeeds.join("/")} MT/s` : ""}${mems.length ? ` · ${mems.length} ${isZh ? "条" : "DIMMs"}` : ""}`;
+      const logicalCores = cpus.reduce((s, c) => s + (Number(c.NumberOfLogicalProcessors) || Number(c.NumberOfCores) || 0), 0) || live.cpuCores || 0;
+
+      const W = 1040;
+      const PAD = 28;
+      const CONTENT_W = W - PAD * 2;
+      const FONT_FAMILY = "'Microsoft YaHei UI', 'Segoe UI', sans-serif";
+
+      // Measure context
+      const measureCanvas = document.createElement("canvas");
+      const mctx = measureCanvas.getContext("2d");
+
+      function wrapLines(ctx, text, maxW, font) {
+        ctx.font = font;
+        const raw = String(text ?? "—");
+        const out = [];
+        for (const para of raw.split("\n")) {
+          if (!para) { out.push(""); continue; }
+          let line = "";
+          for (const ch of para) {
+            const test = line + ch;
+            if (ctx.measureText(test).width > maxW && line) {
+              out.push(line);
+              line = ch;
+            } else {
+              line = test;
+            }
+          }
+          if (line) out.push(line);
+        }
+        return out.length ? out : ["—"];
+      }
+
+      function rrect(ctx, x, y, w, h, r) {
+        ctx.beginPath();
+        ctx.moveTo(x + r, y);
+        ctx.arcTo(x + w, y, x + w, y + h, r);
+        ctx.arcTo(x + w, y + h, x, y + h, r);
+        ctx.arcTo(x, y + h, x, y, r);
+        ctx.arcTo(x, y, x + w, y, r);
+        ctx.closePath();
+      }
+
+      // Build sections list
+      const sections = [];
+
+      // Section 1: Overview KV table (both compact & full)
+      sections.push({
+        type: "kv-table",
+        title: isZh ? "整机硬件概览" : "System Overview",
+        rows: [
+          [isZh ? "电脑名称" : "Hostname", txt(cs.Name || live.hostname)],
+          [isZh ? "设备型号" : "Model", deviceText],
+          [isZh ? "主板" : "Motherboard", boardText],
+          ["BIOS", `${txt(bios.smbiosVersion || bios.version)}${bios.releaseDate ? ` / ${bios.releaseDate}` : ""}`],
+          [isZh ? "操作系统" : "OS", `${txt(os.caption || live.osVersion)}${os.buildNumber ? ` (Build ${os.buildNumber})` : ""}`],
+          [isZh ? "处理器 (CPU)" : "CPU", cpus[0] ? `${txt(cpus[0].Name)} (${cpus[0].NumberOfCores || "?"}C / ${cpus[0].NumberOfLogicalProcessors || "?"}T · ${fmtClock(cpus[0].MaxClockSpeed)})` : txt(live.cpuName)],
+          [isZh ? "内存 (RAM)" : "Memory", memSummary],
+          [isZh ? "主显卡 (GPU)" : "Primary GPU", primaryGpu ? `${txt(primaryGpu.name)} · ${primaryGpu.vramBytes ? fmtBytes(primaryGpu.vramBytes) : (isZh ? "共享显存" : "Shared")}${primaryGpu.temperatureCelsius != null ? ` · ${primaryGpu.temperatureCelsius}°C` : ""}` : (isZh ? "未知" : "Unknown")],
+          ...(integratedGpu ? [[isZh ? "核显 / 副卡" : "Secondary GPU", txt(integratedGpu.name)]] : []),
+          [isZh ? "显示器" : "Displays", displays.map((m, i) => `${m.width}×${m.height}${m.refreshHz ? `@${m.refreshHz}Hz` : ""}${m.isPrimary ? (isZh ? "(主)" : "(P)") : ""}`).join(" / ") || (isZh ? "未识别" : "N/A")]
+        ]
+      });
+
+      // Section 2: Storage & SATA usage (both compact & full)
+      sections.push({
+        type: "grid-table",
+        title: isZh ? "硬盘与接口占用" : "Storage & Interfaces",
+        cols: [
+          { label: isZh ? "磁盘" : "Disk", w: 66 },
+          { label: isZh ? "型号" : "Model", w: 280 },
+          { label: isZh ? "类型" : "Type", w: 66 },
+          { label: isZh ? "接口" : "Bus", w: 78 },
+          { label: isZh ? "容量" : "Size", w: 100 },
+          { label: isZh ? "盘符" : "Volumes", w: 136 },
+          { label: isZh ? "占 SATA" : "SATA", w: 80 },
+          { label: isZh ? "健康状态" : "Health", w: 138 }
+        ],
+        rows: disks.length ? disks.map((d, idx) => {
+          const vols = arr(d.volumes).map(v => v.deviceId).filter(Boolean).join(" / ") || "—";
+          const sata = isSataDisk(d);
+          const h = healthLabel(d.healthStatus);
+          const risk = isRiskDisk(d);
+          return [
+            `#${d.index ?? idx}`,
+            txt(d.model),
+            mediaTypeLabel(d.mediaType),
+            busTypeLabel(d.busType) || txt(d.interfaceType, "—"),
+            fmtBytes(Number(d.size)),
+            vols,
+            { pill: sata ? (isZh ? "是" : "Yes") : (isZh ? "否" : "No"), tone: sata ? "ok" : "gray" },
+            { pill: d.smartPredictFailure === true ? (isZh ? "SMART预警" : "SMART Alert") : h.text, tone: risk ? "danger" : "ok" }
+          ];
+        }) : [[isZh ? "无" : "-", isZh ? "未识别到磁盘设备" : "No disks detected", "—", "—", "—", "—", "—", "—"]]
+      });
+
+      if (variant === "full") {
+        // Motherboard & BIOS
+        sections.push({
+          type: "kv-table",
+          title: isZh ? "主板与 BIOS 详情" : "Motherboard & BIOS",
+          rows: [
+            [isZh ? "主板厂商 / 型号" : "Board Vendor / Model", `${txt(bb.Manufacturer)} · ${txt(bb.Product)} (${txt(bb.Version, "-")})`],
+            [isZh ? "BIOS 厂商 / 版本" : "BIOS Vendor / Version", `${txt(bios.manufacturer)} · ${txt(bios.smbiosVersion || bios.version)}`],
+            [isZh ? "BIOS 发布日期" : "BIOS Release Date", txt(bios.releaseDate)],
+            [isZh ? "系统安装 / 最近启动" : "Install / Last Boot", `${txt(os.installDate)} / ${txt(os.lastBootUpTime)} (${isZh ? "运行" : "Up"} ${fmtUptime(live.uptimeSecs)})`]
+          ]
+        });
+
+        // CPU detail table
+        sections.push({
+          type: "grid-table",
+          title: isZh ? "处理器详情" : "Processor Details",
+          cols: [
+            { label: "#", w: 54 },
+            { label: isZh ? "型号" : "Name", w: 320 },
+            { label: isZh ? "插槽" : "Socket", w: 110 },
+            { label: isZh ? "核/线" : "C/T", w: 80 },
+            { label: isZh ? "最大主频" : "Max", w: 100 },
+            { label: isZh ? "当前主频" : "Current", w: 100 },
+            { label: isZh ? "虚拟化" : "Virt", w: 90 },
+            { label: isZh ? "温度" : "Temp", w: 90 }
+          ],
+          rows: cpus.map((c, i) => [
+            `CPU ${i + 1}`,
+            txt(c.Name),
+            txt(c.SocketDesignation),
+            `${c.NumberOfCores || "?"}/${c.NumberOfLogicalProcessors || "?"}`,
+            fmtClock(c.MaxClockSpeed),
+            fmtClock(c.CurrentClockSpeed),
+            c.VirtualizationFirmwareEnabled === true ? (isZh ? "支持" : "Yes") : c.VirtualizationFirmwareEnabled === false ? (isZh ? "关闭" : "No") : "—",
+            c.TemperatureCelsius ? `${c.TemperatureCelsius} °C` : "—"
+          ])
+        });
+
+        // GPU detail table
+        sections.push({
+          type: "grid-table",
+          title: isZh ? "显卡详情" : "Graphics Details",
+          cols: [
+            { label: "#", w: 56 },
+            { label: isZh ? "型号" : "GPU", w: 260 },
+            { label: isZh ? "显存" : "VRAM", w: 140 },
+            { label: isZh ? "驱动版本" : "Driver", w: 148 },
+            { label: isZh ? "驱动日期" : "Date", w: 100 },
+            { label: isZh ? "分辨率" : "Mode", w: 140 },
+            { label: isZh ? "温度/状态" : "Temp", w: 100 }
+          ],
+          rows: gpus.map((g, i) => [
+            `GPU ${i + 1}`,
+            txt(g.name),
+            g.vramBytes ? `${fmtBytes(g.vramBytes)}${vramSourceLabel(g.vramSource) ? ` (${vramSourceLabel(g.vramSource)})` : ""}` : (isZh ? "共享/动态" : "Shared"),
+            txt(g.driverVersion),
+            txt(g.driverDate, "—"),
+            g.width && g.height ? `${g.width}×${g.height}${g.refreshRate ? `@${g.refreshRate}Hz` : ""}` : "—",
+            g.temperatureCelsius != null ? `${g.temperatureCelsius}°C${g.utilizationPercent != null ? ` · ${g.utilizationPercent}%` : ""}` : txt(g.status, "OK")
+          ])
+        });
+
+        // Memory DIMMs table
+        sections.push({
+          type: "grid-table",
+          title: isZh ? "内存条明细" : "Memory Modules (DIMMs)",
+          cols: [
+            { label: isZh ? "插槽" : "Slot", w: 130 },
+            { label: isZh ? "容量" : "Size", w: 96 },
+            { label: isZh ? "频率" : "Speed", w: 110 },
+            { label: isZh ? "类型" : "Type", w: 88 },
+            { label: isZh ? "形态" : "Form", w: 88 },
+            { label: isZh ? "厂商" : "Vendor", w: 180 },
+            { label: isZh ? "料号 / 序列号" : "Part / Serial", w: 252 }
+          ],
+          rows: mems.length ? mems.map((m, i) => [
+            txt(m.DeviceLocator || m.BankLabel, `DIMM #${i + 1}`),
+            fmtBytes(Number(m.Capacity)),
+            m.ConfiguredClockSpeed || m.Speed ? `${m.ConfiguredClockSpeed || m.Speed} MT/s` : "—",
+            memTypeLabel(m.SMBIOSMemoryType) || "—",
+            formFactorLabel(m.FormFactor) || "—",
+            txt(m.Manufacturer),
+            [m.PartNumber, m.SerialNumber].filter(Boolean).join(" / ") || "—"
+          ]) : [[isZh ? "未识别" : "N/A", fmtBytes(totalMem), "—", "—", "—", "—", "—"]]
+        });
+
+        // Volumes & Partitions table
+        const volRows = [];
+        disks.forEach(d => {
+          arr(d.volumes).forEach(v => {
+            const sz = Number(v.size) || 0, fr = Number(v.freeSpace) || 0, used = Math.max(0, sz - fr);
+            const pct = sz > 0 ? Math.round((used / sz) * 100) : 0;
+            volRows.push([
+              txt(v.deviceId),
+              txt(v.volumeName, "—"),
+              txt(d.model),
+              txt(v.fileSystem, "—"),
+              fmtBytes(sz),
+              fmtBytes(fr),
+              { pill: `${pct}%`, tone: pct >= 90 ? "danger" : pct >= 75 ? "warn" : "ok" }
+            ]);
+          });
+        });
+        if (volRows.length) {
+          sections.push({
+            type: "grid-table",
+            title: isZh ? "分区与逻辑卷空间" : "Volumes & Free Space",
+            cols: [
+              { label: isZh ? "盘符" : "Drive", w: 72 },
+              { label: isZh ? "卷标" : "Label", w: 136 },
+              { label: isZh ? "所属物理盘" : "Physical Disk", w: 300 },
+              { label: isZh ? "格式" : "FS", w: 80 },
+              { label: isZh ? "总容量" : "Total", w: 120 },
+              { label: isZh ? "可用空间" : "Free", w: 120 },
+              { label: isZh ? "已用" : "Used", w: 116 }
+            ],
+            rows: volRows
+          });
+        }
+
+        // Disk firmware & serials
+        sections.push({
+          type: "grid-table",
+          title: isZh ? "硬盘固件与序列号" : "Disk Firmware & Serials",
+          cols: [
+            { label: "#", w: 56 },
+            { label: isZh ? "型号" : "Model", w: 340 },
+            { label: isZh ? "固件版本" : "Firmware", w: 160 },
+            { label: isZh ? "序列号" : "Serial Number", w: 268 },
+            { label: "SMART", w: 120 }
+          ],
+          rows: disks.map((d, i) => [
+            `#${d.index ?? i}`,
+            txt(d.model),
+            txt(d.firmware, "—"),
+            txt(d.serialNumber, "—"),
+            { pill: d.smartPredictFailure === true ? (isZh ? "预测故障" : "Alert") : (isZh ? "正常" : "Healthy"), tone: d.smartPredictFailure === true ? "danger" : "ok" }
+          ])
+        });
+      }
+
+      const metricItems = [
+        { label: isZh ? "总内存" : "Memory", value: fmtBytes(totalMem), tone: "#2563eb" },
+        { label: isZh ? "逻辑处理器" : "Threads", value: String(logicalCores || "?"), tone: "#7c3aed" },
+        { label: isZh ? "显卡数量" : "GPUs", value: String(gpus.length), tone: "#2563eb" },
+        { label: isZh ? "物理磁盘" : "Disks", value: String(disks.length), tone: "#2563eb" },
+        { label: isZh ? "显示器" : "Displays", value: String(displays.length), tone: "#2563eb" },
+        { label: isZh ? "NVMe 设备" : "NVMe", value: String(nvmeCount), tone: nvmeCount > 0 ? "#16a34a" : "#64748b" },
+        { label: isZh ? "SATA 设备" : "SATA", value: String(sataCount), tone: sataCount > 0 ? "#16a34a" : "#64748b" },
+        { label: isZh ? "风险磁盘" : "Risk Disks", value: riskCount > 0 ? `${riskCount} ${isZh ? "块" : ""}` : (isZh ? "无" : "0"), tone: riskCount > 0 ? "#dc2626" : "#16a34a" }
+      ];
+
+      const tips = buildRecommendations();
+      const subtitle = [boardText, txt(os.caption || live.osVersion, ""), txt(cpus[0]?.Name || live.cpuName, ""), primaryGpu ? txt(primaryGpu.name, "") : ""]
+        .filter(Boolean).join(" / ");
+
+      const heroSubLines = wrapLines(mctx, subtitle, CONTENT_W - 60, `400 14px ${FONT_FAMILY}`);
+      const heroH = 74 + heroSubLines.length * 22 + 28;
+      const metricsH = 2 * 76 + 12;
+
+      // Measure sections height
+      const CELL_FONT = `400 12.5px ${FONT_FAMILY}`;
+      const TH_FONT = `700 12.5px ${FONT_FAMILY}`;
+      const LINE_H = 18;
+      const measuredSections = sections.map(sec => {
+        if (sec.type === "kv-table") {
+          const keyW = 168;
+          const valW = CONTENT_W - 40 - keyW;
+          const rowHeights = sec.rows.map(([k, v]) => {
+            const kLines = wrapLines(mctx, k, keyW - 20, TH_FONT);
+            const vLines = wrapLines(mctx, v, valW - 20, CELL_FONT);
+            return { kLines, vLines, h: Math.max(kLines.length, vLines.length) * LINE_H + 16 };
+          });
+          const totalH = 52 + rowHeights.reduce((s, r) => s + r.h, 0) + 18;
+          return { ...sec, keyW, valW, rowHeights, totalH };
+        } else {
+          const tableW = CONTENT_W - 40;
+          const rawSum = sec.cols.reduce((s, c) => s + c.w, 0);
+          const colWidths = sec.cols.map(c => Math.round((c.w / rawSum) * tableW));
+          colWidths[colWidths.length - 1] += tableW - colWidths.reduce((s, w) => s + w, 0);
+          const rowHeights = sec.rows.map(row => {
+            const cells = row.map((cell, ci) => {
+              if (cell && typeof cell === "object" && cell.pill) {
+                return { pill: cell.pill, tone: cell.tone, lines: [cell.pill] };
+              }
+              return { lines: wrapLines(mctx, String(cell ?? "—"), colWidths[ci] - 16, CELL_FONT) };
+            });
+            const maxLines = Math.max(1, ...cells.map(c => c.lines.length));
+            return { cells, h: maxLines * LINE_H + 16 };
+          });
+          const headerH = 36;
+          const totalH = 52 + headerH + rowHeights.reduce((s, r) => s + r.h, 0) + 18;
+          return { ...sec, colWidths, headerH, rowHeights, totalH };
+        }
+      });
+
+      // Measure tips box
+      const tipLinesList = tips.map((t, idx) => wrapLines(mctx, `${idx + 1}. ${t}`, CONTENT_W - 44, `400 13px ${FONT_FAMILY}`));
+      const tipsH = 52 + tipLinesList.reduce((s, ls) => s + ls.length * 20 + 6, 0) + 14;
+
+      const GAP = 16;
+      const totalH = PAD + heroH + GAP + metricsH + GAP +
+        measuredSections.reduce((s, sec) => s + sec.totalH + GAP, 0) +
+        tipsH + 46;
+
+      // Choose crisp scale while staying well within WebView2 canvas size limits
+      const scale = totalH > 5500 ? 1.25 : 1.5;
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(W * scale);
+      canvas.height = Math.round(totalH * scale);
+      const ctx = canvas.getContext("2d");
+      ctx.scale(scale, scale);
+
+      // Page background
+      ctx.fillStyle = "#edf2f7";
+      ctx.fillRect(0, 0, W, totalH);
+
+      let y = PAD;
+
+      // 1. Hero card
+      rrect(ctx, PAD, y, CONTENT_W, heroH, 16);
+      const heroGrad = ctx.createLinearGradient(PAD, y, PAD + CONTENT_W, y + heroH);
+      heroGrad.addColorStop(0, "#24194a");
+      heroGrad.addColorStop(0.55, "#4c2b8a");
+      heroGrad.addColorStop(1, "#2563eb");
+      ctx.fillStyle = heroGrad;
+      ctx.fill();
+
+      ctx.fillStyle = "#ffffff";
+      ctx.font = `800 28px ${FONT_FAMILY}`;
+      ctx.fillText(variant === "compact" ? (isZh ? "电脑硬件配置速览" : "Hardware Spec Summary") : (isZh ? "电脑硬件配置完整报告" : "Full Hardware Report"), PAD + 28, y + 46);
+
+      ctx.fillStyle = "rgba(255,255,255,0.88)";
+      ctx.font = `400 14px ${FONT_FAMILY}`;
+      heroSubLines.forEach((line, i) => {
+        ctx.fillText(line, PAD + 28, y + 74 + i * 22);
+      });
+
+      ctx.fillStyle = "rgba(255,255,255,0.72)";
+      ctx.font = `400 12px ${FONT_FAMILY}`;
+      ctx.fillText(
+        `${isZh ? "主机" : "Host"}: ${txt(cs.Name || live.hostname)}  ·  ${isZh ? "采集时间" : "Collected"}: ${txt(snap.collectedAt)}  ·  ${isZh ? "卷数" : "Volumes"}: ${totalVols}`,
+        PAD + 28,
+        y + heroH - 16
+      );
+      y += heroH + GAP;
+
+      // 2. Metric cards (4x2)
+      const cardGap = 12;
+      const cardW = (CONTENT_W - cardGap * 3) / 4;
+      const cardH = 76;
+      metricItems.forEach((item, idx) => {
+        const col = idx % 4;
+        const row = Math.floor(idx / 4);
+        const cx = PAD + col * (cardW + cardGap);
+        const cy = y + row * (cardH + cardGap);
+        ctx.save();
+        ctx.shadowColor = "rgba(15, 23, 42, 0.06)";
+        ctx.shadowBlur = 14;
+        ctx.shadowOffsetY = 4;
+        rrect(ctx, cx, cy, cardW, cardH, 12);
+        ctx.fillStyle = "#ffffff";
+        ctx.fill();
+        ctx.restore();
+
+        ctx.fillStyle = "#64748b";
+        ctx.font = `500 12px ${FONT_FAMILY}`;
+        ctx.textAlign = "center";
+        ctx.fillText(item.label, cx + cardW / 2, cy + 28);
+
+        ctx.fillStyle = item.tone;
+        ctx.font = `800 22px ${FONT_FAMILY}`;
+        ctx.fillText(item.value, cx + cardW / 2, cy + 58);
+        ctx.textAlign = "left";
+      });
+      y += metricsH + GAP;
+
+      // 3. Data sections
+      for (const sec of measuredSections) {
+        ctx.save();
+        ctx.shadowColor = "rgba(15, 23, 42, 0.06)";
+        ctx.shadowBlur = 14;
+        ctx.shadowOffsetY = 4;
+        rrect(ctx, PAD, y, CONTENT_W, sec.totalH, 14);
+        ctx.fillStyle = "#ffffff";
+        ctx.fill();
+        ctx.restore();
+
+        // Section accent bar + title
+        ctx.fillStyle = "#6d28d9";
+        rrect(ctx, PAD + 20, y + 18, 4, 18, 2);
+        ctx.fill();
+        ctx.fillStyle = "#1e1b4b";
+        ctx.font = `700 16px ${FONT_FAMILY}`;
+        ctx.fillText(sec.title, PAD + 32, y + 33);
+
+        let ty = y + 52;
+        const tx = PAD + 20;
+        const tw = CONTENT_W - 40;
+
+        if (sec.type === "kv-table") {
+          sec.rowHeights.forEach((row, ri) => {
+            // Key cell bg
+            ctx.fillStyle = "#f3f0ff";
+            ctx.fillRect(tx, ty, sec.keyW, row.h);
+            // Val cell bg
+            ctx.fillStyle = ri % 2 === 1 ? "#f8fafc" : "#ffffff";
+            ctx.fillRect(tx + sec.keyW, ty, sec.valW, row.h);
+            // Borders
+            ctx.strokeStyle = "#dbe4f0";
+            ctx.lineWidth = 1;
+            ctx.strokeRect(tx + 0.5, ty + 0.5, sec.keyW, row.h);
+            ctx.strokeRect(tx + sec.keyW + 0.5, ty + 0.5, sec.valW, row.h);
+
+            ctx.fillStyle = "#312e81";
+            ctx.font = TH_FONT;
+            row.kLines.forEach((l, li) => ctx.fillText(l, tx + 10, ty + 20 + li * LINE_H));
+
+            ctx.fillStyle = "#1f2937";
+            ctx.font = CELL_FONT;
+            row.vLines.forEach((l, li) => ctx.fillText(l, tx + sec.keyW + 10, ty + 20 + li * LINE_H));
+            ty += row.h;
+          });
+        } else {
+          // Table header
+          let cx = tx;
+          sec.cols.forEach((col, ci) => {
+            const cw = sec.colWidths[ci];
+            ctx.fillStyle = "#ede9fe";
+            ctx.fillRect(cx, ty, cw, sec.headerH);
+            ctx.strokeStyle = "#d8d4ee";
+            ctx.lineWidth = 1;
+            ctx.strokeRect(cx + 0.5, ty + 0.5, cw, sec.headerH);
+            ctx.fillStyle = "#312e81";
+            ctx.font = TH_FONT;
+            ctx.fillText(col.label, cx + 8, ty + 23);
+            cx += cw;
+          });
+          ty += sec.headerH;
+
+          // Table body rows
+          sec.rowHeights.forEach((row, ri) => {
+            let rx = tx;
+            row.cells.forEach((cell, ci) => {
+              const cw = sec.colWidths[ci];
+              ctx.fillStyle = ri % 2 === 1 ? "#f8fafc" : "#ffffff";
+              ctx.fillRect(rx, ty, cw, row.h);
+              ctx.strokeStyle = "#dbe4f0";
+              ctx.lineWidth = 1;
+              ctx.strokeRect(rx + 0.5, ty + 0.5, cw, row.h);
+
+              if (cell.pill) {
+                const palette = cell.tone === "ok"
+                  ? { bg: "#dcfce7", fg: "#15803d" }
+                  : cell.tone === "danger"
+                    ? { bg: "#fee2e2", fg: "#b91c1c" }
+                    : cell.tone === "warn"
+                      ? { bg: "#fef3c7", fg: "#b45309" }
+                      : { bg: "#f1f5f9", fg: "#475569" };
+                ctx.font = `700 11.5px ${FONT_FAMILY}`;
+                const pw = Math.min(cw - 12, Math.max(40, ctx.measureText(cell.pill).width + 16));
+                const ph = 22;
+                const px = rx + 8;
+                const py = ty + (row.h - ph) / 2;
+                rrect(ctx, px, py, pw, ph, 11);
+                ctx.fillStyle = palette.bg;
+                ctx.fill();
+                ctx.fillStyle = palette.fg;
+                ctx.textAlign = "center";
+                ctx.fillText(cell.pill, px + pw / 2, py + 15);
+                ctx.textAlign = "left";
+              } else {
+                ctx.fillStyle = "#1f2937";
+                ctx.font = CELL_FONT;
+                cell.lines.forEach((l, li) => ctx.fillText(l, rx + 8, ty + 20 + li * LINE_H));
+              }
+              rx += cw;
+            });
+            ty += row.h;
+          });
+        }
+
+        y += sec.totalH + GAP;
+      }
+
+      // 4. Tips card
+      rrect(ctx, PAD, y, CONTENT_W, tipsH, 14);
+      ctx.fillStyle = riskCount > 0 ? "#fff7ed" : "#f0fdf4";
+      ctx.fill();
+      ctx.strokeStyle = riskCount > 0 ? "#fdba74" : "#bbf7d0";
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      ctx.fillStyle = riskCount > 0 ? "#9a3412" : "#166534";
+      ctx.font = `700 15px ${FONT_FAMILY}`;
+      ctx.fillText(isZh ? "硬件状态与建议" : "Recommendations", PAD + 20, y + 32);
+
+      let tipY = y + 54;
+      ctx.fillStyle = "#334155";
+      ctx.font = `400 13px ${FONT_FAMILY}`;
+      tipLinesList.forEach(lines => {
+        lines.forEach(line => {
+          ctx.fillText(line, PAD + 22, tipY);
+          tipY += 20;
+        });
+        tipY += 6;
+      });
+      y += tipsH + 26;
+
+      // Footer
+      ctx.fillStyle = "#64748b";
+      ctx.font = `400 12px ${FONT_FAMILY}`;
+      ctx.textAlign = "center";
+      ctx.fillText(
+        isZh ? "数据来源：LiteLauncher Air 硬件检测 · 基于本机 SMBIOS / WMI / 驱动与 SMART 存储信息自动生成" : "Generated by LiteLauncher Air Hardware Inspector (SMBIOS / WMI / Driver / SMART)",
+        W / 2,
+        y
+      );
+      ctx.textAlign = "left";
+
+      const url = canvas.toDataURL("image/png");
+      renderedCache[variant] = url;
+      return url;
+    }
 
     function computeDiff(a, b) {
       if (!a || !b) return null;
@@ -168,8 +922,58 @@
       return changes;
     }
 
+    function syncPreviewImg() {
+      if (!snap) return;
+      const url = renderReportPng(previewVariant);
+      const img = document.getElementById("asidePreviewImg");
+      if (img) img.src = url;
+      const mImg = document.getElementById("modalImg");
+      if (mImg) mImg.src = url;
+      document.querySelectorAll("#asideSeg button, #modalSeg button").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.variant === previewVariant);
+      });
+    }
+
+    function openLightbox() {
+      if (!snap) return;
+      syncPreviewImg();
+      document.getElementById("imgModal").classList.add("open");
+    }
+
+    function closeLightbox() {
+      document.getElementById("imgModal").classList.remove("open");
+    }
+
+    async function copyVariantImage(variant) {
+      if (!snap) return;
+      const url = renderReportPng(variant);
+      await window.LiteAir.clipboard.writeImageDataUrl(url);
+      window.LiteAir.ui.toast(
+        variant === "compact"
+          ? (isZh ? "精简配置图已复制到剪贴板" : "Compact card copied")
+          : (isZh ? "完整硬件长图已复制到剪贴板" : "Full report image copied")
+      );
+    }
+
+    async function saveVariantImage(variant) {
+      if (!snap) return;
+      const url = renderReportPng(variant);
+      const suffix = variant === "compact" ? "Compact" : "Full";
+      const p = await window.LiteAir.system.savePngDataUrl({
+        title: variant === "compact"
+          ? (isZh ? "保存硬件配置精简图" : "Save Compact Hardware Card")
+          : (isZh ? "保存硬件配置完整长图" : "Save Full Hardware Report PNG"),
+        filename: `LiteLauncherAir-Hardware-${suffix}-${Date.now()}.png`,
+        dataUrl: url
+      });
+      if (p) window.LiteAir.ui.toast(isZh ? `图片已保存：${p}` : `Saved: ${p}`);
+    }
+
     function render() {
       if (!snap) return;
+      renderedCache.compact = "";
+      renderedCache.full = "";
+
       const cs = snap.computerSystem || {};
       const os = snap.operatingSystem || {};
       const bb = snap.baseBoard || {};
@@ -197,11 +1001,11 @@
         }
       }
 
-      const riskDisks = disks.filter(d => d.smartPredictFailure === true || healthLabel(d.healthStatus).risk).length;
+      const riskDisks = disks.filter(isRiskDisk).length;
       const primaryGpu = gpus.find(g => g.vramBytes) || gpus[0];
       const totalMem = live.memoryTotalBytes || cs.TotalPhysicalMemory || mems.reduce((s, m) => s + (Number(m.Capacity) || 0), 0);
 
-      let html = `<div class="overview">
+      let leftHtml = `<div class="overview">
         <div class="ov-card">
           <div class="ov-k">CPU</div>
           <div class="ov-v" title="${esc(cpus[0]?.Name || live.cpuName)}">${esc(txt(cpus[0]?.Name || live.cpuName))}</div>
@@ -215,7 +1019,7 @@
         <div class="ov-card">
           <div class="ov-k">${isZh ? "显卡 (GPU)" : "Graphics"}</div>
           <div class="ov-v" title="${esc(primaryGpu?.name)}">${esc(txt(primaryGpu?.name))}</div>
-          <div class="ov-s">${primaryGpu?.vramBytes ? fmtBytes(primaryGpu.vramBytes) : (isZh ? "共享/动态显存" : "Shared VRAM")}${primaryGpu?.temperatureCelsius ? ` · ${primaryGpu.temperatureCelsius}°C` : ""}</div>
+          <div class="ov-s">${primaryGpu?.vramBytes ? fmtBytes(primaryGpu.vramBytes) : (isZh ? "共享/动态显存" : "Shared VRAM")}${primaryGpu?.temperatureCelsius != null ? ` · ${primaryGpu.temperatureCelsius}°C` : ""}</div>
         </div>
         <div class="ov-card">
           <div class="ov-k">${isZh ? "硬盘与健康" : "Storage & Health"}</div>
@@ -225,7 +1029,7 @@
       </div>`;
 
       // 1. CPU
-      html += `<details class="sec" open>
+      leftHtml += `<details class="sec" open>
         <summary><span>${isZh ? "处理器 (CPU)" : "Processor (CPU)"} (${cpus.length})</span><span class="badge accent">${fmtClock(cpus[0]?.MaxClockSpeed)}</span></summary>
         <div class="sec-body">${cpus.map(c => `<div class="entity">
           <div class="entity-head">
@@ -243,12 +1047,12 @@
         </div>`).join("")}</div>
       </details>`;
 
-      // 2. Memory (Live + Per-DIMM)
-      html += `<details class="sec" open>
-        <summary><span>${isZh ? "物理内存 (RAM)" : "Memory (RAM)"} (${mems.length} ${isZh ? "根内存条" : "DIMMs"})</span><span class="badge accent">${fmtBytes(live.memoryUsedBytes)} / ${fmtBytes(totalMem)} (${live.memoryLoadPercent || 0}%)</span></summary>
+      // 2. Memory
+      leftHtml += `<details class="sec" open>
+        <summary><span>${isZh ? "物理内存 (RAM)" : "Memory (RAM)"} (${mems.length} ${isZh ? "根" : "DIMMs"})</span><span class="badge accent">${fmtBytes(live.memoryUsedBytes)} / ${fmtBytes(totalMem)} (${live.memoryLoadPercent || 0}%)</span></summary>
         <div class="sec-body">
           <div class="entity">
-            <div style="display:flex;justify-content:space-between;font-size:12px;">
+            <div style="display:flex;justify-content:space-between;font-size:11.5px;">
               <span>${isZh ? "实时内存占用" : "Live Usage"}</span>
               <span style="font-family:monospace;">${fmtBytes(live.memoryUsedBytes)} / ${fmtBytes(totalMem)} (${live.memoryLoadPercent || 0}%)</span>
             </div>
@@ -269,12 +1073,12 @@
       </details>`;
 
       // 3. GPUs
-      html += `<details class="sec" open>
+      leftHtml += `<details class="sec" open>
         <summary><span>${isZh ? "显卡与显存 (GPU)" : "Graphics (GPU)"} (${gpus.length})</span><span class="badge accent">${primaryGpu?.vramBytes ? fmtBytes(primaryGpu.vramBytes) : (isZh ? "核显/共享" : "Shared")}</span></summary>
         <div class="sec-body">${gpus.map(g => `<div class="entity">
           <div class="entity-head">
             <span class="entity-title">${esc(txt(g.name))}</span>
-            <div style="display:flex;gap:5px;">
+            <div style="display:flex;gap:5px;flex-wrap:wrap;">
               ${g.vramBytes ? `<span class="badge accent">${fmtBytes(g.vramBytes)} ${vramSourceLabel(g.vramSource) ? `(${vramSourceLabel(g.vramSource)})` : ""}</span>` : `<span class="badge">${isZh ? "共享 / 动态显存" : "Shared VRAM"}</span>`}
               ${g.temperatureCelsius != null ? `<span class="badge ${g.temperatureCelsius > 80 ? "danger" : "ok"}">${g.temperatureCelsius} °C</span>` : ""}
             </div>
@@ -291,15 +1095,15 @@
       </details>`;
 
       // 4. Disks + SMART + Volumes
-      html += `<details class="sec" open>
-        <summary><span>${isZh ? "物理硬盘与 SMART 健康" : "Physical Disks & SMART"} (${disks.length})</span><span class="badge ${riskDisks ? "danger" : "ok"}">${riskDisks ? `${riskDisks} ${isZh ? "块异常" : "At Risk"}` : (isZh ? "全部健康" : "All Healthy")}</span></summary>
+      leftHtml += `<details class="sec" open>
+        <summary><span>${isZh ? "物理硬盘与 SMART" : "Physical Disks & SMART"} (${disks.length})</span><span class="badge ${riskDisks ? "danger" : "ok"}">${riskDisks ? `${riskDisks} ${isZh ? "块异常" : "At Risk"}` : (isZh ? "全部健康" : "All Healthy")}</span></summary>
         <div class="sec-body">${disks.map(d => {
           const h = healthLabel(d.healthStatus);
           const vols = arr(d.volumes);
           return `<div class="entity">
             <div class="entity-head">
               <span class="entity-title">#${d.index ?? 0} ${esc(txt(d.model))}</span>
-              <div style="display:flex;gap:5px;">
+              <div style="display:flex;gap:5px;flex-wrap:wrap;">
                 <span class="badge">${[mediaTypeLabel(d.mediaType), busTypeLabel(d.busType) || d.interfaceType, fmtBytes(Number(d.size))].filter(Boolean).join(" · ")}</span>
                 <span class="badge ${d.smartPredictFailure === true ? "danger" : h.cls}">${d.smartPredictFailure === true ? (isZh ? "SMART 预测故障" : "SMART Alert") : h.text}</span>
               </div>
@@ -313,12 +1117,12 @@
               const sz = Number(v.size) || 0, fr = Number(v.freeSpace) || 0, used = Math.max(0, sz - fr);
               const pct = sz > 0 ? Math.round((used / sz) * 100) : 0;
               return `<div class="vol">
-                <div style="display:flex;justify-content:space-between;font-size:11.5px;font-weight:600;">
+                <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:600;">
                   <span>${esc(v.deviceId)} ${esc(v.volumeName || "")}</span>
                   <span style="color:var(--fg-muted);">${pct}%</span>
                 </div>
                 <div class="bar"><div class="fill" style="width:${pct}%;background:${pct > 88 ? "var(--danger)" : "var(--accent)"}"></div></div>
-                <div style="font-size:10px;color:var(--fg-muted);margin-top:3px;font-family:monospace;">${esc(v.fileSystem || "")} · ${isZh ? "可用" : "Free"} ${fmtBytes(fr)} / ${fmtBytes(sz)}</div>
+                <div style="font-size:10px;color:var(--fg-muted);margin-top:3px;font-family:monospace;">${esc(v.fileSystem || "")} · ${isZh ? "可用" : "Free"} ${fmtBytes(fr)}</div>
               </div>`;
             }).join("")}</div>` : ""}
           </div>`;
@@ -326,7 +1130,7 @@
       </details>`;
 
       // 5. Motherboard & BIOS
-      html += `<details class="sec">
+      leftHtml += `<details class="sec">
         <summary><span>${isZh ? "主板与 BIOS" : "Motherboard & BIOS"}</span><span class="badge">${esc(txt(bb.Product, "SMBIOS"))}</span></summary>
         <div class="sec-body">
           <div class="entity"><div class="kv-grid">
@@ -341,7 +1145,7 @@
       </details>`;
 
       // 6. System & Displays
-      html += `<details class="sec">
+      leftHtml += `<details class="sec">
         <summary><span>${isZh ? "操作系统与显示器" : "OS & Displays"} (${displays.length})</span><span class="badge">${fmtUptime(live.uptimeSecs)}</span></summary>
         <div class="sec-body">
           <div class="entity"><div class="kv-grid">
@@ -359,7 +1163,40 @@
         </div>
       </details>`;
 
-      document.getElementById("root").innerHTML = html;
+      const asideHtml = showPreview ? `<aside class="preview-aside">
+        <div class="preview-head">
+          <h4 class="preview-title">${isZh ? "配置预览图" : "Report Preview"}</h4>
+          <div class="seg" id="asideSeg">
+            <button type="button" data-variant="compact">${isZh ? "精简图" : "Compact"}</button>
+            <button type="button" data-variant="full">${isZh ? "完整长图" : "Full"}</button>
+          </div>
+        </div>
+        <div class="preview-frame" id="asidePreviewFrame" title="${isZh ? "点击查看大图" : "Click to zoom"}">
+          <img id="asidePreviewImg" alt="${isZh ? "硬件配置预览图" : "Hardware report preview"}" />
+          <span class="preview-zoom-hint">${isZh ? "点击查看大图" : "Click to Zoom"}</span>
+        </div>
+        <div class="preview-actions">
+          <button class="btn full-span primary" id="asideCopyImgBtn">${isZh ? "复制当前配置图" : "Copy Image"}</button>
+          <button class="btn" id="asideSaveCompactBtn">${isZh ? "导出精简图" : "Save Compact"}</button>
+          <button class="btn" id="asideSaveFullBtn">${isZh ? "导出完整长图" : "Save Full"}</button>
+        </div>
+      </aside>` : "";
+
+      document.getElementById("root").innerHTML = `<div class="workspace ${showPreview ? "" : "no-preview"}">
+        <div>${leftHtml}</div>
+        ${asideHtml}
+      </div>`;
+
+      if (showPreview) {
+        syncPreviewImg();
+        document.querySelectorAll("#asideSeg button").forEach(btn => {
+          btn.onclick = () => { previewVariant = btn.dataset.variant; syncPreviewImg(); };
+        });
+        document.getElementById("asidePreviewFrame").onclick = openLightbox;
+        document.getElementById("asideCopyImgBtn").onclick = () => copyVariantImage(previewVariant);
+        document.getElementById("asideSaveCompactBtn").onclick = () => saveVariantImage("compact");
+        document.getElementById("asideSaveFullBtn").onclick = () => saveVariantImage("full");
+      }
     }
 
     function buildMarkdown() {
@@ -390,53 +1227,9 @@
     }
 
     function buildHtmlReport() {
+      const fullImg = renderReportPng("full");
       const md = buildMarkdown();
-      return `<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><title>LiteLauncher Air 硬件报告</title><style>body{font-family:"Segoe UI","Microsoft YaHei UI",sans-serif;background:#0e0c14;color:#f3f0fa;max-width:860px;margin:28px auto;padding:0 20px;line-height:1.65;}pre{white-space:pre-wrap;background:#171422;border:1px solid #2b243d;padding:20px;border-radius:12px;font-family:inherit;}</style></head><body><pre>${esc(md)}</pre></body></html>`;
-    }
-
-    function renderSpecCardPngDataUrl() {
-      const cs = snap.computerSystem || {}, os = snap.operatingSystem || {}, bb = snap.baseBoard || {}, bios = snap.bios || {};
-      const cpus = arr(snap.cpus), mems = arr(snap.memoryModules), gpus = arr(snap.gpus), disks = arr(snap.disks), displays = arr(snap.displays), live = snap.live || {};
-      const rows = [
-        ["整机 / 系统", `${txt(cs.Manufacturer, "")} ${txt(cs.Model, "")}`.trim() + ` · ${txt(os.caption || live.osVersion)}`],
-        ["主板 / BIOS", `${txt(bb.Manufacturer, "")} ${txt(bb.Product)} · BIOS ${txt(bios.smbiosVersion || bios.version)}`],
-        ["处理器 (CPU)", cpus.map(c => `${txt(c.Name)} (${c.NumberOfCores}C/${c.NumberOfLogicalProcessors}T)`).join(" | ") || txt(live.cpuName)],
-        ["内存 (RAM)", `${fmtBytes(live.memoryTotalBytes)} (${mems.length} 根: ${mems.map(m => `${fmtBytes(Number(m.Capacity))} ${memTypeLabel(m.SMBIOSMemoryType)} ${m.ConfiguredClockSpeed || m.Speed || ""}MHz`).join(" + ")})`],
-        ...gpus.map((g, i) => [`显卡 ${gpus.length > 1 ? i + 1 : ""}`.trim(), `${txt(g.name)} · ${g.vramBytes ? fmtBytes(g.vramBytes) : "共享显存"} · 驱动 ${txt(g.driverVersion)}`]),
-        ...disks.map((d, i) => [`硬盘 ${i + 1}`, `${txt(d.model)} · ${fmtBytes(Number(d.size))} · ${mediaTypeLabel(d.mediaType)} ${busTypeLabel(d.busType)} · ${healthLabel(d.healthStatus).text}`]),
-        ...displays.map((m, i) => [`显示器 ${i + 1}`, `${m.width}×${m.height}${m.refreshHz ? ` @ ${m.refreshHz}Hz` : ""} · ${Math.round((m.scaleFactor || 1) * 100)}%${m.isPrimary ? " (主屏)" : ""}`]),
-      ];
-
-      const W = 920, pad = 34, rowH = 52;
-      const H = 130 + rows.length * rowH + 46;
-      const canvas = document.createElement("canvas");
-      canvas.width = W; canvas.height = H;
-      const ctx = canvas.getContext("2d");
-
-      const bg = ctx.createLinearGradient(0, 0, W, H);
-      bg.addColorStop(0, "#120e1e"); bg.addColorStop(1, "#1c152e");
-      ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
-
-      ctx.fillStyle = "#9d63ff"; ctx.fillRect(0, 0, W, 6);
-      ctx.fillStyle = "#ffffff"; ctx.font = "700 24px 'Segoe UI', 'Microsoft YaHei UI', sans-serif";
-      ctx.fillText("LiteLauncher Air · 硬件配置单", pad, 56);
-      ctx.fillStyle = "#a89fc4"; ctx.font = "400 13px 'Segoe UI', 'Microsoft YaHei UI', sans-serif";
-      ctx.fillText(`${txt(cs.Name || live.hostname)} · 采集于 ${txt(snap.collectedAt)}`, pad, 82);
-
-      rows.forEach(([k, v], idx) => {
-        const y = 114 + idx * rowH;
-        ctx.fillStyle = idx % 2 === 0 ? "rgba(255,255,255,0.04)" : "rgba(255,255,255,0.015)";
-        ctx.fillRect(pad, y, W - pad * 2, rowH - 6);
-        ctx.fillStyle = "#c4a0ff"; ctx.font = "600 13px 'Segoe UI', 'Microsoft YaHei UI', sans-serif";
-        ctx.fillText(k, pad + 14, y + 29);
-        ctx.fillStyle = "#f4f2fa"; ctx.font = "500 13.5px 'Segoe UI', 'Microsoft YaHei UI', sans-serif";
-        const valStr = String(v).length > 76 ? String(v).slice(0, 75) + "…" : String(v);
-        ctx.fillText(valStr, pad + 150, y + 29);
-      });
-
-      ctx.fillStyle = "#7e7599"; ctx.font = "400 12px monospace";
-      ctx.fillText("Generated by LiteLauncher Air Hardware Inspector v1.1", pad, H - 18);
-      return canvas.toDataURL("image/png");
+      return `<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><title>LiteLauncher Air 硬件配置报告</title><style>body{margin:0;padding:24px;background:#edf2f7;font-family:"Microsoft YaHei UI","Segoe UI",sans-serif;color:#1e293b;}.wrap{max-width:1040px;margin:0 auto;display:grid;gap:18px;}.poster{width:100%;border-radius:14px;box-shadow:0 12px 32px rgba(15,23,42,.12);display:block;}details{background:#fff;border-radius:12px;padding:14px 18px;box-shadow:0 4px 16px rgba(15,23,42,.06);}pre{white-space:pre-wrap;font-size:13px;line-height:1.65;}</style></head><body><div class="wrap"><img class="poster" src="${fullImg}" alt="硬件配置报告" /><details><summary style="cursor:pointer;font-weight:700;">查看纯文本 Markdown 报告</summary><pre>${esc(md)}</pre></details></div></body></html>`;
     }
 
     async function load(force = false) {
@@ -455,6 +1248,11 @@
     }
 
     document.getElementById("refreshBtn").onclick = () => load(true);
+    document.getElementById("togglePreviewBtn").onclick = (e) => {
+      showPreview = !showPreview;
+      e.target.classList.toggle("active", showPreview);
+      if (snap) render();
+    };
     document.getElementById("toggleAllBtn").onclick = (e) => {
       allExpanded = !allExpanded;
       document.querySelectorAll("details.sec").forEach(d => { d.open = allExpanded; });
@@ -485,20 +1283,23 @@
       });
       if (p) window.LiteAir.ui.toast(isZh ? `已保存：${p}` : `Saved: ${p}`);
     };
-    document.getElementById("copyImgBtn").onclick = async () => {
-      if (!snap) return;
-      await window.LiteAir.clipboard.writeImageDataUrl(renderSpecCardPngDataUrl());
-      window.LiteAir.ui.toast(isZh ? "硬件配置单图片已复制到剪贴板" : "Spec card image copied");
-    };
-    document.getElementById("exportPngBtn").onclick = async () => {
-      if (!snap) return;
-      const p = await window.LiteAir.system.savePngDataUrl({
-        title: isZh ? "保存硬件配置单长图" : "Save Hardware Spec PNG",
-        filename: `LiteLauncherAir-Hardware-${Date.now()}.png`,
-        dataUrl: renderSpecCardPngDataUrl()
-      });
-      if (p) window.LiteAir.ui.toast(isZh ? `配置图已保存：${p}` : `Image saved: ${p}`);
-    };
+
+    // Modal wiring
+    document.querySelectorAll("#modalSeg button").forEach(btn => {
+      btn.onclick = () => { previewVariant = btn.dataset.variant; syncPreviewImg(); };
+    });
+    document.getElementById("modalCopyBtn").onclick = () => copyVariantImage(previewVariant);
+    document.getElementById("modalSaveBtn").onclick = () => saveVariantImage(previewVariant);
+    document.getElementById("modalCloseBtn").onclick = closeLightbox;
+    document.getElementById("imgModal").addEventListener("click", (e) => {
+      if (e.target.id === "imgModal") closeLightbox();
+    });
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && document.getElementById("imgModal").classList.contains("open")) {
+        e.stopPropagation();
+        closeLightbox();
+      }
+    }, true);
 
     load(false);
   </script>
