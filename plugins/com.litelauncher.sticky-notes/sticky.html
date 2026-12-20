@@ -183,7 +183,7 @@
       payload: { mode: "board" }
     };
     let state = { version: 1, notes: [] };
-    let boardFilter = "upcoming"; // upcoming | all | notes
+    let boardFilter = "all"; // all | papers | notes
     let editingMemo = false;
 
     function esc(s) {
@@ -266,21 +266,37 @@
     function renderBoard() {
       const shell = document.getElementById("shell");
       shell.className = "shell c-purple";
-      document.getElementById("hTitle").textContent = "论文排期总览";
+      document.getElementById("hTitle").textContent = "排期与便利贴总览";
 
-      const items = [];
+      const paperItems = [];
       for (const p of state.notes.filter(n => n.kind === "paper" && n.stage !== "accepted")) {
         for (const m of (p.milestones || [])) {
           if (m.done || !m.dueDate) continue;
           const dueMs = computeDueMs(m.dueDate, m.dueTime, m.isAoe);
-          items.push({ note: p, ms: m, dueMs });
+          paperItems.push({ kind: "paper", note: p, ms: m, dueMs });
         }
       }
-      items.sort((a, b) => a.dueMs - b.dueMs);
+      paperItems.sort((a, b) => a.dueMs - b.dueMs);
+
+      const freeNotes = state.notes
+        .filter(n => n.kind === "note")
+        .map(n => {
+          const dueMs = n.remindAt ? new Date(n.remindAt).getTime() : 0;
+          return { kind: "note", note: n, dueMs: Number.isFinite(dueMs) && dueMs > 0 ? dueMs : 0 };
+        })
+        .sort((a, b) => {
+          if (a.dueMs && b.dueMs) return a.dueMs - b.dueMs;
+          if (a.dueMs) return -1;
+          if (b.dueMs) return 1;
+          return (b.note.updatedAt || 0) - (a.note.updatedAt || 0);
+        });
+
+      const allDated = [...paperItems, ...freeNotes.filter(x => x.dueMs > 0)]
+        .sort((a, b) => a.dueMs - b.dueMs);
 
       const badge = document.getElementById("hBadge");
-      if (items.length) {
-        const topCd = fmtCountdown(items[0].dueMs);
+      if (allDated.length) {
+        const topCd = fmtCountdown(allDated[0].dueMs);
         badge.style.display = "inline-block";
         badge.className = `h-badge ${topCd.tone}`;
         badge.textContent = topCd.text;
@@ -288,41 +304,75 @@
         badge.style.display = "none";
       }
 
+      const renderPaperRow = (it) => {
+        const cd = fmtCountdown(it.dueMs);
+        return `<div class="board-item ${cd.tone}">
+          <div class="bi-top">
+            <label class="bi-check">
+              <input type="checkbox" data-done-ms="${it.note.id}::${it.ms.id}" />
+              <span class="bi-title" title="${esc(it.note.title)}">${it.note.venue ? `[${esc(it.note.venue)}] ` : ""}${esc(it.note.title)}</span>
+            </label>
+            <span class="h-badge ${cd.tone}">${cd.text}</span>
+          </div>
+          <div class="bi-sub">
+            <span>${esc(it.ms.label)}</span>
+            <span style="font-family:monospace;">${fmtShortDt(it.dueMs)}${it.ms.isAoe ? " (AoE)" : ""}</span>
+          </div>
+        </div>`;
+      };
+
+      const renderFreeNoteRow = (it) => {
+        const n = it.note;
+        const cd = it.dueMs ? fmtCountdown(it.dueMs) : null;
+        const lines = String(n.memo || "").split("\n");
+        const contentHtml = lines.map((line, idx) => {
+          const m = line.match(/^\s*-\s*\[([ xX])\]\s*(.*)$/);
+          if (m) {
+            const done = m[1].toLowerCase() === "x";
+            return `<label class="todo-item ${done ? "done" : ""}" style="font-size:11.5px;padding:1px 0;">
+              <input type="checkbox" data-board-todo="${n.id}::${idx}" ${done ? "checked" : ""} />
+              <span>${esc(m[2])}</span>
+            </label>`;
+          }
+          return line.trim() ? `<div style="font-size:11.5px;color:rgba(255,255,255,.78);line-height:1.4;">${esc(line)}</div>` : "";
+        }).join("");
+        return `<div class="board-item ${cd ? cd.tone : ""}" style="border-left-color:${COLOR_MAP[n.color] || "#fbbf24"};">
+          <div class="bi-top">
+            <span class="bi-title">${esc(n.title || "便利贴")}</span>
+            ${cd ? `<span class="h-badge ${cd.tone}">${cd.text}</span>` : ""}
+          </div>
+          ${it.dueMs ? `<div class="bi-sub"><span>🔔 定时提醒</span><span style="font-family:monospace;">${fmtShortDt(it.dueMs)}</span></div>` : ""}
+          ${contentHtml ? `<div style="margin-top:2px;">${contentHtml}</div>` : ""}
+        </div>`;
+      };
+
       const body = document.getElementById("body");
       if (boardFilter === "notes") {
-        const free = state.notes.filter(n => n.kind === "note");
-        body.innerHTML = free.length ? free.map(n => `<div class="board-item" style="border-left-color:${COLOR_MAP[n.color] || "#fbbf24"};">
-          <div class="bi-top"><span class="bi-title">${esc(n.title || "便利贴")}</span></div>
-          <div style="font-size:11px;color:rgba(255,255,255,.76);white-space:pre-wrap;line-height:1.45;">${esc((n.memo || "").slice(0, 160))}</div>
-        </div>`).join("") : `<div style="text-align:center;padding:28px 8px;font-size:11.5px;color:rgba(255,255,255,.55);">暂无自由便利贴</div>`;
+        body.innerHTML = freeNotes.length
+          ? freeNotes.map(renderFreeNoteRow).join("")
+          : `<div style="text-align:center;padding:28px 8px;font-size:11.5px;color:rgba(255,255,255,.55);">暂无自由便利贴</div>`;
+      } else if (boardFilter === "papers") {
+        body.innerHTML = paperItems.length
+          ? paperItems.map(renderPaperRow).join("")
+          : `<div style="text-align:center;padding:30px 10px;font-size:12px;color:rgba(255,255,255,.58);">暂无论文截稿排期</div>`;
       } else {
-        const list = boardFilter === "upcoming"
-          ? items.filter(it => it.dueMs - Date.now() <= 14 * 86400_000)
-          : items;
-        const shown = list.length ? list : items;
-        body.innerHTML = shown.length ? shown.map(it => {
-          const cd = fmtCountdown(it.dueMs);
-          return `<div class="board-item ${cd.tone}">
-            <div class="bi-top">
-              <label class="bi-check">
-                <input type="checkbox" data-done-ms="${it.note.id}::${it.ms.id}" />
-                <span class="bi-title" title="${esc(it.note.title)}">${it.note.venue ? `[${esc(it.note.venue)}] ` : ""}${esc(it.note.title)}</span>
-              </label>
-              <span class="h-badge ${cd.tone}">${cd.text}</span>
-            </div>
-            <div class="bi-sub">
-              <span>${esc(it.ms.label)}</span>
-              <span style="font-family:monospace;">${fmtShortDt(it.dueMs)}${it.ms.isAoe ? " (AoE)" : ""}</span>
-            </div>
-          </div>`;
-        }).join("") : `<div style="text-align:center;padding:30px 10px;font-size:12px;color:rgba(255,255,255,.58);">所有论文里程碑均已完成 🎉</div>`;
+        const combined = [...paperItems, ...freeNotes];
+        combined.sort((a, b) => {
+          if (a.dueMs && b.dueMs) return a.dueMs - b.dueMs;
+          if (a.dueMs) return -1;
+          if (b.dueMs) return 1;
+          return 0;
+        });
+        body.innerHTML = combined.length
+          ? combined.map(it => it.kind === "paper" ? renderPaperRow(it) : renderFreeNoteRow(it)).join("")
+          : `<div style="text-align:center;padding:30px 10px;font-size:12px;color:rgba(255,255,255,.58);">暂无排期或便利贴，点右上角 ↗ 新建</div>`;
       }
 
       document.getElementById("footer").innerHTML = `
         <div class="mini-tabs">
-          <button class="mini-tab ${boardFilter === "upcoming" ? "active" : ""}" data-bf="upcoming">14天内</button>
-          <button class="mini-tab ${boardFilter === "all" ? "active" : ""}" data-bf="all">全部(${items.length})</button>
-          <button class="mini-tab ${boardFilter === "notes" ? "active" : ""}" data-bf="notes">便签</button>
+          <button class="mini-tab ${boardFilter === "all" ? "active" : ""}" data-bf="all">全部(${paperItems.length + freeNotes.length})</button>
+          <button class="mini-tab ${boardFilter === "papers" ? "active" : ""}" data-bf="papers">论文(${paperItems.length})</button>
+          <button class="mini-tab ${boardFilter === "notes" ? "active" : ""}" data-bf="notes">便签(${freeNotes.length})</button>
         </div>
         <span>双击顶栏折叠</span>
       `;
@@ -337,6 +387,21 @@
           n.updatedAt = Date.now();
           await saveData();
           window.LiteAir.ui.toast(`已完成：${m.label}`);
+        };
+      });
+      body.querySelectorAll("[data-board-todo]").forEach(cb => {
+        cb.onchange = async () => {
+          const [nid, idxStr] = cb.dataset.boardTodo.split("::");
+          const n = state.notes.find(x => x.id === nid);
+          if (!n) return;
+          const idx = Number(idxStr);
+          const ls = String(n.memo || "").split("\n");
+          if (ls[idx] !== undefined) {
+            ls[idx] = ls[idx].replace(/\[([ xX])\]/, cb.checked ? "[x]" : "[ ]");
+            n.memo = ls.join("\n");
+            n.updatedAt = Date.now();
+            await saveData();
+          }
         };
       });
       document.querySelectorAll("[data-bf]").forEach(btn => {

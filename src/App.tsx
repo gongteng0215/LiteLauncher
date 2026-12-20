@@ -566,7 +566,6 @@ export default function App() {
         key={`pin:${item.id}:${flatIdx}`}
         data-idx={flatIdx}
         type="button"
-        title={item.subtitle ? `${item.title}\n${item.subtitle}` : item.title}
         onMouseEnter={() => setSelectedIndex(flatIdx)}
         onClick={() => executePrimary(item)}
         onContextMenu={(e) => {
@@ -597,7 +596,6 @@ export default function App() {
         key={`recent:${item.id}:${flatIdx}`}
         data-idx={flatIdx}
         type="button"
-        title={item.subtitle ? `${item.title}\n${item.subtitle}` : item.title}
         onMouseEnter={() => setSelectedIndex(flatIdx)}
         onClick={() => executePrimary(item)}
         onContextMenu={(e) => {
