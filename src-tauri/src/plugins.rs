@@ -582,6 +582,21 @@ impl PluginManager {
                 executor::copy_text(text)?;
                 Ok(json!(true))
             }
+            "clipboard.writeImageDataUrl" => {
+                require("clipboard.write")?;
+                let data_url = params
+                    .get("dataUrl")
+                    .and_then(|v| v.as_str())
+                    .ok_or("missing 'dataUrl'")?;
+                let raw = data_url
+                    .split_once(',')
+                    .map(|(_, b)| b)
+                    .unwrap_or(data_url);
+                use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
+                let bytes = BASE64.decode(raw.trim()).map_err(|e| e.to_string())?;
+                crate::litesnap::copy_png_to_clipboard(&bytes)?;
+                Ok(json!(true))
+            }
             "clipboard.readText" => {
                 require("clipboard.read")?;
                 let mut cb = arboard::Clipboard::new().map_err(|e| e.to_string())?;
@@ -650,6 +665,125 @@ impl PluginManager {
                 require("system.hardware")?;
                 let info = system_tools::get_hardware_info()?;
                 serde_json::to_value(info).map_err(|e| e.to_string())
+            }
+            "system.getHardwareDetailed" => {
+                require("system.hardware")?;
+                let force = params
+                    .get("forceRefresh")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                let primary_name = app
+                    .primary_monitor()
+                    .ok()
+                    .flatten()
+                    .and_then(|m| m.name().cloned());
+                let displays: Vec<system_tools::DisplayMonitorInfo> = app
+                    .available_monitors()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .enumerate()
+                    .map(|(idx, m)| {
+                        let name = m
+                            .name()
+                            .cloned()
+                            .unwrap_or_else(|| format!("Display {}", idx + 1));
+                        let is_primary = primary_name
+                            .as_deref()
+                            .map(|p| p == name)
+                            .unwrap_or(idx == 0);
+                        system_tools::DisplayMonitorInfo {
+                            name,
+                            width: m.size().width,
+                            height: m.size().height,
+                            scale_factor: m.scale_factor(),
+                            refresh_hz: None,
+                            is_primary,
+                        }
+                    })
+                    .collect();
+                system_tools::get_hardware_detailed(force, displays)
+            }
+            "system.saveTextFile" => {
+                if !perms.iter().any(|p| p == "system.hardware" || p == "system.export") {
+                    return Err(format!(
+                        "Permission denied: plugin '{}' missing export permission",
+                        plugin_id
+                    ));
+                }
+                let title = params
+                    .get("title")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("Save File");
+                let filename = params
+                    .get("filename")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("report.txt");
+                let content = params
+                    .get("content")
+                    .and_then(|v| v.as_str())
+                    .ok_or("missing 'content'")?;
+                let filter_name = params
+                    .get("filterName")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("Text Files (*.*)");
+                let filter_spec = params
+                    .get("filterSpec")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("*.*");
+                let ext = params
+                    .get("ext")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("txt");
+                let default_dir = app
+                    .path()
+                    .desktop_dir()
+                    .ok()
+                    .map(|p| p.to_string_lossy().to_string());
+                let picked = file_picker::pick_save_file(
+                    title,
+                    default_dir.as_deref(),
+                    filename,
+                    filter_name,
+                    filter_spec,
+                    ext,
+                )?;
+                if let Some(ref target) = picked {
+                    std::fs::write(target, content).map_err(|e| e.to_string())?;
+                }
+                Ok(json!(picked))
+            }
+            "system.savePngDataUrl" => {
+                if !perms.iter().any(|p| p == "system.hardware" || p == "system.export") {
+                    return Err(format!(
+                        "Permission denied: plugin '{}' missing export permission",
+                        plugin_id
+                    ));
+                }
+                let title = params
+                    .get("title")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("Save PNG Image");
+                let filename = params
+                    .get("filename")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("report.png");
+                let data_url = params
+                    .get("dataUrl")
+                    .and_then(|v| v.as_str())
+                    .ok_or("missing 'dataUrl'")?;
+                let raw = data_url.split_once(',').map(|(_, b)| b).unwrap_or(data_url);
+                use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
+                let bytes = BASE64.decode(raw.trim()).map_err(|e| e.to_string())?;
+                let default_dir = app
+                    .path()
+                    .desktop_dir()
+                    .ok()
+                    .map(|p| p.to_string_lossy().to_string());
+                let picked = file_picker::pick_save_png(title, default_dir.as_deref(), filename)?;
+                if let Some(ref target) = picked {
+                    std::fs::write(target, &bytes).map_err(|e| e.to_string())?;
+                }
+                Ok(json!(picked))
             }
             "system.pickFile" => {
                 require("system.fileHash")?;

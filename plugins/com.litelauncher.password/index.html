@@ -10,156 +10,237 @@
       background: var(--bg); color: var(--fg);
       user-select: none;
     }
-    .layout { display: grid; grid-template-columns: 1fr 240px; gap: 12px; }
-    @media (max-width: 620px) { .layout { grid-template-columns: 1fr; } }
+    .grid-main { display: grid; grid-template-columns: 1.08fr 1fr; gap: 12px; align-items: start; }
+    @media (max-width: 720px) { .grid-main { grid-template-columns: 1fr; } }
     .card {
       background: var(--surface); border: 1px solid var(--border);
       border-radius: 12px; padding: 12px 14px;
     }
-    .hero {
-      display: flex; align-items: center; gap: 8px;
-      background: var(--bg); border: 1px solid var(--border);
-      border-radius: 10px; padding: 10px 12px;
+    .card + .card { margin-top: 10px; }
+    .head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
+    .title { font-size: 12px; font-weight: 700; letter-spacing: .2px; }
+    .sub { font-size: 11px; color: var(--fg-muted); }
+    .preset-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 8px; }
+    .preset-btn {
+      text-align: left; padding: 6px 8px; border-radius: 8px;
+      border: 1px solid var(--border); background: var(--bg); color: var(--fg);
+      cursor: pointer; transition: all .15s;
     }
-    .hero-pwd {
-      flex: 1; font-family: "Cascadia Code", Consolas, monospace;
-      font-size: 15px; font-weight: 600; word-break: break-all;
-      user-select: text; letter-spacing: 0.4px;
+    .preset-btn:hover { border-color: var(--accent); }
+    .preset-btn.active { border-color: var(--accent); background: var(--accent-soft); }
+    .preset-btn strong { display: block; font-size: 11.5px; }
+    .preset-btn small { display: block; font-size: 10px; color: var(--fg-muted); margin-top: 1px; }
+    .usage-tip {
+      font-size: 11px; color: var(--fg-muted); padding: 6px 9px;
+      border-radius: 8px; background: var(--bg); border: 1px dashed var(--border);
+      margin-bottom: 10px;
     }
-    .btn {
-      border: 1px solid var(--border); background: var(--surface-subtle);
-      color: var(--fg); border-radius: 8px; padding: 6px 11px;
-      font-size: 12px; cursor: pointer; transition: opacity .15s;
+    .flag-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; margin-bottom: 10px; }
+    label.flag {
+      display: flex; align-items: center; gap: 8px; padding: 6px 9px;
+      border-radius: 8px; border: 1px solid var(--border); background: var(--bg);
+      cursor: pointer; font-size: 12px;
     }
-    .btn:hover { opacity: 0.88; }
-    .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
-    .meter-wrap { margin-top: 10px; display: flex; align-items: center; gap: 10px; }
-    .meter-bar { flex: 1; height: 6px; border-radius: 999px; background: var(--surface-subtle); overflow: hidden; }
-    .meter-fill { height: 100%; border-radius: 999px; transition: width .2s, background .2s; }
-    .meter-text { font-size: 11px; color: var(--fg-muted); font-family: monospace; white-space: nowrap; }
-    .section-title { font-size: 11px; font-weight: 600; color: var(--fg-muted); text-transform: uppercase; letter-spacing: .5px; margin: 0 0 8px; }
-    .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
-    .presets { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+    label.flag.full { grid-column: 1 / -1; }
+    label.flag small { color: var(--fg-muted); font-size: 10.5px; margin-left: auto; font-family: monospace; }
+    input[type="checkbox"] { accent-color: var(--accent); cursor: pointer; }
+    .sym-row { display: flex; gap: 6px; align-items: center; margin-bottom: 10px; }
+    .sym-input {
+      flex: 1; padding: 6px 9px; border-radius: 8px;
+      border: 1px solid var(--border); background: var(--bg); color: var(--fg);
+      font-family: "Cascadia Code", Consolas, monospace; font-size: 12px; outline: none;
+    }
+    .sym-input:focus { border-color: var(--accent); }
+    .chips { display: flex; flex-wrap: wrap; gap: 5px; }
     .chip {
       border: 1px solid var(--border); background: var(--bg); color: var(--fg-muted);
-      border-radius: 999px; padding: 3px 9px; font-size: 11px; cursor: pointer;
+      border-radius: 7px; padding: 3px 8px; font-size: 11px; cursor: pointer;
     }
-    .chip.active, .chip:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
-    .checks { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
-    label.chk {
-      display: flex; align-items: center; gap: 7px; font-size: 12px;
-      padding: 6px 8px; border-radius: 8px; background: var(--bg);
-      border: 1px solid var(--border); cursor: pointer;
-    }
-    input[type="checkbox"] { accent-color: var(--accent); cursor: pointer; }
+    .chip.active, .chip:hover { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+    .control-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+    .control-row label { font-size: 12px; min-width: 58px; }
     input[type="range"] { flex: 1; accent-color: var(--accent); cursor: pointer; }
-    .batch-list { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; max-height: 185px; overflow-y: auto; }
-    .pwd-item {
-      display: flex; align-items: center; justify-content: space-between; gap: 8px;
-      background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
-      padding: 6px 10px; cursor: pointer;
+    input[type="number"] {
+      width: 58px; padding: 4px 6px; border-radius: 7px;
+      border: 1px solid var(--border); background: var(--bg); color: var(--fg);
+      font-family: monospace; font-size: 12px; text-align: center;
     }
-    .pwd-item:hover { border-color: var(--accent); }
-    .pwd-item code { font-family: "Cascadia Code", Consolas, monospace; font-size: 12px; word-break: break-all; user-select: text; }
-    .hist-list { display: flex; flex-direction: column; gap: 6px; max-height: 295px; overflow-y: auto; }
-    .hist-empty { font-size: 12px; color: var(--fg-muted); text-align: center; padding: 24px 8px; }
-    .badge { font-size: 10px; padding: 2px 6px; border-radius: 6px; background: var(--surface-subtle); color: var(--fg-muted); }
+    .meter-box {
+      padding: 8px 10px; border-radius: 9px; background: var(--bg);
+      border: 1px solid var(--border); margin-top: 8px;
+    }
+    .meter-top { display: flex; justify-content: space-between; align-items: center; font-size: 11px; margin-bottom: 5px; }
+    .meter-bar { height: 6px; border-radius: 999px; background: var(--surface-subtle); overflow: hidden; }
+    .meter-fill { height: 100%; border-radius: 999px; transition: width .2s, background .2s; }
+    .actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+    .btn {
+      border: 1px solid var(--border); background: var(--surface-subtle); color: var(--fg);
+      border-radius: 8px; padding: 6px 11px; font-size: 12px; cursor: pointer;
+    }
+    .btn:hover { opacity: .88; }
+    .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+    .result-list { display: flex; flex-direction: column; gap: 6px; max-height: 310px; overflow-y: auto; }
+    .pwd-row {
+      display: flex; align-items: center; gap: 6px; padding: 6px 8px;
+      border-radius: 8px; border: 1px solid var(--border); background: var(--bg);
+    }
+    .pwd-row:hover { border-color: var(--accent); }
+    .pwd-idx { font-size: 10px; color: var(--fg-muted); font-family: monospace; width: 18px; text-align: right; flex-shrink: 0; }
+    .pwd-code {
+      flex: 1; font-family: "Cascadia Code", Consolas, monospace; font-size: 12.5px;
+      font-weight: 600; word-break: break-all; user-select: text; cursor: pointer;
+    }
+    .st-pill {
+      font-size: 10px; padding: 1px 6px; border-radius: 999px; font-weight: 600; flex-shrink: 0;
+    }
+    .st-weak { background: rgba(239,68,68,.16); color: #f87171; }
+    .st-mid { background: rgba(245,158,11,.16); color: #fbbf24; }
+    .st-strong { background: rgba(147,51,234,.18); color: #c084fc; }
+    .st-vstrong { background: rgba(34,197,94,.16); color: #4ade80; }
+    .hist-list { display: flex; flex-direction: column; gap: 5px; max-height: 150px; overflow-y: auto; }
+    .empty { text-align: center; color: var(--fg-muted); font-size: 11.5px; padding: 18px 8px; }
   </style>
 </head>
 <body>
-  <div class="layout">
-    <div class="card">
-      <div class="hero">
-        <div class="hero-pwd" id="mainPwd">—</div>
-        <button class="btn primary" id="copyMain"></button>
-        <button class="btn" id="regenBtn"></button>
-      </div>
-
-      <div class="meter-wrap">
-        <div class="meter-bar"><div class="meter-fill" id="meterFill"></div></div>
-        <span class="meter-text" id="meterText"></span>
-      </div>
-
-      <div style="margin-top: 12px;">
-        <div class="presets" id="presets"></div>
-        <div class="row">
-          <span style="font-size:12px;" id="lenLabel"></span>
-          <input type="range" id="lenRange" min="6" max="64" value="16" />
-          <span class="badge" id="lenVal">16</span>
+  <div class="grid-main">
+    <!-- Left: Presets + Config -->
+    <div>
+      <div class="card">
+        <div class="head">
+          <span class="title" id="tPresets"></span>
+          <span class="sub" id="tPoolMeta"></span>
         </div>
-        <div class="row" style="margin-bottom:6px;">
-          <span style="font-size:12px;" id="countLabel"></span>
-          <div style="display:flex;gap:5px;" id="countBtns"></div>
+        <div class="preset-grid" id="presetGrid"></div>
+        <div class="usage-tip" id="usageTip"></div>
+
+        <div class="flag-grid">
+          <label class="flag"><input type="checkbox" id="optLower" checked /><span id="lLower"></span><small>a-z</small></label>
+          <label class="flag"><input type="checkbox" id="optUpper" checked /><span id="lUpper"></span><small>A-Z</small></label>
+          <label class="flag"><input type="checkbox" id="optDigits" checked /><span id="lDigits"></span><small>0-9</small></label>
+          <label class="flag"><input type="checkbox" id="optSymbols" checked /><span id="lSymbols"></span><small>!@#$</small></label>
+          <label class="flag full"><input type="checkbox" id="optNoSim" /><span id="lNoSim"></span><small>iIl1LoO0</small></label>
         </div>
-        <div class="checks">
-          <label class="chk"><input type="checkbox" id="optUpper" checked /><span id="lblUpper"></span></label>
-          <label class="chk"><input type="checkbox" id="optLower" checked /><span id="lblLower"></span></label>
-          <label class="chk"><input type="checkbox" id="optDigits" checked /><span id="lblDigits"></span></label>
-          <label class="chk"><input type="checkbox" id="optSymbols" checked /><span id="lblSymbols"></span></label>
-          <label class="chk" style="grid-column: 1 / -1;"><input type="checkbox" id="optNoAmb" checked /><span id="lblNoAmb"></span></label>
+
+        <div id="symSection">
+          <div class="sym-row">
+            <input type="text" class="sym-input" id="symInput" value="!@#$%^&*" />
+            <div class="chips" id="symPresets"></div>
+          </div>
+        </div>
+
+        <div class="control-row">
+          <label id="lLen"></label>
+          <input type="range" id="lenRange" min="4" max="64" value="16" />
+          <input type="number" id="lenNum" min="4" max="64" value="16" />
+        </div>
+        <div class="chips" id="lenChips" style="margin-bottom:10px;"></div>
+
+        <div class="control-row" style="margin-bottom:4px;">
+          <label id="lCount"></label>
+          <div class="chips" id="countChips" style="flex:1;"></div>
+          <input type="number" id="countNum" min="1" max="50" value="10" />
+        </div>
+
+        <div class="meter-box">
+          <div class="meter-top">
+            <span id="strengthLabel" style="font-weight:700;"></span>
+            <span id="entropyText" style="font-family:monospace;color:var(--fg-muted);"></span>
+          </div>
+          <div class="meter-bar"><div class="meter-fill" id="meterFill"></div></div>
+          <div class="sub" id="strengthDesc" style="margin-top:4px;"></div>
+        </div>
+
+        <div class="actions">
+          <button class="btn primary" id="genCopyBtn"></button>
+          <button class="btn" id="genOnlyBtn"></button>
+          <button class="btn" id="copyAllBtn"></button>
         </div>
       </div>
-
-      <div class="batch-list" id="batchList" style="display:none;"></div>
     </div>
 
-    <div class="card" style="display:flex;flex-direction:column;">
-      <div class="row" style="margin-bottom:8px;">
-        <h3 class="section-title" style="margin:0;" id="histTitle"></h3>
-        <button class="btn" id="clearHist" style="padding:3px 8px;font-size:11px;"></button>
+    <!-- Right: Batch Results + History -->
+    <div>
+      <div class="card">
+        <div class="head">
+          <span class="title" id="tResults"></span>
+          <span class="sub" id="tResultCount"></span>
+        </div>
+        <div class="result-list" id="resultList"></div>
       </div>
-      <div class="hist-list" id="histList"></div>
+
+      <div class="card">
+        <div class="head">
+          <span class="title" id="tHistory"></span>
+          <button class="btn" id="clearHistBtn" style="padding:3px 8px;font-size:11px;"></button>
+        </div>
+        <div class="hist-list" id="histList"></div>
+      </div>
     </div>
   </div>
 
   <script>
     const isZh = (window.LiteAir?.locale || "zh-CN") === "zh-CN";
     const T = {
-      copy: isZh ? "复制" : "Copy",
-      regen: isZh ? "重新生成" : "Regenerate",
-      copied: isZh ? "密码已复制到剪贴板" : "Password copied",
+      presetsTitle: isZh ? "快捷场景预设" : "Scenario Presets",
+      lower: isZh ? "小写字母" : "Lowercase",
+      upper: isZh ? "大写字母" : "Uppercase",
+      digits: isZh ? "数字" : "Digits",
+      symbols: isZh ? "特殊字符" : "Symbols",
+      noSim: isZh ? "排除易混淆字符" : "Exclude similar chars",
       len: isZh ? "密码长度" : "Length",
-      count: isZh ? "生成数量" : "Batch Count",
-      upper: isZh ? "大写字母 A-Z" : "Uppercase A-Z",
-      lower: isZh ? "小写字母 a-z" : "Lowercase a-z",
-      digits: isZh ? "数字 0-9" : "Digits 0-9",
-      symbols: isZh ? "符号 !@#$%^&*" : "Symbols !@#$%^&*",
-      noAmb: isZh ? "排除易混淆字符 (0 O o 1 l I)" : "Exclude ambiguous (0 O o 1 l I)",
-      hist: isZh ? "最近复制" : "Recent Copied",
+      count: isZh ? "生成数量" : "Count",
+      genCopy: isZh ? "生成并复制第 1 条" : "Generate & Copy #1",
+      genOnly: isZh ? "换一批" : "Regenerate",
+      copyAll: isZh ? "复制全部" : "Copy All",
+      copy: isZh ? "复制" : "Copy",
+      results: isZh ? "批量生成结果" : "Generated Passwords",
+      history: isZh ? "最近复制记录" : "Recent Copied",
       clear: isZh ? "清空" : "Clear",
       emptyHist: isZh ? "点击任意密码复制后，会暂存在此处方便找回" : "Copied passwords appear here",
-      levels: isZh ? ["弱", "中等", "强", "极强"] : ["Weak", "Fair", "Strong", "Very Strong"],
-      presets: [
-        { label: isZh ? "12 位标准" : "12 Std", len: 12, upper: true, lower: true, digits: true, symbols: false, noAmb: true },
-        { label: isZh ? "16 位高强" : "16 Strong", len: 16, upper: true, lower: true, digits: true, symbols: true, noAmb: true },
-        { label: isZh ? "24 位密钥" : "24 Key", len: 24, upper: true, lower: true, digits: true, symbols: true, noAmb: false },
-        { label: isZh ? "6 位 PIN" : "6 PIN", len: 6, upper: false, lower: false, digits: true, symbols: false, noAmb: false },
-      ]
+      copiedOne: isZh ? "已复制第 {n} 条密码" : "Copied password #{n}",
+      copiedAll: isZh ? "已复制全部 {n} 条密码" : "Copied all {n} passwords",
+      customTip: isZh ? "自定义配置：可自由微调字符池、符号集、长度与批量数量。" : "Custom rule: tune pool, symbols, length, and batch count freely.",
     };
 
-    document.getElementById("copyMain").textContent = T.copy;
-    document.getElementById("regenBtn").textContent = T.regen;
-    document.getElementById("lenLabel").textContent = T.len;
-    document.getElementById("countLabel").textContent = T.count;
-    document.getElementById("lblUpper").textContent = T.upper;
-    document.getElementById("lblLower").textContent = T.lower;
-    document.getElementById("lblDigits").textContent = T.digits;
-    document.getElementById("lblSymbols").textContent = T.symbols;
-    document.getElementById("lblNoAmb").textContent = T.noAmb;
-    document.getElementById("histTitle").textContent = T.hist;
-    document.getElementById("clearHist").textContent = T.clear;
+    const PRESETS = [
+      { id: "daily", label: isZh ? "日常登录" : "Daily Login", tag: isZh ? "12位 账号" : "12 Std", usage: isZh ? "适合常规网站账号，兼顾强度与手输体验。" : "Balanced for daily web accounts.", opt: { length: 12, count: 5, lower: true, upper: true, digits: true, symbols: false, symbolChars: "!@#$%^&*", excludeSimilar: true } },
+      { id: "admin", label: isZh ? "后台管理" : "Admin", tag: isZh ? "20位 强安全" : "20 Strong", usage: isZh ? "优先安全性，适合不常手输的重要管理后台。" : "High security for critical dashboards.", opt: { length: 20, count: 10, lower: true, upper: true, digits: true, symbols: true, symbolChars: "!@#$%^&*", excludeSimilar: true } },
+      { id: "pin", label: isZh ? "数字 PIN" : "Numeric PIN", tag: isZh ? "6位 短码" : "6 PIN", usage: isZh ? "纯数字短码，适合验证码、锁屏或设备 PIN。" : "Digits-only short PIN.", opt: { length: 6, count: 10, lower: false, upper: false, digits: true, symbols: false, symbolChars: "!@#$%^&*", excludeSimilar: false } },
+      { id: "token", label: isZh ? "开发密钥" : "API Token", tag: isZh ? "24位 密钥" : "24 Key", usage: isZh ? "适合 API Token、数据库密钥与服务端环境变量。" : "Ideal for API tokens & secrets.", opt: { length: 24, count: 5, lower: true, upper: true, digits: true, symbols: true, symbolChars: "-_!@#$%^&*+=", excludeSimilar: false } },
+      { id: "readable", label: isZh ? "易读录入" : "Readable", tag: isZh ? "14位 人工" : "14 Easy", usage: isZh ? "排除 0O1lI 且无符号，适合口述或人工抄录。" : "No ambiguous chars or symbols.", opt: { length: 14, count: 5, lower: true, upper: true, digits: true, symbols: false, symbolChars: "!@#$%^&*", excludeSimilar: true } },
+      { id: "wifi", label: "Wi-Fi", tag: isZh ? "16位 路由" : "16 Router", usage: isZh ? "兼容符号，适合路由器与共享网络密码。" : "Compatible symbols for Wi-Fi.", opt: { length: 16, count: 5, lower: true, upper: true, digits: true, symbols: true, symbolChars: "-_+=.", excludeSimilar: true } },
+      { id: "temp", label: isZh ? "临时账号" : "Temporary", tag: isZh ? "10位 一次" : "10 Temp", usage: isZh ? "适合测试账号与短期共享。" : "Quick temporary test credentials.", opt: { length: 10, count: 10, lower: true, upper: true, digits: true, symbols: false, symbolChars: "!@#$%^&*", excludeSimilar: true } },
+      { id: "vault", label: isZh ? "长期保险箱" : "Vault", tag: isZh ? "32位 极强" : "32 Vault", usage: isZh ? "适合主密码、密钥库与长期核心凭证。" : "Maximum entropy for vaults.", opt: { length: 32, count: 5, lower: true, upper: true, digits: true, symbols: true, symbolChars: "!#$%&*+-=?@", excludeSimilar: true } },
+    ];
 
-    const SETS = {
-      upper: "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
-      lower: "abcdefghijklmnopqrstuvwxyz",
-      digits: "0123456789",
-      symbols: "!@#$%^&*()-_=+[]{}|;:,.<>?"
-    };
-    const AMBIGUOUS = new Set(["0", "O", "o", "1", "l", "I"]);
+    const SYM_PRESETS = [
+      { label: isZh ? "常用" : "Common", value: "!@#$%^&*" },
+      { label: isZh ? "兼容" : "Safe", value: "-_+=." },
+      { label: isZh ? "严格" : "Strict", value: "!#$%&*+-=?@" },
+      { label: isZh ? "扩展" : "Ext", value: "-_!@#$%^&*+=" },
+    ];
+    const LEN_CHIPS = [6, 8, 12, 16, 20, 24, 32, 64];
+    const COUNT_CHIPS = [1, 5, 10, 20, 50];
+    const SIMILAR = new Set("iIl1LoO0`'\"|:;,.".split(""));
 
-    let state = { len: 16, count: 1, upper: true, lower: true, digits: true, symbols: true, noAmb: true };
-    let generated = [];
+    let opts = { length: 16, count: 10, lower: true, upper: true, digits: true, symbols: true, symbolChars: "!@#$%^&*", excludeSimilar: false };
+    let rows = [];
     let history = [];
+
+    document.getElementById("tPresets").textContent = T.presetsTitle;
+    document.getElementById("lLower").textContent = T.lower;
+    document.getElementById("lUpper").textContent = T.upper;
+    document.getElementById("lDigits").textContent = T.digits;
+    document.getElementById("lSymbols").textContent = T.symbols;
+    document.getElementById("lNoSim").textContent = T.noSim;
+    document.getElementById("lLen").textContent = T.len;
+    document.getElementById("lCount").textContent = T.count;
+    document.getElementById("genCopyBtn").textContent = T.genCopy;
+    document.getElementById("genOnlyBtn").textContent = T.genOnly;
+    document.getElementById("copyAllBtn").textContent = T.copyAll;
+    document.getElementById("tResults").textContent = T.results;
+    document.getElementById("tHistory").textContent = T.history;
+    document.getElementById("clearHistBtn").textContent = T.clear;
 
     function randInt(max) {
       const limit = Math.floor(0x100000000 / max) * max;
@@ -169,27 +250,43 @@
       return v % max;
     }
 
-    function buildPools() {
-      const pools = [];
-      for (const key of ["upper", "lower", "digits", "symbols"]) {
-        if (!state[key]) continue;
-        let chars = SETS[key];
-        if (state.noAmb) chars = [...chars].filter(c => !AMBIGUOUS.has(c)).join("");
-        if (chars.length > 0) pools.push(chars);
+    function normalizeOpts() {
+      if (!opts.lower && !opts.upper && !opts.digits && !opts.symbols) {
+        opts.lower = true; opts.upper = true; opts.digits = true;
       }
-      if (pools.length === 0) pools.push(SETS.lower);
-      return pools;
+      opts.length = Math.max(4, Math.min(64, Math.round(Number(opts.length) || 16)));
+      opts.count = Math.max(1, Math.min(50, Math.round(Number(opts.count) || 10)));
+      if (!opts.symbolChars || !opts.symbolChars.trim()) opts.symbolChars = "!@#$%^&*";
     }
 
-    function genOne(pools) {
+    function buildPools() {
+      const filter = (s) => {
+        const uniq = [...new Set(s.split(""))];
+        return (opts.excludeSimilar ? uniq.filter(c => !SIMILAR.has(c)) : uniq).join("");
+      };
+      const pools = [];
+      if (opts.lower) pools.push(filter("abcdefghijklmnopqrstuvwxyz"));
+      if (opts.upper) pools.push(filter("ABCDEFGHIJKLMNOPQRSTUVWXYZ"));
+      if (opts.digits) pools.push(filter("0123456789"));
+      if (opts.symbols) {
+        const syms = filter(opts.symbolChars);
+        if (syms.length) pools.push(syms);
+      }
+      return pools.filter(p => p.length > 0);
+    }
+
+    function strengthMeta(bits) {
+      if (bits < 45) return { label: isZh ? "弱" : "Weak", cls: "st-weak", color: "#ef4444", desc: isZh ? "更适合临时用途，重要账号建议加长或增加字符类型。" : "Suitable only for temporary use." };
+      if (bits < 65) return { label: isZh ? "中" : "Fair", cls: "st-mid", color: "#f59e0b", desc: isZh ? "适合一般登录场景，再加长度会更稳妥。" : "Decent for ordinary accounts." };
+      if (bits < 90) return { label: isZh ? "强" : "Strong", cls: "st-strong", color: "#9333ea", desc: isZh ? "已足够稳妥，适合工作账号与管理后台。" : "Strong enough for work & admin accounts." };
+      return { label: isZh ? "很强" : "Very Strong", cls: "st-vstrong", color: "#22c55e", desc: isZh ? "适合高敏感账号、主密钥库与生产 Token。" : "Ideal for vaults, root keys & API tokens." };
+    }
+
+    function generateOne(pools) {
       const all = pools.join("");
       const chars = [];
-      for (const p of pools) {
-        if (chars.length < state.len) chars.push(p[randInt(p.length)]);
-      }
-      while (chars.length < state.len) {
-        chars.push(all[randInt(all.length)]);
-      }
+      for (const p of pools) { if (chars.length < opts.length) chars.push(p[randInt(p.length)]); }
+      while (chars.length < opts.length) chars.push(all[randInt(all.length)]);
       for (let i = chars.length - 1; i > 0; i--) {
         const j = randInt(i + 1);
         const tmp = chars[i]; chars[i] = chars[j]; chars[j] = tmp;
@@ -197,146 +294,165 @@
       return chars.join("");
     }
 
-    function updateStrength(poolSize) {
-      const bits = Math.round(state.len * Math.log2(Math.max(2, poolSize)));
-      const pct = Math.min(100, Math.round((bits / 128) * 100));
-      let idx = 0, color = "#ef4444";
-      if (bits >= 96) { idx = 3; color = "#22c55e"; }
-      else if (bits >= 64) { idx = 2; color = "#9333ea"; }
-      else if (bits >= 40) { idx = 1; color = "#f59e0b"; }
-      const fill = document.getElementById("meterFill");
-      fill.style.width = pct + "%";
-      fill.style.background = color;
-      document.getElementById("meterText").textContent = `${T.levels[idx]} · ${bits} bits`;
+    function matchPreset() {
+      return PRESETS.find(p =>
+        p.opt.length === opts.length && p.opt.count === opts.count &&
+        p.opt.lower === opts.lower && p.opt.upper === opts.upper &&
+        p.opt.digits === opts.digits && p.opt.symbols === opts.symbols &&
+        p.opt.excludeSimilar === opts.excludeSimilar &&
+        (!opts.symbols || p.opt.symbolChars === opts.symbolChars)
+      );
     }
 
-    function renderBatch() {
-      const box = document.getElementById("batchList");
-      if (generated.length <= 1) {
-        box.style.display = "none";
-        return;
-      }
-      box.style.display = "flex";
+    function syncUi() {
+      document.getElementById("optLower").checked = opts.lower;
+      document.getElementById("optUpper").checked = opts.upper;
+      document.getElementById("optDigits").checked = opts.digits;
+      document.getElementById("optSymbols").checked = opts.symbols;
+      document.getElementById("optNoSim").checked = opts.excludeSimilar;
+      document.getElementById("symInput").value = opts.symbolChars;
+      document.getElementById("symSection").style.display = opts.symbols ? "block" : "none";
+      document.getElementById("lenRange").value = opts.length;
+      document.getElementById("lenNum").value = opts.length;
+      document.getElementById("countNum").value = opts.count;
+
+      const matched = matchPreset();
+      document.querySelectorAll(".preset-btn").forEach(el => el.classList.toggle("active", matched && el.dataset.id === matched.id));
+      document.getElementById("usageTip").textContent = matched ? `${matched.label}：${matched.usage}` : T.customTip;
+      document.querySelectorAll("#lenChips .chip").forEach(el => el.classList.toggle("active", Number(el.dataset.v) === opts.length));
+      document.querySelectorAll("#countChips .chip").forEach(el => el.classList.toggle("active", Number(el.dataset.v) === opts.count));
+      document.querySelectorAll("#symPresets .chip").forEach(el => el.classList.toggle("active", el.dataset.v === opts.symbolChars));
+    }
+
+    function regenerate(copyFirst = false) {
+      normalizeOpts();
+      const pools = buildPools();
+      const poolSize = new Set(pools.join("").split("")).size;
+      const bits = Math.round(opts.length * Math.log2(Math.max(2, poolSize)));
+      const meta = strengthMeta(bits);
+
+      document.getElementById("tPoolMeta").textContent = isZh ? `字符池 ${poolSize} 字符` : `Pool: ${poolSize} chars`;
+      document.getElementById("strengthLabel").textContent = `${isZh ? "预估强度：" : "Strength: "}${meta.label}`;
+      document.getElementById("strengthLabel").style.color = meta.color;
+      document.getElementById("entropyText").textContent = `${bits} bits · ${opts.length} chars`;
+      document.getElementById("strengthDesc").textContent = meta.desc;
+      const fill = document.getElementById("meterFill");
+      fill.style.width = Math.min(100, Math.round((bits / 128) * 100)) + "%";
+      fill.style.background = meta.color;
+
+      rows = Array.from({ length: opts.count }, () => ({ pwd: generateOne(pools), meta }));
+      renderRows();
+      syncUi();
+      window.LiteAir.storage.set("opts_v2", JSON.stringify(opts)).catch(() => {});
+      if (copyFirst && rows[0]) copyOne(rows[0].pwd, 1);
+    }
+
+    function renderRows() {
+      const box = document.getElementById("resultList");
+      document.getElementById("tResultCount").textContent = isZh ? `共 ${rows.length} 条 · 点击即复制` : `${rows.length} items · click to copy`;
       box.innerHTML = "";
-      generated.forEach((pwd) => {
+      rows.forEach((r, idx) => {
         const div = document.createElement("div");
-        div.className = "pwd-item";
-        div.innerHTML = `<code></code><span class="badge">${T.copy}</span>`;
-        div.querySelector("code").textContent = pwd;
-        div.onclick = () => copyPwd(pwd);
+        div.className = "pwd-row";
+        div.innerHTML = `<span class="pwd-idx">${idx + 1}</span><span class="pwd-code"></span><span class="st-pill ${r.meta.cls}">${r.meta.label}</span><button class="btn" style="padding:3px 8px;font-size:11px;">${T.copy}</button>`;
+        div.querySelector(".pwd-code").textContent = r.pwd;
+        div.querySelector(".pwd-code").onclick = () => copyOne(r.pwd, idx + 1);
+        div.querySelector("button").onclick = () => copyOne(r.pwd, idx + 1);
         box.appendChild(div);
       });
     }
 
     function renderHistory() {
       const box = document.getElementById("histList");
-      if (history.length === 0) {
-        box.innerHTML = `<div class="hist-empty">${T.emptyHist}</div>`;
+      if (!history.length) {
+        box.innerHTML = `<div class="empty">${T.emptyHist}</div>`;
         return;
       }
       box.innerHTML = "";
-      history.forEach((pwd) => {
+      history.forEach((pwd, idx) => {
         const div = document.createElement("div");
-        div.className = "pwd-item";
-        div.innerHTML = `<code></code>`;
-        div.querySelector("code").textContent = pwd;
-        div.onclick = () => copyPwd(pwd, false);
+        div.className = "pwd-row";
+        div.innerHTML = `<span class="pwd-code" style="font-size:11.5px;"></span><button class="btn" style="padding:2px 7px;font-size:10.5px;">${T.copy}</button>`;
+        div.querySelector(".pwd-code").textContent = pwd;
+        div.onclick = () => copyOne(pwd, idx + 1, false);
         box.appendChild(div);
       });
     }
 
-    async function copyPwd(pwd, record = true) {
-      if (!pwd) return;
+    async function copyOne(pwd, idx, record = true) {
       await window.LiteAir.clipboard.writeText(pwd);
-      window.LiteAir.ui.toast(T.copied);
+      window.LiteAir.ui.toast(T.copiedOne.replace("{n}", String(idx)));
       if (record) {
-        history = [pwd, ...history.filter(x => x !== pwd)].slice(0, 15);
+        history = [pwd, ...history.filter(x => x !== pwd)].slice(0, 20);
         renderHistory();
-        window.LiteAir.storage.set("history", JSON.stringify(history)).catch(() => {});
+        window.LiteAir.storage.set("history_v2", JSON.stringify(history)).catch(() => {});
       }
     }
 
-    function saveOpts() {
-      window.LiteAir.storage.set("opts", JSON.stringify(state)).catch(() => {});
-    }
-
-    function syncControls() {
-      document.getElementById("lenRange").value = state.len;
-      document.getElementById("lenVal").textContent = state.len;
-      document.getElementById("optUpper").checked = state.upper;
-      document.getElementById("optLower").checked = state.lower;
-      document.getElementById("optDigits").checked = state.digits;
-      document.getElementById("optSymbols").checked = state.symbols;
-      document.getElementById("optNoAmb").checked = state.noAmb;
-      document.querySelectorAll("#countBtns .chip").forEach((el) => {
-        el.classList.toggle("active", Number(el.dataset.c) === state.count);
-      });
-    }
-
-    function regenerate() {
-      const pools = buildPools();
-      const poolSize = pools.reduce((acc, p) => acc + p.length, 0);
-      generated = Array.from({ length: state.count }, () => genOne(pools));
-      document.getElementById("mainPwd").textContent = generated[0] || "";
-      updateStrength(poolSize);
-      renderBatch();
-    }
-
-    // Build preset chips and count chips
-    const presetsEl = document.getElementById("presets");
-    T.presets.forEach((p) => {
+    // Build Preset Grid
+    const presetGrid = document.getElementById("presetGrid");
+    PRESETS.forEach(p => {
       const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "chip";
-      btn.textContent = p.label;
-      btn.onclick = () => {
-        state = { ...state, len: p.len, upper: p.upper, lower: p.lower, digits: p.digits, symbols: p.symbols, noAmb: p.noAmb };
-        syncControls(); saveOpts(); regenerate();
-      };
-      presetsEl.appendChild(btn);
+      btn.type = "button"; btn.className = "preset-btn"; btn.dataset.id = p.id;
+      btn.innerHTML = `<strong>${p.label}</strong><small>${p.tag}</small>`;
+      btn.onclick = () => { opts = { ...p.opt }; regenerate(false); };
+      presetGrid.appendChild(btn);
     });
 
-    const countEl = document.getElementById("countBtns");
-    [1, 5, 10].forEach((c) => {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "chip";
-      btn.dataset.c = String(c);
-      btn.textContent = String(c);
-      btn.onclick = () => { state.count = c; syncControls(); saveOpts(); regenerate(); };
-      countEl.appendChild(btn);
+    const symBox = document.getElementById("symPresets");
+    SYM_PRESETS.forEach(sp => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "chip"; b.dataset.v = sp.value; b.textContent = sp.label; b.title = sp.value;
+      b.onclick = () => { opts.symbolChars = sp.value; regenerate(false); };
+      symBox.appendChild(b);
     });
 
-    document.getElementById("lenRange").oninput = (e) => {
-      state.len = Number(e.target.value);
-      document.getElementById("lenVal").textContent = state.len;
-      saveOpts(); regenerate();
+    const lenBox = document.getElementById("lenChips");
+    LEN_CHIPS.forEach(v => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "chip"; b.dataset.v = String(v); b.textContent = `${v}${isZh ? "位" : ""}`;
+      b.onclick = () => { opts.length = v; regenerate(false); };
+      lenBox.appendChild(b);
+    });
+
+    const countBox = document.getElementById("countChips");
+    COUNT_CHIPS.forEach(v => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "chip"; b.dataset.v = String(v); b.textContent = `${v}${isZh ? "条" : ""}`;
+      b.onclick = () => { opts.count = v; regenerate(false); };
+      countBox.appendChild(b);
+    });
+
+    document.getElementById("optLower").onchange = e => { opts.lower = e.target.checked; regenerate(false); };
+    document.getElementById("optUpper").onchange = e => { opts.upper = e.target.checked; regenerate(false); };
+    document.getElementById("optDigits").onchange = e => { opts.digits = e.target.checked; regenerate(false); };
+    document.getElementById("optSymbols").onchange = e => { opts.symbols = e.target.checked; regenerate(false); };
+    document.getElementById("optNoSim").onchange = e => { opts.excludeSimilar = e.target.checked; regenerate(false); };
+    document.getElementById("symInput").oninput = e => { opts.symbolChars = e.target.value; regenerate(false); };
+    document.getElementById("lenRange").oninput = e => { opts.length = Number(e.target.value); regenerate(false); };
+    document.getElementById("lenNum").onchange = e => { opts.length = Number(e.target.value); regenerate(false); };
+    document.getElementById("countNum").onchange = e => { opts.count = Number(e.target.value); regenerate(false); };
+    document.getElementById("genCopyBtn").onclick = () => regenerate(true);
+    document.getElementById("genOnlyBtn").onclick = () => regenerate(false);
+    document.getElementById("copyAllBtn").onclick = async () => {
+      if (!rows.length) return;
+      await window.LiteAir.clipboard.writeText(rows.map(r => r.pwd).join("\n"));
+      window.LiteAir.ui.toast(T.copiedAll.replace("{n}", String(rows.length)));
     };
-    ["Upper", "Lower", "Digits", "Symbols", "NoAmb"].forEach((k) => {
-      const prop = k[0].toLowerCase() + k.slice(1);
-      document.getElementById("opt" + k).onchange = (e) => {
-        state[prop] = e.target.checked;
-        saveOpts(); regenerate();
-      };
-    });
-    document.getElementById("copyMain").onclick = () => copyPwd(generated[0]);
-    document.getElementById("regenBtn").onclick = () => regenerate();
-    document.getElementById("clearHist").onclick = () => {
-      history = [];
-      renderHistory();
-      window.LiteAir.storage.remove("history").catch(() => {});
+    document.getElementById("clearHistBtn").onclick = () => {
+      history = []; renderHistory();
+      window.LiteAir.storage.remove("history_v2").catch(() => {});
     };
 
     (async () => {
       try {
-        const savedOpts = await window.LiteAir.storage.get("opts");
-        if (savedOpts) state = { ...state, ...JSON.parse(savedOpts) };
-        const savedHist = await window.LiteAir.storage.get("history");
-        if (savedHist) history = JSON.parse(savedHist);
+        const s = await window.LiteAir.storage.get("opts_v2");
+        if (s) opts = { ...opts, ...JSON.parse(s) };
+        const h = await window.LiteAir.storage.get("history_v2");
+        if (h) history = JSON.parse(h);
       } catch (_) {}
-      syncControls();
       renderHistory();
-      regenerate();
+      regenerate(false);
     })();
   </script>
 </body>
