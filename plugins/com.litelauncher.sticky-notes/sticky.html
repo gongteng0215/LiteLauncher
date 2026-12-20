@@ -555,7 +555,7 @@
               <button class="mini-btn" id="prevMonthBtn">‹</button>
               <button class="mini-btn" id="todayBtn">今</button>
               <button class="mini-btn" id="nextMonthBtn">›</button>
-              <button class="mini-btn accent" id="toggleQuickAddBtn">+速记</button>
+              <button class="mini-btn accent" id="toggleQuickAddBtn">${quickAddOpen ? "取消速记" : "+速记"}</button>
             </div>
           </div>
           <div class="cal-weekdays">${CAL_HEADERS.map(w => `<span>${w}</span>`).join("")}</div>
@@ -570,21 +570,24 @@
 
       const body = document.getElementById("body");
       body.innerHTML = `
-        <div class="agenda-head">
-          <span>✦ ${selectedDateKey ? selectedDateKey.slice(5) : "近期排期"} (${shown.length})</span>
-          ${selectedDateKey ? `<button class="mini-btn" id="clearDayFilterBtn">全部</button>` : ""}
-        </div>
-
         <div class="quick-add ${quickAddOpen ? "open" : ""}" id="quickAddBox">
-          <input id="qaTitle" placeholder="日程/论文名，如：ACL截稿" />
+          <div class="qa-row">
+            <input id="qaTitle" placeholder="日程/论文名，回车保存 · Esc取消" style="flex:1;" />
+            <button class="mini-btn" id="qaCancelBtn" title="取消速记 (Esc)">✕</button>
+          </div>
           <div class="qa-row">
             <input type="date" id="qaDate" value="${esc(defaultQaDate)}" style="flex:1.25;" />
-            <input type="time" id="qaTime" value="23:59" style="flex:0.85;" />
-            <label style="display:inline-flex;align-items:center;gap:2px;color:var(--t-accent-bright);cursor:pointer;">
+            <input type="time" id="qaTime" value="23:59" style="flex:0.82;" />
+            <label style="display:inline-flex;align-items:center;gap:2px;color:var(--t-accent-bright);cursor:pointer;white-space:nowrap;">
               <input type="checkbox" id="qaAoe" style="width:auto;accent-color:var(--t-accent);" />AoE
             </label>
             <button class="mini-btn accent" id="qaSaveBtn">存</button>
           </div>
+        </div>
+
+        <div class="agenda-head">
+          <span>✦ ${selectedDateKey ? selectedDateKey.slice(5) : "近期排期"} (${shown.length})</span>
+          ${selectedDateKey ? `<button class="mini-btn" id="clearDayFilterBtn">全部</button>` : ""}
         </div>
 
         ${shown.length ? shown.map(ev => {
@@ -615,12 +618,40 @@
       document.getElementById("prevMonthBtn").onclick = () => { viewMonth--; if (viewMonth < 0) { viewMonth = 11; viewYear--; } render(); };
       document.getElementById("nextMonthBtn").onclick = () => { viewMonth++; if (viewMonth > 11) { viewMonth = 0; viewYear++; } render(); };
       document.getElementById("todayBtn").onclick = () => { const n = new Date(); viewYear = n.getFullYear(); viewMonth = n.getMonth(); selectedDateKey = ""; render(); };
-      document.getElementById("toggleQuickAddBtn").onclick = () => { quickAddOpen = !quickAddOpen; render(); if (quickAddOpen) document.getElementById("qaTitle")?.focus(); };
+      document.getElementById("toggleQuickAddBtn").onclick = () => {
+        quickAddOpen = !quickAddOpen;
+        render();
+        if (quickAddOpen) {
+          const inp = document.getElementById("qaTitle");
+          inp?.focus();
+          document.getElementById("body").scrollTop = 0;
+        }
+      };
+      document.getElementById("qaCancelBtn")?.addEventListener("click", () => {
+        quickAddOpen = false;
+        render();
+      });
+      document.getElementById("qaTitle")?.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          quickAddOpen = false;
+          render();
+        } else if (e.key === "Enter") {
+          e.preventDefault();
+          document.getElementById("qaSaveBtn")?.click();
+        }
+      });
       document.getElementById("clearDayFilterBtn")?.addEventListener("click", () => { selectedDateKey = ""; render(); });
 
       document.querySelectorAll("[data-cal-day]").forEach(cell => {
         cell.onclick = () => { const k = cell.dataset.calDay; selectedDateKey = selectedDateKey === k ? "" : k; render(); };
-        cell.ondblclick = () => { selectedDateKey = cell.dataset.calDay; quickAddOpen = true; render(); document.getElementById("qaTitle")?.focus(); };
+        cell.ondblclick = () => {
+          selectedDateKey = cell.dataset.calDay;
+          quickAddOpen = true;
+          render();
+          document.getElementById("qaTitle")?.focus();
+          document.getElementById("body").scrollTop = 0;
+        };
       });
 
       document.getElementById("qaSaveBtn")?.addEventListener("click", async () => {
@@ -775,6 +806,14 @@
     };
     document.getElementById("openMainBtn").onclick = () => window.LiteAir.widgets.openMainPlugin(widget.payload?.noteId || "");
     document.getElementById("closeBtn").onclick = () => window.LiteAir.widgets.close(widget.widgetId);
+
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && quickAddOpen) {
+        e.preventDefault();
+        quickAddOpen = false;
+        render();
+      }
+    });
 
     window.LiteAir.events.onDataChanged(() => {
       if (document.activeElement?.id === "inlineMemo" || document.activeElement?.id === "qaTitle") return;
