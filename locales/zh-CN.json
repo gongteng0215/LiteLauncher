@@ -124,7 +124,7 @@
     "litesnapTranslateSave": "保存翻译配置",
     "litesnapTranslateSaved": "翻译配置已保存",
     "shortcut": "当前全局热键",
-    "shortcutDesc": "开发阶段默认 Ctrl+Space，正式替换旧版后切回 Alt+Space",
+    "shortcutDesc": "默认 Alt+Space（如被旧版或其他软件占用会自动回退到 Ctrl+Space）",
     "shortcutUnbound": "未注册",
     "customPins": "自定义置顶",
     "customPinsDesc": "使用原生文件选择器（FOS_NODEREFERENCELINKS），保留 .lnk 快捷方式原始身份与参数",
