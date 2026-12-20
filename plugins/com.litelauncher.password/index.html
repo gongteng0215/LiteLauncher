@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 14px 16px;
+      font-family: "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+      background: var(--bg); color: var(--fg);
+      user-select: none;
+    }
+    .layout { display: grid; grid-template-columns: 1fr 240px; gap: 12px; }
+    @media (max-width: 620px) { .layout { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 12px; padding: 12px 14px;
+    }
+    .hero {
+      display: flex; align-items: center; gap: 8px;
+      background: var(--bg); border: 1px solid var(--border);
+      border-radius: 10px; padding: 10px 12px;
+    }
+    .hero-pwd {
+      flex: 1; font-family: "Cascadia Code", Consolas, monospace;
+      font-size: 15px; font-weight: 600; word-break: break-all;
+      user-select: text; letter-spacing: 0.4px;
+    }
+    .btn {
+      border: 1px solid var(--border); background: var(--surface-subtle);
+      color: var(--fg); border-radius: 8px; padding: 6px 11px;
+      font-size: 12px; cursor: pointer; transition: opacity .15s;
+    }
+    .btn:hover { opacity: 0.88; }
+    .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+    .meter-wrap { margin-top: 10px; display: flex; align-items: center; gap: 10px; }
+    .meter-bar { flex: 1; height: 6px; border-radius: 999px; background: var(--surface-subtle); overflow: hidden; }
+    .meter-fill { height: 100%; border-radius: 999px; transition: width .2s, background .2s; }
+    .meter-text { font-size: 11px; color: var(--fg-muted); font-family: monospace; white-space: nowrap; }
+    .section-title { font-size: 11px; font-weight: 600; color: var(--fg-muted); text-transform: uppercase; letter-spacing: .5px; margin: 0 0 8px; }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+    .presets { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+    .chip {
+      border: 1px solid var(--border); background: var(--bg); color: var(--fg-muted);
+      border-radius: 999px; padding: 3px 9px; font-size: 11px; cursor: pointer;
+    }
+    .chip.active, .chip:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+    .checks { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
+    label.chk {
+      display: flex; align-items: center; gap: 7px; font-size: 12px;
+      padding: 6px 8px; border-radius: 8px; background: var(--bg);
+      border: 1px solid var(--border); cursor: pointer;
+    }
+    input[type="checkbox"] { accent-color: var(--accent); cursor: pointer; }
+    input[type="range"] { flex: 1; accent-color: var(--accent); cursor: pointer; }
+    .batch-list { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; max-height: 185px; overflow-y: auto; }
+    .pwd-item {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
+      padding: 6px 10px; cursor: pointer;
+    }
+    .pwd-item:hover { border-color: var(--accent); }
+    .pwd-item code { font-family: "Cascadia Code", Consolas, monospace; font-size: 12px; word-break: break-all; user-select: text; }
+    .hist-list { display: flex; flex-direction: column; gap: 6px; max-height: 295px; overflow-y: auto; }
+    .hist-empty { font-size: 12px; color: var(--fg-muted); text-align: center; padding: 24px 8px; }
+    .badge { font-size: 10px; padding: 2px 6px; border-radius: 6px; background: var(--surface-subtle); color: var(--fg-muted); }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <div class="card">
+      <div class="hero">
+        <div class="hero-pwd" id="mainPwd">—</div>
+        <button class="btn primary" id="copyMain"></button>
+        <button class="btn" id="regenBtn"></button>
+      </div>
+
+      <div class="meter-wrap">
+        <div class="meter-bar"><div class="meter-fill" id="meterFill"></div></div>
+        <span class="meter-text" id="meterText"></span>
+      </div>
+
+      <div style="margin-top: 12px;">
+        <div class="presets" id="presets"></div>
+        <div class="row">
+          <span style="font-size:12px;" id="lenLabel"></span>
+          <input type="range" id="lenRange" min="6" max="64" value="16" />
+          <span class="badge" id="lenVal">16</span>
+        </div>
+        <div class="row" style="margin-bottom:6px;">
+          <span style="font-size:12px;" id="countLabel"></span>
+          <div style="display:flex;gap:5px;" id="countBtns"></div>
+        </div>
+        <div class="checks">
+          <label class="chk"><input type="checkbox" id="optUpper" checked /><span id="lblUpper"></span></label>
+          <label class="chk"><input type="checkbox" id="optLower" checked /><span id="lblLower"></span></label>
+          <label class="chk"><input type="checkbox" id="optDigits" checked /><span id="lblDigits"></span></label>
+          <label class="chk"><input type="checkbox" id="optSymbols" checked /><span id="lblSymbols"></span></label>
+          <label class="chk" style="grid-column: 1 / -1;"><input type="checkbox" id="optNoAmb" checked /><span id="lblNoAmb"></span></label>
+        </div>
+      </div>
+
+      <div class="batch-list" id="batchList" style="display:none;"></div>
+    </div>
+
+    <div class="card" style="display:flex;flex-direction:column;">
+      <div class="row" style="margin-bottom:8px;">
+        <h3 class="section-title" style="margin:0;" id="histTitle"></h3>
+        <button class="btn" id="clearHist" style="padding:3px 8px;font-size:11px;"></button>
+      </div>
+      <div class="hist-list" id="histList"></div>
+    </div>
+  </div>
+
+  <script>
+    const isZh = (window.LiteAir?.locale || "zh-CN") === "zh-CN";
+    const T = {
+      copy: isZh ? "复制" : "Copy",
+      regen: isZh ? "重新生成" : "Regenerate",
+      copied: isZh ? "密码已复制到剪贴板" : "Password copied",
+      len: isZh ? "密码长度" : "Length",
+      count: isZh ? "生成数量" : "Batch Count",
+      upper: isZh ? "大写字母 A-Z" : "Uppercase A-Z",
+      lower: isZh ? "小写字母 a-z" : "Lowercase a-z",
+      digits: isZh ? "数字 0-9" : "Digits 0-9",
+      symbols: isZh ? "符号 !@#$%^&*" : "Symbols !@#$%^&*",
+      noAmb: isZh ? "排除易混淆字符 (0 O o 1 l I)" : "Exclude ambiguous (0 O o 1 l I)",
+      hist: isZh ? "最近复制" : "Recent Copied",
+      clear: isZh ? "清空" : "Clear",
+      emptyHist: isZh ? "点击任意密码复制后，会暂存在此处方便找回" : "Copied passwords appear here",
+      levels: isZh ? ["弱", "中等", "强", "极强"] : ["Weak", "Fair", "Strong", "Very Strong"],
+      presets: [
+        { label: isZh ? "12 位标准" : "12 Std", len: 12, upper: true, lower: true, digits: true, symbols: false, noAmb: true },
+        { label: isZh ? "16 位高强" : "16 Strong", len: 16, upper: true, lower: true, digits: true, symbols: true, noAmb: true },
+        { label: isZh ? "24 位密钥" : "24 Key", len: 24, upper: true, lower: true, digits: true, symbols: true, noAmb: false },
+        { label: isZh ? "6 位 PIN" : "6 PIN", len: 6, upper: false, lower: false, digits: true, symbols: false, noAmb: false },
+      ]
+    };
+
+    document.getElementById("copyMain").textContent = T.copy;
+    document.getElementById("regenBtn").textContent = T.regen;
+    document.getElementById("lenLabel").textContent = T.len;
+    document.getElementById("countLabel").textContent = T.count;
+    document.getElementById("lblUpper").textContent = T.upper;
+    document.getElementById("lblLower").textContent = T.lower;
+    document.getElementById("lblDigits").textContent = T.digits;
+    document.getElementById("lblSymbols").textContent = T.symbols;
+    document.getElementById("lblNoAmb").textContent = T.noAmb;
+    document.getElementById("histTitle").textContent = T.hist;
+    document.getElementById("clearHist").textContent = T.clear;
+
+    const SETS = {
+      upper: "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+      lower: "abcdefghijklmnopqrstuvwxyz",
+      digits: "0123456789",
+      symbols: "!@#$%^&*()-_=+[]{}|;:,.<>?"
+    };
+    const AMBIGUOUS = new Set(["0", "O", "o", "1", "l", "I"]);
+
+    let state = { len: 16, count: 1, upper: true, lower: true, digits: true, symbols: true, noAmb: true };
+    let generated = [];
+    let history = [];
+
+    function randInt(max) {
+      const limit = Math.floor(0x100000000 / max) * max;
+      const arr = new Uint32Array(1);
+      let v;
+      do { crypto.getRandomValues(arr); v = arr[0]; } while (v >= limit);
+      return v % max;
+    }
+
+    function buildPools() {
+      const pools = [];
+      for (const key of ["upper", "lower", "digits", "symbols"]) {
+        if (!state[key]) continue;
+        let chars = SETS[key];
+        if (state.noAmb) chars = [...chars].filter(c => !AMBIGUOUS.has(c)).join("");
+        if (chars.length > 0) pools.push(chars);
+      }
+      if (pools.length === 0) pools.push(SETS.lower);
+      return pools;
+    }
+
+    function genOne(pools) {
+      const all = pools.join("");
+      const chars = [];
+      for (const p of pools) {
+        if (chars.length < state.len) chars.push(p[randInt(p.length)]);
+      }
+      while (chars.length < state.len) {
+        chars.push(all[randInt(all.length)]);
+      }
+      for (let i = chars.length - 1; i > 0; i--) {
+        const j = randInt(i + 1);
+        const tmp = chars[i]; chars[i] = chars[j]; chars[j] = tmp;
+      }
+      return chars.join("");
+    }
+
+    function updateStrength(poolSize) {
+      const bits = Math.round(state.len * Math.log2(Math.max(2, poolSize)));
+      const pct = Math.min(100, Math.round((bits / 128) * 100));
+      let idx = 0, color = "#ef4444";
+      if (bits >= 96) { idx = 3; color = "#22c55e"; }
+      else if (bits >= 64) { idx = 2; color = "#9333ea"; }
+      else if (bits >= 40) { idx = 1; color = "#f59e0b"; }
+      const fill = document.getElementById("meterFill");
+      fill.style.width = pct + "%";
+      fill.style.background = color;
+      document.getElementById("meterText").textContent = `${T.levels[idx]} · ${bits} bits`;
+    }
+
+    function renderBatch() {
+      const box = document.getElementById("batchList");
+      if (generated.length <= 1) {
+        box.style.display = "none";
+        return;
+      }
+      box.style.display = "flex";
+      box.innerHTML = "";
+      generated.forEach((pwd) => {
+        const div = document.createElement("div");
+        div.className = "pwd-item";
+        div.innerHTML = `<code></code><span class="badge">${T.copy}</span>`;
+        div.querySelector("code").textContent = pwd;
+        div.onclick = () => copyPwd(pwd);
+        box.appendChild(div);
+      });
+    }
+
+    function renderHistory() {
+      const box = document.getElementById("histList");
+      if (history.length === 0) {
+        box.innerHTML = `<div class="hist-empty">${T.emptyHist}</div>`;
+        return;
+      }
+      box.innerHTML = "";
+      history.forEach((pwd) => {
+        const div = document.createElement("div");
+        div.className = "pwd-item";
+        div.innerHTML = `<code></code>`;
+        div.querySelector("code").textContent = pwd;
+        div.onclick = () => copyPwd(pwd, false);
+        box.appendChild(div);
+      });
+    }
+
+    async function copyPwd(pwd, record = true) {
+      if (!pwd) return;
+      await window.LiteAir.clipboard.writeText(pwd);
+      window.LiteAir.ui.toast(T.copied);
+      if (record) {
+        history = [pwd, ...history.filter(x => x !== pwd)].slice(0, 15);
+        renderHistory();
+        window.LiteAir.storage.set("history", JSON.stringify(history)).catch(() => {});
+      }
+    }
+
+    function saveOpts() {
+      window.LiteAir.storage.set("opts", JSON.stringify(state)).catch(() => {});
+    }
+
+    function syncControls() {
+      document.getElementById("lenRange").value = state.len;
+      document.getElementById("lenVal").textContent = state.len;
+      document.getElementById("optUpper").checked = state.upper;
+      document.getElementById("optLower").checked = state.lower;
+      document.getElementById("optDigits").checked = state.digits;
+      document.getElementById("optSymbols").checked = state.symbols;
+      document.getElementById("optNoAmb").checked = state.noAmb;
+      document.querySelectorAll("#countBtns .chip").forEach((el) => {
+        el.classList.toggle("active", Number(el.dataset.c) === state.count);
+      });
+    }
+
+    function regenerate() {
+      const pools = buildPools();
+      const poolSize = pools.reduce((acc, p) => acc + p.length, 0);
+      generated = Array.from({ length: state.count }, () => genOne(pools));
+      document.getElementById("mainPwd").textContent = generated[0] || "";
+      updateStrength(poolSize);
+      renderBatch();
+    }
+
+    // Build preset chips and count chips
+    const presetsEl = document.getElementById("presets");
+    T.presets.forEach((p) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "chip";
+      btn.textContent = p.label;
+      btn.onclick = () => {
+        state = { ...state, len: p.len, upper: p.upper, lower: p.lower, digits: p.digits, symbols: p.symbols, noAmb: p.noAmb };
+        syncControls(); saveOpts(); regenerate();
+      };
+      presetsEl.appendChild(btn);
+    });
+
+    const countEl = document.getElementById("countBtns");
+    [1, 5, 10].forEach((c) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "chip";
+      btn.dataset.c = String(c);
+      btn.textContent = String(c);
+      btn.onclick = () => { state.count = c; syncControls(); saveOpts(); regenerate(); };
+      countEl.appendChild(btn);
+    });
+
+    document.getElementById("lenRange").oninput = (e) => {
+      state.len = Number(e.target.value);
+      document.getElementById("lenVal").textContent = state.len;
+      saveOpts(); regenerate();
+    };
+    ["Upper", "Lower", "Digits", "Symbols", "NoAmb"].forEach((k) => {
+      const prop = k[0].toLowerCase() + k.slice(1);
+      document.getElementById("opt" + k).onchange = (e) => {
+        state[prop] = e.target.checked;
+        saveOpts(); regenerate();
+      };
+    });
+    document.getElementById("copyMain").onclick = () => copyPwd(generated[0]);
+    document.getElementById("regenBtn").onclick = () => regenerate();
+    document.getElementById("clearHist").onclick = () => {
+      history = [];
+      renderHistory();
+      window.LiteAir.storage.remove("history").catch(() => {});
+    };
+
+    (async () => {
+      try {
+        const savedOpts = await window.LiteAir.storage.get("opts");
+        if (savedOpts) state = { ...state, ...JSON.parse(savedOpts) };
+        const savedHist = await window.LiteAir.storage.get("history");
+        if (savedHist) history = JSON.parse(savedHist);
+      } catch (_) {}
+      syncControls();
+      renderHistory();
+      regenerate();
+    })();
+  </script>
+</body>
+</html>

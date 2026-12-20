@@ -16,6 +16,7 @@
   "header": {
     "switchLanguage": "Switch language",
     "startCapture": "Screenshot (LiteSnap)",
+    "openMarketplace": "Plugin Marketplace",
     "openSettings": "Settings (Ctrl+,)",
     "hideWindow": "Hide window (Esc)"
   },

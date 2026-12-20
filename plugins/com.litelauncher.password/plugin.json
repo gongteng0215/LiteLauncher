@@ -1,0 +1,20 @@
+{
+  "apiVersion": "1.0",
+  "id": "com.litelauncher.password",
+  "name": {
+    "zh-CN": "密码生成器",
+    "en-US": "Password Generator"
+  },
+  "description": {
+    "zh-CN": "高强度随机密码批量生成、排除易混字符、熵值强度评估与历史记录",
+    "en-US": "Cryptographically secure password generator with strength meter & batch mode"
+  },
+  "version": "1.0.0",
+  "author": "LiteLauncher",
+  "category": "security",
+  "keywords": ["password", "pwd", "pass", "random", "mima", "密码", "随机密码", "生成"],
+  "icon": "key",
+  "entry": "index.html",
+  "files": ["index.html"],
+  "permissions": ["clipboard.write", "storage"]
+}

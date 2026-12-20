@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 14px 16px;
+      font-family: "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+      background: var(--bg); color: var(--fg);
+    }
+    .bar { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
+    .btn {
+      border: 1px solid var(--border); background: var(--surface);
+      color: var(--fg); border-radius: 8px; padding: 7px 12px;
+      font-size: 12px; cursor: pointer;
+    }
+    .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+    .btn.active { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 12px; padding: 12px 14px; margin-bottom: 10px;
+    }
+    .file-meta { font-size: 12px; color: var(--fg-muted); word-break: break-all; }
+    .hash-row {
+      display: flex; align-items: center; gap: 8px; padding: 7px 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .hash-row:last-child { border-bottom: none; }
+    .algo { width: 68px; font-size: 11px; font-weight: 700; color: var(--fg-muted); flex-shrink: 0; }
+    .val {
+      flex: 1; font-family: "Cascadia Code", Consolas, monospace; font-size: 11.5px;
+      word-break: break-all; user-select: text;
+    }
+    input[type="text"] {
+      width: 100%; padding: 8px 10px; border-radius: 8px;
+      border: 1px solid var(--border); background: var(--bg); color: var(--fg);
+      font-family: "Cascadia Code", Consolas, monospace; font-size: 12px; outline: none;
+    }
+    input[type="text"]:focus { border-color: var(--accent); }
+    .verify-badge { margin-top: 8px; font-size: 12px; font-weight: 600; }
+    .ok { color: #22c55e; }
+    .bad { color: var(--danger); }
+  </style>
+</head>
+<body>
+  <div class="bar">
+    <button class="btn primary" id="pickBtn"></button>
+    <button class="btn" id="caseBtn">UPPER</button>
+    <span class="file-meta" id="metaText" style="flex:1;"></span>
+  </div>
+
+  <div class="card" id="resultCard" style="display:none;"></div>
+
+  <div class="card">
+    <div style="font-size:11px;font-weight:600;color:var(--fg-muted);margin-bottom:6px;" id="verifyTitle"></div>
+    <input type="text" id="expectInput" />
+    <div class="verify-badge" id="verifyResult"></div>
+  </div>
+
+  <script>
+    const isZh = (window.LiteAir?.locale || "zh-CN") === "zh-CN";
+    document.getElementById("pickBtn").textContent = isZh ? "选择本地文件计算哈希..." : "Select Local File...";
+    document.getElementById("metaText").textContent = isZh ? "采用 Rust 流式计算，支持大文件秒算" : "Streaming Rust computation for fast hashing";
+    document.getElementById("verifyTitle").textContent = isZh ? "校验比对（粘贴官方 MD5 / SHA-1 / SHA-256 / SHA-512）" : "Verify Checksum (paste expected hash)";
+    document.getElementById("expectInput").placeholder = isZh ? "粘贴预期哈希值，自动匹配算法并提示一致/不一致..." : "Paste expected hash to auto-verify...";
+
+    let current = null;
+    let upper = false;
+
+    function fmtSize(b) {
+      if (b < 1024) return b + " B";
+      if (b < 1024 ** 2) return (b / 1024).toFixed(1) + " KB";
+      if (b < 1024 ** 3) return (b / 1024 ** 2).toFixed(2) + " MB";
+      return (b / 1024 ** 3).toFixed(2) + " GB";
+    }
+
+    function fmtHash(s) { return upper ? s.toUpperCase() : s.toLowerCase(); }
+
+    function updateVerify() {
+      const out = document.getElementById("verifyResult");
+      const raw = document.getElementById("expectInput").value.trim().toLowerCase();
+      if (!raw || !current) { out.textContent = ""; out.className = "verify-badge"; return; }
+      const map = [
+        ["MD5", current.md5],
+        ["SHA-1", current.sha1],
+        ["SHA-256", current.sha256],
+        ["SHA-512", current.sha512],
+      ];
+      const matched = map.find(([, v]) => v.toLowerCase() === raw);
+      if (matched) {
+        out.className = "verify-badge ok";
+        out.textContent = isZh ? `✓ 校验通过（${matched[0]} 完全一致）` : `✓ Match (${matched[0]})`;
+      } else {
+        out.className = "verify-badge bad";
+        out.textContent = isZh ? "✗ 哈希不匹配" : "✗ Checksum mismatch";
+      }
+    }
+
+    function render() {
+      const card = document.getElementById("resultCard");
+      if (!current) { card.style.display = "none"; return; }
+      card.style.display = "block";
+      document.getElementById("metaText").textContent =
+        `${current.fileName} · ${fmtSize(current.sizeBytes)} · ${current.elapsedMs} ms`;
+      const rows = [
+        ["MD5", current.md5],
+        ["SHA-1", current.sha1],
+        ["SHA-256", current.sha256],
+        ["SHA-512", current.sha512],
+      ];
+      card.innerHTML = "";
+      rows.forEach(([algo, val]) => {
+        const display = fmtHash(val);
+        const div = document.createElement("div");
+        div.className = "hash-row";
+        div.innerHTML = `<span class="algo">${algo}</span><span class="val"></span><button class="btn" style="padding:3px 8px;font-size:11px;">${isZh ? "复制" : "Copy"}</button>`;
+        div.querySelector(".val").textContent = display;
+        div.querySelector("button").onclick = async () => {
+          await window.LiteAir.clipboard.writeText(display);
+          window.LiteAir.ui.toast(`${algo} ${isZh ? "已复制" : "copied"}`);
+        };
+        card.appendChild(div);
+      });
+      updateVerify();
+    }
+
+    document.getElementById("pickBtn").onclick = async () => {
+      try {
+        const path = await window.LiteAir.system.pickFile(isZh ? "选择要计算哈希的文件" : "Select file to hash");
+        if (!path) return;
+        document.getElementById("metaText").textContent = isZh ? "正在计算哈希..." : "Computing hashes...";
+        current = await window.LiteAir.system.hashFile(path);
+        render();
+      } catch (e) {
+        window.LiteAir.ui.toast(String(e));
+      }
+    };
+    document.getElementById("caseBtn").onclick = (e) => {
+      upper = !upper;
+      e.target.classList.toggle("active", upper);
+      render();
+    };
+    document.getElementById("expectInput").oninput = updateVerify;
+  </script>
+</body>
+</html>

@@ -16,6 +16,7 @@
   "header": {
     "switchLanguage": "切换语言",
     "startCapture": "截图 (LiteSnap)",
+    "openMarketplace": "插件市场",
     "openSettings": "设置 (Ctrl+,)",
     "hideWindow": "隐藏窗口 (Esc)"
   },

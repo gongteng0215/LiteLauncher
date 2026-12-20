@@ -79,6 +79,13 @@ impl Database {
                 detail TEXT,
                 created_at INTEGER NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS plugin_kv (
+                plugin_id TEXT NOT NULL,
+                key TEXT NOT NULL,
+                value TEXT NOT NULL,
+                updated_at INTEGER NOT NULL,
+                PRIMARY KEY (plugin_id, key)
+            );
             ",
         )?;
         crate::litesnap::history::ensure_history_schema(&conn)?;
@@ -440,5 +447,45 @@ impl Database {
             let _ = conn.execute("DELETE FROM litesnap_history WHERE id = ?1", params![id]);
         }
         stale.into_iter().map(|(_, p)| p).collect()
+    }
+
+    pub fn plugin_kv_get(&self, plugin_id: &str, key: &str) -> Option<String> {
+        let conn = self.conn.lock().ok()?;
+        conn.query_row(
+            "SELECT value FROM plugin_kv WHERE plugin_id = ?1 AND key = ?2",
+            params![plugin_id, key],
+            |row| row.get(0),
+        )
+        .optional()
+        .ok()
+        .flatten()
+    }
+
+    pub fn plugin_kv_set(&self, plugin_id: &str, key: &str, value: &str) -> rusqlite::Result<()> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.execute(
+            "INSERT INTO plugin_kv (plugin_id, key, value, updated_at)
+             VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(plugin_id, key) DO UPDATE SET
+               value = excluded.value,
+               updated_at = excluded.updated_at",
+            params![plugin_id, key, value, now_unix_secs()],
+        )?;
+        Ok(())
+    }
+
+    pub fn plugin_kv_remove(&self, plugin_id: &str, key: &str) -> rusqlite::Result<()> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.execute(
+            "DELETE FROM plugin_kv WHERE plugin_id = ?1 AND key = ?2",
+            params![plugin_id, key],
+        )?;
+        Ok(())
+    }
+
+    pub fn plugin_kv_clear(&self, plugin_id: &str) {
+        if let Ok(conn) = self.conn.lock() {
+            let _ = conn.execute("DELETE FROM plugin_kv WHERE plugin_id = ?1", params![plugin_id]);
+        }
     }
 }

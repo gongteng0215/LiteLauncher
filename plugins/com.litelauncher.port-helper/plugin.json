@@ -1,0 +1,20 @@
+{
+  "apiVersion": "1.0",
+  "id": "com.litelauncher.port-helper",
+  "name": {
+    "zh-CN": "端口助手",
+    "en-US": "Port Helper"
+  },
+  "description": {
+    "zh-CN": "原生毫秒级查询本机端口占用与进程 PID，支持筛选与一键结束进程",
+    "en-US": "Inspect local listening TCP/UDP ports, process names, PIDs, and kill processes"
+  },
+  "version": "1.0.0",
+  "author": "LiteLauncher",
+  "category": "system",
+  "keywords": ["port", "netstat", "pid", "kill", "duankou", "端口", "占用", "进程"],
+  "icon": "network",
+  "entry": "index.html",
+  "files": ["index.html"],
+  "permissions": ["clipboard.write", "system.ports"]
+}

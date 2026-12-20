@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 14px 16px;
+      font-family: "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+      background: var(--bg); color: var(--fg);
+    }
+    .top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+    .btn {
+      border: 1px solid var(--border); background: var(--surface);
+      color: var(--fg); border-radius: 8px; padding: 5px 11px;
+      font-size: 12px; cursor: pointer;
+    }
+    .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 12px; padding: 12px 14px;
+    }
+    .card.full { grid-column: 1 / -1; }
+    .k { font-size: 11px; color: var(--fg-muted); text-transform: uppercase; letter-spacing: .5px; margin-bottom: 5px; }
+    .v { font-size: 13px; font-weight: 600; line-height: 1.4; }
+    .sub { font-size: 11px; color: var(--fg-muted); margin-top: 3px; font-family: monospace; }
+    .bar { height: 7px; border-radius: 999px; background: var(--surface-subtle); overflow: hidden; margin-top: 8px; }
+    .fill { height: 100%; border-radius: 999px; background: var(--accent); transition: width .25s; }
+    .disks { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; margin-top: 6px; }
+    .disk { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+  </style>
+</head>
+<body>
+  <div class="top">
+    <div style="font-size:12px;color:var(--fg-muted);" id="subtitle"></div>
+    <div style="display:flex;gap:6px;">
+      <button class="btn primary" id="copyBtn"></button>
+      <button class="btn" id="refreshBtn"></button>
+    </div>
+  </div>
+  <div class="grid" id="content"></div>
+
+  <script>
+    const isZh = (window.LiteAir?.locale || "zh-CN") === "zh-CN";
+    document.getElementById("copyBtn").textContent = isZh ? "复制配置摘要" : "Copy Summary";
+    document.getElementById("refreshBtn").textContent = isZh ? "刷新" : "Refresh";
+
+    let latest = null;
+    function fmtGB(bytes) { return (bytes / (1024 ** 3)).toFixed(1) + " GB"; }
+    function fmtUptime(secs) {
+      const d = Math.floor(secs / 86400);
+      const h = Math.floor((secs % 86400) / 3600);
+      const m = Math.floor((secs % 3600) / 60);
+      return isZh ? `${d}天 ${h}小时 ${m}分` : `${d}d ${h}h ${m}m`;
+    }
+
+    function render(info) {
+      latest = info;
+      document.getElementById("subtitle").textContent = `${info.hostname} · ${info.osVersion} (${info.arch})`;
+      const el = document.getElementById("content");
+      const gpuHtml = info.gpus.length ? info.gpus.map(g => `<div class="v">${g}</div>`).join("") : `<div class="v">—</div>`;
+      const diskHtml = info.disks.map(d => {
+        const pct = d.totalBytes > 0 ? Math.round((d.usedBytes / d.totalBytes) * 100) : 0;
+        return `<div class="disk">
+          <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:600;">
+            <span>${d.mount}</span><span style="color:var(--fg-muted);">${pct}%</span>
+          </div>
+          <div class="bar"><div class="fill" style="width:${pct}%;background:${pct > 88 ? "var(--danger)" : "var(--accent)"}"></div></div>
+          <div class="sub">${isZh ? "可用" : "Free"} ${fmtGB(d.freeBytes)} / ${fmtGB(d.totalBytes)}</div>
+        </div>`;
+      }).join("");
+
+      el.innerHTML = `
+        <div class="card">
+          <div class="k">${isZh ? "处理器 (CPU)" : "Processor (CPU)"}</div>
+          <div class="v">${info.cpuName}</div>
+          <div class="sub">${info.cpuCores} ${isZh ? "逻辑核心" : "Logical Cores"}${info.cpuMhz ? ` · ${(info.cpuMhz / 1000).toFixed(2)} GHz` : ""}</div>
+        </div>
+        <div class="card">
+          <div class="k">${isZh ? "物理内存 (RAM)" : "Memory (RAM)"}</div>
+          <div class="v">${fmtGB(info.memoryUsedBytes)} / ${fmtGB(info.memoryTotalBytes)} (${info.memoryLoadPercent}%)</div>
+          <div class="bar"><div class="fill" style="width:${info.memoryLoadPercent}%;background:${info.memoryLoadPercent > 85 ? "var(--danger)" : "var(--accent)"}"></div></div>
+          <div class="sub">${isZh ? "可用内存" : "Available"}: ${fmtGB(info.memoryAvailBytes)}</div>
+        </div>
+        <div class="card">
+          <div class="k">${isZh ? "显卡 (GPU)" : "Graphics (GPU)"}</div>
+          ${gpuHtml}
+        </div>
+        <div class="card">
+          <div class="k">${isZh ? "系统与运行时长" : "OS & Uptime"}</div>
+          <div class="v">${info.osVersion}</div>
+          <div class="sub">${isZh ? "已连续运行" : "Uptime"}: ${fmtUptime(info.uptimeSecs)}</div>
+        </div>
+        <div class="card full">
+          <div class="k">${isZh ? "本地磁盘" : "Storage Drives"}</div>
+          <div class="disks">${diskHtml}</div>
+        </div>
+      `;
+    }
+
+    async function load() {
+      try {
+        const info = await window.LiteAir.system.getHardwareInfo();
+        render(info);
+      } catch (e) {
+        document.getElementById("content").innerHTML = `<div class="card full" style="color:var(--danger);">${String(e)}</div>`;
+      }
+    }
+
+    document.getElementById("refreshBtn").onclick = load;
+    document.getElementById("copyBtn").onclick = async () => {
+      if (!latest) return;
+      const lines = [
+        `Host: ${latest.hostname}`,
+        `OS: ${latest.osVersion} (${latest.arch})`,
+        `CPU: ${latest.cpuName} (${latest.cpuCores} threads)`,
+        `RAM: ${fmtGB(latest.memoryUsedBytes)} / ${fmtGB(latest.memoryTotalBytes)} (${latest.memoryLoadPercent}%)`,
+        `GPU: ${latest.gpus.join(", ") || "N/A"}`,
+        `Disks: ${latest.disks.map(d => `${d.mount} ${fmtGB(d.freeBytes)} free / ${fmtGB(d.totalBytes)}`).join("; ")}`,
+      ].join("\n");
+      await window.LiteAir.clipboard.writeText(lines);
+      window.LiteAir.ui.toast(isZh ? "硬件配置摘要已复制" : "Hardware summary copied");
+    };
+    load();
+  </script>
+</body>
+</html>

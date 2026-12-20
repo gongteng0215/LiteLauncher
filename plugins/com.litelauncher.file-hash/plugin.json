@@ -1,0 +1,20 @@
+{
+  "apiVersion": "1.0",
+  "id": "com.litelauncher.file-hash",
+  "name": {
+    "zh-CN": "文件哈希校验",
+    "en-US": "File Hash Checker"
+  },
+  "description": {
+    "zh-CN": "原生流式高速计算文件 MD5 / SHA-1 / SHA-256 / SHA-512，支持粘贴校验比对",
+    "en-US": "Fast native MD5 / SHA-1 / SHA-256 / SHA-512 file hashing and checksum verification"
+  },
+  "version": "1.0.0",
+  "author": "LiteLauncher",
+  "category": "security",
+  "keywords": ["hash", "md5", "sha1", "sha256", "sha512", "checksum", "haxi", "哈希", "校验"],
+  "icon": "hash",
+  "entry": "index.html",
+  "files": ["index.html"],
+  "permissions": ["clipboard.write", "system.fileHash"]
+}

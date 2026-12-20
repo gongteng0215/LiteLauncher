@@ -1,0 +1,20 @@
+{
+  "apiVersion": "1.0",
+  "id": "com.litelauncher.hardware-inspector",
+  "name": {
+    "zh-CN": "硬件检测",
+    "en-US": "Hardware Inspector"
+  },
+  "description": {
+    "zh-CN": "快速查看本机 CPU、内存占用、显卡型号、磁盘容量、系统版本与运行时长",
+    "en-US": "Inspect local CPU, RAM usage, GPUs, disk capacity, OS version, and uptime"
+  },
+  "version": "1.0.0",
+  "author": "LiteLauncher",
+  "category": "system",
+  "keywords": ["hardware", "cpu", "ram", "gpu", "disk", "yingjian", "硬件", "配置", "内存", "显卡"],
+  "icon": "cpu",
+  "entry": "index.html",
+  "files": ["index.html"],
+  "permissions": ["clipboard.write", "system.hardware"]
+}

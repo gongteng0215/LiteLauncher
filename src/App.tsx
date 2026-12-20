@@ -2,6 +2,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActionPanel, buildActionsForItem } from "./components/ActionPanel";
+import { PluginMarketplace } from "./components/PluginMarketplace";
+import { PluginRunner } from "./components/PluginRunner";
 import { SettingsPanel } from "./components/SettingsPanel";
 import {
   getMessages,
@@ -100,6 +102,8 @@ export default function App() {
   const [pinnedExpanded, setPinnedExpanded] = useState(false);
   const [recentExpanded, setRecentExpanded] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [marketplaceOpen, setMarketplaceOpen] = useState(false);
+  const [activePluginId, setActivePluginId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   const inputRef = useRef<HTMLInputElement>(null);
@@ -192,11 +196,16 @@ export default function App() {
       listen("launcher:hidden", () => {
         setActionsOpen(false);
         setSettingsOpen(false);
+        setMarketplaceOpen(false);
+        setActivePluginId(null);
         setPinnedExpanded(false);
         setRecentExpanded(false);
         setQuery("");
         setResults([]);
         setSelectedIndex(0);
+      }),
+      listen("launcher:plugins-updated", () => {
+        refreshHome();
       }),
       listen<string>("locale:changed", (event) => {
         setSettings((prev) => ({ ...prev, locale: normalizeLocale(event.payload) }));
@@ -287,6 +296,8 @@ export default function App() {
   const hideWindow = useCallback(() => {
     setActionsOpen(false);
     setSettingsOpen(false);
+    setMarketplaceOpen(false);
+    setActivePluginId(null);
     invoke("hide_window").catch(() => {});
   }, []);
 
@@ -339,6 +350,15 @@ export default function App() {
             setSettingsOpen(true);
             return;
           }
+          if (res.openMarketplace) {
+            setMarketplaceOpen(true);
+            return;
+          }
+          if (res.openPluginId) {
+            setMarketplaceOpen(false);
+            setActivePluginId(res.openPluginId);
+            return;
+          }
           if (res.messageKey) {
             const label = lookupKey(t, res.messageKey);
             showToast(res.messageDetail ? `${label}: ${res.messageDetail}` : label);
@@ -371,10 +391,16 @@ export default function App() {
       return;
     }
 
-    if (settingsOpen) {
+    if (settingsOpen || marketplaceOpen || activePluginId) {
       if (e.key === "Escape") {
         e.preventDefault();
-        setSettingsOpen(false);
+        if (activePluginId) {
+          setActivePluginId(null);
+        } else if (marketplaceOpen) {
+          setMarketplaceOpen(false);
+        } else {
+          setSettingsOpen(false);
+        }
         requestAnimationFrame(() => inputRef.current?.focus());
       }
       return;
@@ -428,6 +454,59 @@ export default function App() {
       }
     }
   };
+
+  if (activePluginId) {
+    return (
+      <div className="h-full border border-[var(--border)]" onKeyDown={handleKeyDown}>
+        <PluginRunner
+          pluginId={activePluginId}
+          locale={locale}
+          theme={settings.theme}
+          accent={settings.accent}
+          onToast={showToast}
+          onOpenMarketplace={() => {
+            setActivePluginId(null);
+            setMarketplaceOpen(true);
+          }}
+          onClose={() => {
+            setActivePluginId(null);
+            requestAnimationFrame(() => inputRef.current?.focus());
+          }}
+        />
+        {toast && (
+          <div className="pointer-events-none fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-lg bg-[var(--fg)] px-3 py-1.5 text-xs font-medium text-[var(--bg)] shadow-lg">
+            {toast}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (marketplaceOpen) {
+    return (
+      <div className="h-full border border-[var(--border)]" onKeyDown={handleKeyDown}>
+        <PluginMarketplace
+          locale={locale}
+          onOpenPlugin={(id) => {
+            setMarketplaceOpen(false);
+            setActivePluginId(id);
+          }}
+          onToast={showToast}
+          onClose={() => {
+            setMarketplaceOpen(false);
+            if (query.trim()) runSearch(query);
+            refreshHome();
+            requestAnimationFrame(() => inputRef.current?.focus());
+          }}
+        />
+        {toast && (
+          <div className="pointer-events-none fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-lg bg-[var(--fg)] px-3 py-1.5 text-xs font-medium text-[var(--bg)] shadow-lg">
+            {toast}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   if (settingsOpen) {
     return (
@@ -628,6 +707,21 @@ export default function App() {
         )}
 
         <div data-tauri-drag-region className="h-5 w-1.5 shrink-0" />
+
+        <button
+          type="button"
+          onClick={() => setMarketplaceOpen(true)}
+          title={t.header.openMarketplace}
+          aria-label={t.header.openMarketplace}
+          className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--fg-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--fg)] cursor-pointer"
+        >
+          <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="3" y="3" width="7" height="7" rx="1.5" />
+            <rect x="14" y="3" width="7" height="7" rx="1.5" />
+            <rect x="3" y="14" width="7" height="7" rx="1.5" />
+            <path d="M14 17.5h7M17.5 14v7" />
+          </svg>
+        </button>
 
         <button
           type="button"

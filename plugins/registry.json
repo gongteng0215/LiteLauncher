@@ -1,0 +1,82 @@
+{
+  "apiVersion": "1.0",
+  "updatedAt": "2026-12-20",
+  "plugins": [
+    {
+      "id": "com.litelauncher.password",
+      "name": {
+        "zh-CN": "密码生成器",
+        "en-US": "Password Generator"
+      },
+      "description": {
+        "zh-CN": "高强度随机密码批量生成、排除易混字符、熵值强度评估与历史记录",
+        "en-US": "Cryptographically secure password generator with strength meter & batch mode"
+      },
+      "version": "1.0.0",
+      "author": "LiteLauncher",
+      "category": "security",
+      "keywords": ["password", "pwd", "pass", "random", "mima", "密码", "随机密码", "生成"],
+      "icon": "key",
+      "permissions": ["clipboard.write", "storage"],
+      "path": "com.litelauncher.password",
+      "files": ["index.html"]
+    },
+    {
+      "id": "com.litelauncher.port-helper",
+      "name": {
+        "zh-CN": "端口助手",
+        "en-US": "Port Helper"
+      },
+      "description": {
+        "zh-CN": "原生毫秒级查询本机端口占用与进程 PID，支持筛选与一键结束进程",
+        "en-US": "Inspect local listening TCP/UDP ports, process names, PIDs, and kill processes"
+      },
+      "version": "1.0.0",
+      "author": "LiteLauncher",
+      "category": "system",
+      "keywords": ["port", "netstat", "pid", "kill", "duankou", "端口", "占用", "进程"],
+      "icon": "network",
+      "permissions": ["clipboard.write", "system.ports"],
+      "path": "com.litelauncher.port-helper",
+      "files": ["index.html"]
+    },
+    {
+      "id": "com.litelauncher.hardware-inspector",
+      "name": {
+        "zh-CN": "硬件检测",
+        "en-US": "Hardware Inspector"
+      },
+      "description": {
+        "zh-CN": "快速查看本机 CPU、内存占用、显卡型号、磁盘容量、系统版本与运行时长",
+        "en-US": "Inspect local CPU, RAM usage, GPUs, disk capacity, OS version, and uptime"
+      },
+      "version": "1.0.0",
+      "author": "LiteLauncher",
+      "category": "system",
+      "keywords": ["hardware", "cpu", "ram", "gpu", "disk", "yingjian", "硬件", "配置", "内存", "显卡"],
+      "icon": "cpu",
+      "permissions": ["clipboard.write", "system.hardware"],
+      "path": "com.litelauncher.hardware-inspector",
+      "files": ["index.html"]
+    },
+    {
+      "id": "com.litelauncher.file-hash",
+      "name": {
+        "zh-CN": "文件哈希校验",
+        "en-US": "File Hash Checker"
+      },
+      "description": {
+        "zh-CN": "原生流式高速计算文件 MD5 / SHA-1 / SHA-256 / SHA-512，支持粘贴校验比对",
+        "en-US": "Fast native MD5 / SHA-1 / SHA-256 / SHA-512 file hashing and checksum verification"
+      },
+      "version": "1.0.0",
+      "author": "LiteLauncher",
+      "category": "security",
+      "keywords": ["hash", "md5", "sha1", "sha256", "sha512", "checksum", "haxi", "哈希", "校验"],
+      "icon": "hash",
+      "permissions": ["clipboard.write", "system.fileHash"],
+      "path": "com.litelauncher.file-hash",
+      "files": ["index.html"]
+    }
+  ]
+}

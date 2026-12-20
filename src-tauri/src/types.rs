@@ -74,6 +74,8 @@ pub struct ExecuteResponse {
     pub ok: bool,
     pub hide: bool,
     pub open_settings: bool,
+    pub open_marketplace: bool,
+    pub open_plugin_id: Option<String>,
     pub message_key: Option<String>,
     pub message_detail: Option<String>,
 }
@@ -84,6 +86,8 @@ impl ExecuteResponse {
             ok: true,
             hide: true,
             open_settings: false,
+            open_marketplace: false,
+            open_plugin_id: None,
             message_key: None,
             message_detail: None,
         }
@@ -94,6 +98,8 @@ impl ExecuteResponse {
             ok: true,
             hide: false,
             open_settings: false,
+            open_marketplace: false,
+            open_plugin_id: None,
             message_key: Some(message_key.to_string()),
             message_detail: None,
         }
@@ -104,6 +110,32 @@ impl ExecuteResponse {
             ok: true,
             hide: false,
             open_settings: true,
+            open_marketplace: false,
+            open_plugin_id: None,
+            message_key: None,
+            message_detail: None,
+        }
+    }
+
+    pub fn ok_open_marketplace() -> Self {
+        Self {
+            ok: true,
+            hide: false,
+            open_settings: false,
+            open_marketplace: true,
+            open_plugin_id: None,
+            message_key: None,
+            message_detail: None,
+        }
+    }
+
+    pub fn ok_open_plugin(plugin_id: impl Into<String>) -> Self {
+        Self {
+            ok: true,
+            hide: false,
+            open_settings: false,
+            open_marketplace: false,
+            open_plugin_id: Some(plugin_id.into()),
             message_key: None,
             message_detail: None,
         }
@@ -114,6 +146,8 @@ impl ExecuteResponse {
             ok: false,
             hide: false,
             open_settings: false,
+            open_marketplace: false,
+            open_plugin_id: None,
             message_key: Some(message_key.to_string()),
             message_detail: Some(detail.into()),
         }
