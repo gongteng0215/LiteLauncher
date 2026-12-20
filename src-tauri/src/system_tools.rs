@@ -7,9 +7,13 @@ use std::{
     io::Read,
     path::Path,
     process::Command,
+    sync::{Mutex, OnceLock},
+    time::{Duration, Instant},
 };
 
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use serde::Serialize;
+use serde_json::{json, Value};
 use sha1::Digest as _;
 
 #[cfg(windows)]
@@ -261,6 +265,226 @@ fn bytes_to_hex(bytes: &[u8]) -> String {
         let _ = write!(&mut s, "{:02x}", b);
     }
     s
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DisplayMonitorInfo {
+    pub name: String,
+    pub width: u32,
+    pub height: u32,
+    pub scale_factor: f64,
+    pub refresh_hz: Option<u32>,
+    pub is_primary: bool,
+}
+
+static HW_CACHE: OnceLock<Mutex<Option<(Instant, Value)>>> = OnceLock::new();
+
+const HW_PROBE_SCRIPT: &str = r#"
+$ErrorActionPreference = 'SilentlyContinue'
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+$OutputEncoding = [Console]::OutputEncoding
+$t = 12
+$tOpt = 6
+
+function NormKey($v) { if (-not $v) { return $null }; (($v.ToUpperInvariant()) -replace '[^A-Z0-9]', '') }
+function PciKey($v) { if ($v -and $v -match '(?i)VEN_([0-9A-F]{4}).*DEV_([0-9A-F]{4})') { return ('VEN_{0}&DEV_{1}' -f $Matches[1], $Matches[2]).ToUpperInvariant() }; return $null }
+function ToU64($v) {
+  try {
+    if ($null -eq $v -or $v -eq '') { return $null }
+    if ($v -is [byte[]]) { if ($v.Length -lt 8) { return $null }; $n = [BitConverter]::ToUInt64($v, 0) } else { $n = [uint64]$v }
+    if ($n -gt 0) { return $n } else { return $null }
+  } catch { return $null }
+}
+
+$cs = Get-CimInstance Win32_ComputerSystem -OperationTimeoutSec $t | Select-Object Name, Manufacturer, Model, SystemType, TotalPhysicalMemory
+$os = Get-CimInstance Win32_OperatingSystem -OperationTimeoutSec $t | Select-Object Caption, Version, BuildNumber, OSArchitecture, LastBootUpTime, InstallDate, FreePhysicalMemory, TotalVisibleMemorySize
+$bb = Get-CimInstance Win32_BaseBoard -OperationTimeoutSec $t | Select-Object Manufacturer, Product, Version, SerialNumber
+$bios = Get-CimInstance Win32_BIOS -OperationTimeoutSec $t | Select-Object Manufacturer, SMBIOSBIOSVersion, Version, ReleaseDate, SerialNumber
+$mems = @(Get-CimInstance Win32_PhysicalMemory -OperationTimeoutSec $t | Select-Object BankLabel, DeviceLocator, Manufacturer, PartNumber, SerialNumber, Capacity, Speed, ConfiguredClockSpeed, FormFactor, SMBIOSMemoryType)
+
+$acpiTemp = $null
+try {
+  $zones = @(Get-CimInstance -Namespace 'root/wmi' -ClassName MSAcpi_ThermalZoneTemperature -OperationTimeoutSec $tOpt | ForEach-Object { if ($_.CurrentTemperature -gt 0) { [math]::Round(($_.CurrentTemperature / 10.0) - 273.15, 1) } })
+  if ($zones.Count -gt 0) { $acpiTemp = [math]::Round((($zones | Measure-Object -Average).Average), 1) }
+} catch {}
+
+$cpus = @(Get-CimInstance Win32_Processor -OperationTimeoutSec $t | Select-Object Name, Manufacturer, Description, NumberOfCores, NumberOfLogicalProcessors, MaxClockSpeed, CurrentClockSpeed, SocketDesignation, AddressWidth, VirtualizationFirmwareEnabled | ForEach-Object {
+  $_ | Add-Member -NotePropertyName TemperatureCelsius -NotePropertyValue $acpiTemp -PassThru
+})
+
+$gpuMemByPci = @{}
+try {
+  foreach ($vk in @(Get-ChildItem 'Registry::HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Video' -Recurse | Where-Object { $_.PSChildName -match '^000[0-9]$' })) {
+    $vp = Get-ItemProperty $vk.PSPath
+    $pk = PciKey ([string]$vp.MatchingDeviceId)
+    $mb = ToU64 $vp.'HardwareInformation.qwMemorySize'
+    if ($pk -and $mb -and (-not $gpuMemByPci.ContainsKey($pk) -or $mb -gt $gpuMemByPci[$pk])) { $gpuMemByPci[$pk] = $mb }
+  }
+} catch {}
+
+$nvByName = @{}
+try {
+  $nv = Get-Command 'nvidia-smi.exe'
+  if ($nv) {
+    foreach ($line in @(& $nv.Source '--query-gpu=name,memory.total,temperature.gpu,utilization.gpu' '--format=csv,noheader,nounits' 2>$null)) {
+      $p = @($line -split ',')
+      if ($p.Count -ge 2) {
+        $nk = NormKey $p[0]
+        if ($nk) {
+          $nvByName[$nk] = @{
+            mem = [uint64][math]::Round(([double]$p[1]) * 1MB)
+            temp = if ($p.Count -ge 3 -and $p[2].Trim() -match '^\d+') { [double]$p[2].Trim() } else { $null }
+            util = if ($p.Count -ge 4 -and $p[3].Trim() -match '^\d+') { [double]$p[3].Trim() } else { $null }
+          }
+        }
+      }
+    }
+  }
+} catch {}
+
+$gpus = @(Get-CimInstance Win32_VideoController -OperationTimeoutSec $tOpt | Select-Object Name, AdapterCompatibility, AdapterRAM, DriverVersion, DriverDate, VideoProcessor, CurrentHorizontalResolution, CurrentVerticalResolution, CurrentRefreshRate, Status, PNPDeviceID | ForEach-Object {
+  $pk = PciKey $_.PNPDeviceID
+  $nk = NormKey $_.Name
+  $vram = $null; $vsrc = $null; $gtemp = $null; $gutil = $null
+  if ($nk -and $nvByName.ContainsKey($nk)) {
+    $vram = $nvByName[$nk].mem; $vsrc = 'nvidia-smi'; $gtemp = $nvByName[$nk].temp; $gutil = $nvByName[$nk].util
+  } elseif ($pk -and $gpuMemByPci.ContainsKey($pk)) {
+    $vram = $gpuMemByPci[$pk]; $vsrc = 'registry-qword'
+  } elseif ($_.AdapterRAM -and $_.AdapterRAM -lt 4293918720) {
+    $vram = [uint64]$_.AdapterRAM; $vsrc = 'wmi-uint32'
+  }
+  [pscustomobject]@{
+    name = $_.Name; vendor = $_.AdapterCompatibility; vramBytes = $vram; vramSource = $vsrc
+    driverVersion = $_.DriverVersion; driverDate = if ($_.DriverDate) { $_.DriverDate.ToString('yyyy-MM-dd') } else { $null }
+    videoProcessor = $_.VideoProcessor; width = $_.CurrentHorizontalResolution; height = $_.CurrentVerticalResolution
+    refreshRate = $_.CurrentRefreshRate; status = $_.Status; temperatureCelsius = $gtemp; utilizationPercent = $gutil
+  }
+})
+
+$physDisks = @(Get-CimInstance -Namespace 'root/Microsoft/Windows/Storage' -ClassName MSFT_PhysicalDisk -OperationTimeoutSec $tOpt | Select-Object FriendlyName, SerialNumber, MediaType, BusType, Size, HealthStatus, OperationalStatus, FirmwareVersion, LogicalSectorSize, PhysicalSectorSize)
+$smarts = @(Get-CimInstance -Namespace 'root/wmi' -ClassName MSStorageDriver_FailurePredictStatus -OperationTimeoutSec $tOpt | Select-Object InstanceName, PredictFailure)
+
+$disks = @()
+foreach ($d in @(Get-CimInstance Win32_DiskDrive -OperationTimeoutSec $tOpt | Sort-Object Index)) {
+  $vols = @()
+  foreach ($part in @(Get-CimAssociatedInstance -InputObject $d -Association 'Win32_DiskDriveToDiskPartition' -OperationTimeoutSec $tOpt)) {
+    foreach ($v in @(Get-CimAssociatedInstance -InputObject $part -Association 'Win32_LogicalDiskToPartition' -OperationTimeoutSec $tOpt)) {
+      $vols += [pscustomobject]@{ deviceId = $v.DeviceID; volumeName = $v.VolumeName; fileSystem = $v.FileSystem; size = $v.Size; freeSpace = $v.FreeSpace }
+    }
+  }
+  $pd = $null
+  foreach ($p in $physDisks) {
+    if (($p.SerialNumber -and $d.SerialNumber -and $p.SerialNumber.Trim() -eq $d.SerialNumber.Trim()) -or ($p.FriendlyName -and $d.Model -and $p.FriendlyName.Trim() -eq $d.Model.Trim())) { $pd = $p; break }
+  }
+  $sm = $null
+  $dk = NormKey $d.PNPDeviceID; $sk = NormKey $d.SerialNumber
+  foreach ($s in $smarts) {
+    $ik = NormKey $s.InstanceName
+    if ($ik -and (($dk -and $ik.Contains($dk)) -or ($sk -and $ik.Contains($sk)))) { $sm = $s; break }
+  }
+  $disks += [pscustomobject]@{
+    index = $d.Index; model = $d.Model; serialNumber = if ($d.SerialNumber) { $d.SerialNumber.Trim() } else { $null }
+    interfaceType = $d.InterfaceType; size = $d.Size; partitions = $d.Partitions
+    firmware = if ($pd -and $pd.FirmwareVersion) { $pd.FirmwareVersion } else { $d.FirmwareRevision }
+    mediaType = if ($pd) { $pd.MediaType } else { $d.MediaType }
+    busType = if ($pd) { $pd.BusType } else { $null }
+    healthStatus = if ($pd) { $pd.HealthStatus } else { $null }
+    operationalStatus = if ($pd) { $pd.OperationalStatus } else { $null }
+    smartPredictFailure = if ($sm) { $sm.PredictFailure } else { $null }
+    volumes = $vols
+  }
+}
+
+$obj = [pscustomobject]@{
+  collectedAt = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss')
+  computerSystem = $cs
+  operatingSystem = [pscustomobject]@{
+    caption = $os.Caption; version = $os.Version; buildNumber = $os.BuildNumber; arch = $os.OSArchitecture
+    lastBootUpTime = if ($os.LastBootUpTime) { $os.LastBootUpTime.ToString('yyyy-MM-dd HH:mm:ss') } else { $null }
+    installDate = if ($os.InstallDate) { $os.InstallDate.ToString('yyyy-MM-dd') } else { $null }
+  }
+  baseBoard = $bb
+  bios = [pscustomobject]@{
+    manufacturer = $bios.Manufacturer; smbiosVersion = $bios.SMBIOSBIOSVersion; version = $bios.Version
+    releaseDate = if ($bios.ReleaseDate) { $bios.ReleaseDate.ToString('yyyy-MM-dd') } else { $null }
+    serialNumber = $bios.SerialNumber
+  }
+  cpus = $cpus
+  memoryModules = $mems
+  gpus = $gpus
+  disks = $disks
+}
+$json = $obj | ConvertTo-Json -Depth 7 -Compress
+[Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($json))
+"#;
+
+pub fn get_hardware_detailed(
+    force_refresh: bool,
+    displays: Vec<DisplayMonitorInfo>,
+) -> Result<Value, String> {
+    let cache = HW_CACHE.get_or_init(|| Mutex::new(None));
+    if !force_refresh {
+        if let Ok(guard) = cache.lock() {
+            if let Some((at, ref val)) = *guard {
+                if at.elapsed() < Duration::from_secs(60) {
+                    let mut cloned = val.clone();
+                    if let Ok(live) = get_hardware_info() {
+                        cloned["live"] = json!(live);
+                    }
+                    cloned["displays"] = json!(displays);
+                    return Ok(cloned);
+                }
+            }
+        }
+    }
+
+    let start = Instant::now();
+    let live = get_hardware_info()?;
+
+    let mut parsed: Value = json!({});
+    #[cfg(windows)]
+    {
+        let encoded_cmd = {
+            let utf16: Vec<u8> = HW_PROBE_SCRIPT
+                .encode_utf16()
+                .flat_map(|u| u.to_le_bytes())
+                .collect();
+            BASE64.encode(utf16)
+        };
+        let out = hidden_cmd("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-EncodedCommand",
+                &encoded_cmd,
+            ])
+            .output()
+            .map_err(|e| format!("Hardware probe failed: {}", e))?;
+
+        let b64 = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if let Some(last_line) = b64.lines().last() {
+            if let Ok(raw_bytes) = BASE64.decode(last_line.trim()) {
+                if let Ok(v) = serde_json::from_slice::<Value>(&raw_bytes) {
+                    parsed = v;
+                }
+            }
+        }
+    }
+
+    if !parsed.is_object() {
+        parsed = json!({});
+    }
+    parsed["live"] = json!(live);
+    parsed["displays"] = json!(displays);
+    parsed["probeDurationMs"] = json!(start.elapsed().as_millis() as u64);
+
+    if let Ok(mut guard) = cache.lock() {
+        *guard = Some((Instant::now(), parsed.clone()));
+    }
+    Ok(parsed)
 }
 
 pub fn get_hardware_info() -> Result<HardwareInfo, String> {

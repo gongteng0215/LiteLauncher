@@ -93,7 +93,8 @@ html, body { background: var(--bg); color: var(--fg); }
     invoke: rpc,
     clipboard: {
       writeText: function(text) { return rpc("clipboard.writeText", { text: String(text == null ? "" : text) }); },
-      readText: function() { return rpc("clipboard.readText", {}); }
+      readText: function() { return rpc("clipboard.readText", {}); },
+      writeImageDataUrl: function(dataUrl) { return rpc("clipboard.writeImageDataUrl", { dataUrl: String(dataUrl || "") }); }
     },
     storage: {
       get: function(key) { return rpc("storage.get", { key: String(key) }); },
@@ -105,6 +106,9 @@ html, body { background: var(--bg); color: var(--fg); }
       listPorts: function() { return rpc("system.listPorts", {}); },
       killProcess: function(pid) { return rpc("system.killProcess", { pid: Number(pid) }); },
       getHardwareInfo: function() { return rpc("system.getHardwareInfo", {}); },
+      getHardwareDetailed: function(forceRefresh) { return rpc("system.getHardwareDetailed", { forceRefresh: Boolean(forceRefresh) }); },
+      saveTextFile: function(opts) { return rpc("system.saveTextFile", opts || {}); },
+      savePngDataUrl: function(opts) { return rpc("system.savePngDataUrl", opts || {}); },
       pickFile: function(title) { return rpc("system.pickFile", { title: title || "Select File" }); },
       hashFile: function(path) { return rpc("system.hashFile", { path: String(path) }); }
     },

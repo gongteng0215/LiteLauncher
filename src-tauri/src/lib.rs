@@ -207,6 +207,19 @@ fn hide_window(app: AppHandle) {
 }
 
 #[tauri::command]
+fn set_window_expanded(app: AppHandle, expanded: bool) {
+    if let Some(win) = app.get_webview_window(window::MAIN_WINDOW_LABEL) {
+        let size = if expanded {
+            tauri::LogicalSize::new(920.0, 640.0)
+        } else {
+            tauri::LogicalSize::new(720.0, 460.0)
+        };
+        let _ = win.set_size(size);
+        let _ = win.center();
+    }
+}
+
+#[tauri::command]
 fn set_auto_hide_suspended(state: State<'_, WindowState>, suspended: bool) {
     state.set_auto_hide_suspended(suspended);
 }
@@ -1452,7 +1465,10 @@ async fn plugins_rpc(
 ) -> Result<serde_json::Value, String> {
     let plugins = Arc::clone(&state.plugins);
     let db = Arc::clone(&state.db);
-    let is_picker = method == "system.pickFile";
+    let is_picker = matches!(
+        method.as_str(),
+        "system.pickFile" | "system.saveTextFile" | "system.savePngDataUrl"
+    );
     if is_picker {
         win_state.set_auto_hide_suspended(true);
     }
@@ -1608,6 +1624,7 @@ pub fn run() {
             get_error_logs,
             clear_error_logs,
             hide_window,
+            set_window_expanded,
             set_auto_hide_suspended,
             get_item_icons,
             get_home_data,

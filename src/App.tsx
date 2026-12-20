@@ -235,6 +235,12 @@ export default function App() {
     };
   }, [refreshHome, refreshEverything]);
 
+  // Expand launcher window cleanly when viewing a plugin panel, marketplace, or settings.
+  const isExpandedView = Boolean(activePluginId || marketplaceOpen || settingsOpen);
+  useEffect(() => {
+    invoke("set_window_expanded", { expanded: isExpandedView }).catch(() => {});
+  }, [isExpandedView]);
+
   // Re-run search when query or search-affecting settings change.
   useEffect(() => {
     runSearch(query);

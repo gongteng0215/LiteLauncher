@@ -9,10 +9,10 @@
         "en-US": "Password Generator"
       },
       "description": {
-        "zh-CN": "高强度随机密码批量生成、排除易混字符、熵值强度评估与历史记录",
-        "en-US": "Cryptographically secure password generator with strength meter & batch mode"
+        "zh-CN": "8 种场景预设、自定义符号集、4–64 位长度、1–50 条批量生成、熵值评估与历史",
+        "en-US": "8 scenario presets, custom symbols, 4–64 length, 1–50 batch generation & entropy meter"
       },
-      "version": "1.0.0",
+      "version": "1.1.0",
       "author": "LiteLauncher",
       "category": "security",
       "keywords": ["password", "pwd", "pass", "random", "mima", "密码", "随机密码", "生成"],
@@ -47,13 +47,13 @@
         "en-US": "Hardware Inspector"
       },
       "description": {
-        "zh-CN": "快速查看本机 CPU、内存占用、显卡型号、磁盘容量、系统版本与运行时长",
-        "en-US": "Inspect local CPU, RAM usage, GPUs, disk capacity, OS version, and uptime"
+        "zh-CN": "主板/BIOS、CPU、逐条内存、64位真实显存、物理硬盘 SMART 健康、显示器、变化对比与 MD/HTML/PNG 报告导出",
+        "en-US": "Full hardware audit: motherboard/BIOS, CPU, per-DIMM RAM, 64-bit VRAM, SMART disks, diff & MD/HTML/PNG export"
       },
-      "version": "1.0.0",
+      "version": "1.1.0",
       "author": "LiteLauncher",
       "category": "system",
-      "keywords": ["hardware", "cpu", "ram", "gpu", "disk", "yingjian", "硬件", "配置", "内存", "显卡"],
+      "keywords": ["hardware", "cpu", "ram", "gpu", "disk", "bios", "smart", "yingjian", "硬件", "配置", "主板", "内存", "显卡", "硬盘"],
       "icon": "cpu",
       "permissions": ["clipboard.write", "system.hardware"],
       "path": "com.litelauncher.hardware-inspector",
