@@ -4,230 +4,339 @@
   <meta charset="UTF-8" />
   <style>
     * { box-sizing: border-box; }
+    :root {
+      --saber-bg: #0a1122;
+      --saber-surface: #101b36;
+      --saber-surface-2: #16254a;
+      --saber-blue: #2563eb;
+      --saber-blue-glow: rgba(37, 99, 235, 0.3);
+      --saber-gold: #e8be5a;
+      --saber-gold-bright: #f8de93;
+      --saber-gold-line: rgba(232, 190, 90, 0.32);
+      --saber-gold-soft: rgba(232, 190, 90, 0.14);
+      --saber-ivory: #f4f7ff;
+      --saber-muted: #93a7cb;
+      --saber-border: rgba(96, 165, 250, 0.18);
+    }
     body {
       margin: 0; padding: 12px 16px 22px;
       font-family: "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
-      background: var(--bg); color: var(--fg);
+      background:
+        radial-gradient(90% 45% at 10% 0%, rgba(37, 99, 235, 0.25) 0%, transparent 60%),
+        radial-gradient(65% 40% at 92% 0%, rgba(232, 190, 90, 0.12) 0%, transparent 55%),
+        var(--saber-bg);
+      color: var(--saber-ivory);
       font-size: 12.5px;
+      min-height: 100vh;
     }
+
     .topbar {
       display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
-      gap: 8px; margin-bottom: 12px;
+      gap: 8px; margin-bottom: 12px; padding-bottom: 10px;
+      border-bottom: 1px solid var(--saber-gold-line);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .crest-badge {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 4px 10px; border-radius: 9px;
+      background: linear-gradient(135deg, rgba(29, 78, 216, 0.45), rgba(16, 27, 54, 0.9));
+      border: 1px solid var(--saber-gold-line);
+      color: var(--saber-gold-bright); font-weight: 800; font-size: 12px; letter-spacing: 0.5px;
     }
     .tabs {
-      display: inline-flex; gap: 4px; padding: 3px;
-      background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+      display: inline-flex; gap: 3px; padding: 3px;
+      background: rgba(16, 27, 54, 0.85); border: 1px solid var(--saber-gold-line); border-radius: 10px;
     }
     .tab {
-      border: 0; background: transparent; color: var(--fg-muted);
-      padding: 5px 12px; border-radius: 7px; font-size: 12px; font-weight: 600; cursor: pointer;
+      border: 0; background: transparent; color: var(--saber-muted);
+      padding: 5px 11px; border-radius: 7px; font-size: 12px; font-weight: 600; cursor: pointer;
     }
-    .tab.active { background: var(--accent); color: #fff; }
+    .tab.active {
+      background: linear-gradient(135deg, #1d4ed8, #2563eb);
+      color: var(--saber-gold-bright);
+      box-shadow: inset 0 1px 0 rgba(248, 222, 147, 0.35);
+    }
     .actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
     .btn {
-      border: 1px solid var(--border); background: var(--surface); color: var(--fg);
-      border-radius: 8px; padding: 5px 10px; font-size: 11.5px; font-weight: 500; cursor: pointer;
+      border: 1px solid var(--saber-border); background: var(--saber-surface); color: var(--saber-ivory);
+      border-radius: 8px; padding: 5px 10px; font-size: 11.5px; font-weight: 600; cursor: pointer;
     }
-    .btn:hover { border-color: var(--accent); }
-    .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
-    .btn.soft { background: var(--accent-soft); border-color: transparent; color: var(--accent); font-weight: 600; }
-    .btn.danger { color: #f87171; }
-    .btn.danger:hover { border-color: #ef4444; background: rgba(239,68,68,.12); }
+    .btn:hover { border-color: var(--saber-gold); color: var(--saber-gold-bright); }
+    .btn.primary {
+      background: linear-gradient(135deg, #1d4ed8, #2563eb);
+      border-color: var(--saber-gold-line); color: #fff;
+    }
+    .btn.gold {
+      background: linear-gradient(135deg, #cfa03a, #f2cb72);
+      border-color: transparent; color: #0a1122; font-weight: 800;
+    }
+    .btn.danger { color: #fca5a5; }
+    .btn.danger:hover { border-color: #ef4444; background: rgba(239,68,68,.15); }
 
-    .stats {
-      display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-bottom: 12px;
+    /* Saber Calendar Workspace */
+    .cal-layout {
+      display: grid; grid-template-columns: minmax(0, 1fr) 270px; gap: 12px; align-items: start;
     }
-    @media (max-width: 720px) { .stats { grid-template-columns: repeat(3, 1fr); } }
-    .stat {
-      background: var(--surface); border: 1px solid var(--border);
-      border-radius: 10px; padding: 8px 10px;
-    }
-    .stat-k { font-size: 10.5px; color: var(--fg-muted); }
-    .stat-v { font-size: 18px; font-weight: 800; margin-top: 2px; }
-    .stat-v.warn { color: #fbbf24; }
-    .stat-v.danger { color: #f87171; }
-    .stat-v.accent { color: var(--accent); }
-    .stat-v.ok { color: #4ade80; }
+    @media (max-width: 780px) { .cal-layout { grid-template-columns: 1fr; } }
 
-    .filter-row {
-      display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px;
+    .cal-panel {
+      background: rgba(16, 27, 54, 0.85);
+      border: 1px solid var(--saber-gold-line);
+      border-radius: 13px; padding: 12px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
     }
+    .cal-bar {
+      display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; gap: 8px;
+    }
+    .cal-heading { font-size: 16px; font-weight: 800; letter-spacing: 0.6px; }
+    .cal-heading .yr { color: var(--saber-gold-bright); margin-right: 4px; }
+    .wk-row {
+      display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px;
+      text-align: center; font-size: 11px; font-weight: 700; color: var(--saber-muted);
+      margin-bottom: 6px;
+    }
+    .wk-row span:nth-child(6), .wk-row span:nth-child(7) { color: var(--saber-gold); }
+
+    .month-grid {
+      display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px;
+    }
+    .day-cell {
+      min-height: 76px; border-radius: 9px; padding: 5px 5px 4px;
+      background: rgba(11, 20, 42, 0.78);
+      border: 1px solid rgba(96, 165, 250, 0.12);
+      display: flex; flex-direction: column; gap: 3px;
+      cursor: pointer; transition: all .13s; overflow: hidden;
+    }
+    .day-cell:hover { border-color: var(--saber-gold); background: rgba(24, 42, 86, 0.85); }
+    .day-cell.other { opacity: .35; }
+    .day-cell.today {
+      border-color: var(--saber-gold);
+      background: linear-gradient(180deg, rgba(37, 99, 235, 0.34), rgba(232, 190, 90, 0.1));
+    }
+    .day-cell.selected {
+      border-color: var(--saber-gold-bright);
+      box-shadow: 0 0 0 1px var(--saber-gold-bright), 0 0 14px rgba(232, 190, 90, 0.2);
+    }
+    .day-top { display: flex; justify-content: space-between; align-items: center; }
+    .day-num { font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .day-cell.today .day-num { color: var(--saber-gold-bright); }
+    .day-today-tag {
+      font-size: 9px; padding: 0 4px; border-radius: 4px;
+      background: var(--saber-gold); color: #0a1122; font-weight: 800;
+    }
+    .day-chip {
+      font-size: 10px; font-weight: 600; padding: 2px 4px; border-radius: 4px;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      background: rgba(37, 99, 235, 0.35); border-left: 2px solid #60a5fa; color: #e0f2fe;
+    }
+    .day-chip.overdue { background: rgba(239,68,68,.3); border-left-color: #fb7185; color: #fecaca; }
+    .day-chip.soon { background: rgba(232,190,90,.22); border-left-color: var(--saber-gold-bright); color: var(--saber-gold-bright); }
+    .day-chip.note { background: rgba(245,158,11,.22); border-left-color: #fbbf24; color: #fde68a; }
+    .day-more { font-size: 9.5px; color: var(--saber-muted); text-align: right; }
+
+    /* Side Clock + Agenda Column */
+    .side-col { display: flex; flex-direction: column; gap: 10px; }
+    .clock-card {
+      background: linear-gradient(145deg, rgba(22, 42, 92, 0.92), rgba(11, 20, 42, 0.95));
+      border: 1px solid var(--saber-gold-line);
+      border-radius: 13px; padding: 13px 14px;
+      position: relative; overflow: hidden;
+    }
+    .clock-card::after {
+      content: ""; position: absolute; top: 0; left: 20px; right: 20px; height: 2px;
+      background: linear-gradient(90deg, transparent, var(--saber-gold-bright), transparent);
+    }
+    .big-clock {
+      font-size: 32px; font-weight: 800; line-height: 1.05;
+      font-variant-numeric: tabular-nums; letter-spacing: 1px;
+      background: linear-gradient(180deg, #fff 15%, var(--saber-gold-bright) 95%);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    }
+    .big-clock-s { font-size: 15px; opacity: .88; margin-left: 3px; }
+    .big-date { font-size: 12px; color: #b9cceb; margin-top: 5px; }
+    .mini-stats {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 10px;
+    }
+    .ms-box {
+      background: rgba(10, 17, 34, 0.65); border: 1px solid rgba(232,190,90,.2);
+      border-radius: 8px; padding: 6px 5px; text-align: center;
+    }
+    .ms-box b { display: block; font-size: 16px; color: var(--saber-gold-bright); }
+    .ms-box span { font-size: 10px; color: var(--saber-muted); }
+
+    .agenda-card {
+      background: rgba(16, 27, 54, 0.85);
+      border: 1px solid var(--saber-border);
+      border-radius: 13px; padding: 11px 12px;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .agenda-item {
+      background: rgba(10, 17, 34, 0.72);
+      border: 1px solid rgba(96, 165, 250, 0.14);
+      border-left: 3px solid var(--saber-gold);
+      border-radius: 9px; padding: 8px 9px;
+      display: flex; flex-direction: column; gap: 4px;
+    }
+    .agenda-item.overdue { border-left-color: #ef4444; }
+    .agenda-item.critical { border-left-color: #fb7185; }
+
+    /* Shared cards / pills / lists */
+    .filter-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
     .search-input {
       flex: 1; min-width: 180px; padding: 6px 10px; border-radius: 8px;
-      border: 1px solid var(--border); background: var(--surface); color: var(--fg);
+      border: 1px solid var(--saber-border); background: var(--saber-surface); color: var(--saber-ivory);
       font-size: 12px; outline: none;
     }
-    .search-input:focus { border-color: var(--accent); }
-
-    /* Paper cards */
+    .search-input:focus { border-color: var(--saber-gold); }
     .paper-list { display: flex; flex-direction: column; gap: 9px; }
     .paper-card {
       position: relative; overflow: hidden;
-      background: var(--surface); border: 1px solid var(--border);
+      background: rgba(16, 27, 54, 0.88); border: 1px solid var(--saber-border);
       border-radius: 12px; padding: 11px 13px 11px 17px;
-      transition: border-color .15s;
     }
-    .paper-card.highlight { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
-    .stripe { position: absolute; inset: 0 auto 0 0; width: 4px; }
-    .c-purple .stripe { background: #9d63ff; }
+    .paper-card.highlight { border-color: var(--saber-gold); box-shadow: 0 0 0 2px var(--saber-gold-soft); }
+    .stripe { position: absolute; inset: 0 auto 0 0; width: 4px; background: var(--saber-gold); }
     .c-blue .stripe { background: #3b82f6; }
+    .c-purple .stripe { background: #a774ff; }
     .c-amber .stripe { background: #f59e0b; }
     .c-emerald .stripe { background: #10b981; }
     .c-rose .stripe { background: #f43f5e; }
 
-    .card-head {
-      display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap;
-    }
-    .card-title-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+    .card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .card-title-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
     .card-title { font-size: 14px; font-weight: 700; }
     .pill {
       display: inline-flex; align-items: center; gap: 4px;
-      padding: 2px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 600;
-      background: var(--surface-subtle); color: var(--fg-muted);
+      padding: 2px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 700;
+      background: rgba(255,255,255,.08); color: var(--saber-muted);
     }
-    .pill.venue { background: var(--accent-soft); color: var(--accent); }
-    .pill.overdue { background: rgba(239,68,68,.2); color: #fca5a5; }
-    .pill.critical { background: rgba(244,63,94,.2); color: #fda4af; }
-    .pill.soon { background: rgba(245,158,11,.2); color: #fcd34d; }
-    .pill.calm { background: rgba(59,130,246,.18); color: #93c5fd; }
+    .pill.venue { background: rgba(37,99,235,.32); color: #dbeafe; border: 1px solid rgba(96,165,250,.35); }
+    .pill.overdue { background: rgba(239,68,68,.24); color: #fecaca; }
+    .pill.critical { background: rgba(244,63,94,.24); color: #fecdd3; }
+    .pill.soon { background: rgba(232,190,90,.2); color: var(--saber-gold-bright); }
+    .pill.calm { background: rgba(59,130,246,.2); color: #93c5fd; }
     .pill.done { background: rgba(34,197,94,.18); color: #86efac; }
 
     .stage-select {
-      border: 1px solid var(--border); background: var(--bg); color: var(--fg);
-      border-radius: 6px; padding: 2px 6px; font-size: 11px; cursor: pointer;
+      border: 1px solid var(--saber-border); background: var(--saber-bg); color: var(--saber-ivory);
+      border-radius: 6px; padding: 3px 7px; font-size: 11px; cursor: pointer;
     }
-
-    .milestones {
-      margin-top: 9px; display: flex; flex-direction: column; gap: 5px;
-    }
+    .milestones { margin-top: 9px; display: flex; flex-direction: column; gap: 5px; }
     .ms-row {
       display: flex; align-items: center; justify-content: space-between; gap: 8px;
-      padding: 5px 8px; border-radius: 8px; background: var(--bg);
-      border: 1px solid var(--border); flex-wrap: wrap;
+      padding: 6px 9px; border-radius: 8px; background: rgba(10, 17, 34, 0.72);
+      border: 1px solid rgba(96, 165, 250, 0.12); flex-wrap: wrap;
     }
-    .ms-row.done { opacity: .55; }
-    .ms-left { display: flex; align-items: center; gap: 7px; min-width: 0; }
-    .ms-left input[type="checkbox"] { width: 14px; height: 14px; accent-color: var(--accent); cursor: pointer; }
-    .ms-label { font-weight: 600; font-size: 12px; }
+    .ms-row.done { opacity: .52; }
+    .ms-left { display: flex; align-items: center; gap: 7px; cursor: pointer; }
+    .ms-left input { width: 14px; height: 14px; accent-color: var(--saber-gold); }
     .ms-row.done .ms-label { text-decoration: line-through; }
     .ms-right { display: flex; align-items: center; gap: 6px; font-size: 11px; flex-wrap: wrap; }
-    .ms-time { font-family: monospace; color: var(--fg-muted); }
+    .ms-time { font-family: monospace; color: var(--saber-muted); }
 
     .memo-preview {
-      margin-top: 8px; padding: 6px 9px; border-radius: 8px;
-      background: var(--surface-subtle); font-size: 11.5px; color: var(--fg-muted);
+      margin-top: 8px; padding: 7px 9px; border-radius: 8px;
+      background: rgba(10, 17, 34, 0.52); font-size: 11.5px; color: #cbd5e1;
       white-space: pre-wrap; line-height: 1.5;
     }
-
-    /* Free sticky notes grid */
-    .notes-grid {
-      display: grid; grid-template-columns: repeat(auto-fill, minmax(255px, 1fr)); gap: 10px;
-    }
+    .notes-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(255px, 1fr)); gap: 10px; }
     .note-card {
       position: relative; overflow: hidden;
-      background: var(--surface); border: 1px solid var(--border);
+      background: rgba(16, 27, 54, 0.88); border: 1px solid var(--saber-border);
       border-radius: 12px; padding: 11px 12px 11px 15px;
       display: flex; flex-direction: column; gap: 7px;
     }
-    .note-body {
-      font-size: 12px; line-height: 1.55; color: var(--fg);
-      white-space: pre-wrap; word-break: break-word; flex: 1;
-    }
-    .todo-line {
-      display: flex; align-items: flex-start; gap: 6px; margin: 2px 0; cursor: pointer;
-    }
-    .todo-line input { margin-top: 3px; accent-color: var(--accent); }
+    .todo-line { display: flex; align-items: flex-start; gap: 6px; margin: 2px 0; cursor: pointer; }
+    .todo-line input { margin-top: 3px; accent-color: var(--saber-gold); }
     .todo-line.checked span { text-decoration: line-through; opacity: .55; }
 
-    /* Reminders table */
     .rem-list { display: flex; flex-direction: column; gap: 7px; }
     .rem-item {
       display: flex; align-items: center; justify-content: space-between; gap: 10px;
-      background: var(--surface); border: 1px solid var(--border);
+      background: rgba(16, 27, 54, 0.88); border: 1px solid var(--saber-border);
       border-radius: 10px; padding: 9px 12px; flex-wrap: wrap;
     }
     .empty {
-      text-align: center; padding: 42px 16px; color: var(--fg-muted);
-      background: var(--surface); border: 1px dashed var(--border); border-radius: 12px;
+      text-align: center; padding: 38px 16px; color: var(--saber-muted);
+      background: rgba(16, 27, 54, 0.65); border: 1px dashed var(--saber-gold-line); border-radius: 12px;
     }
 
-    /* Modal editor */
+    /* Modal Editor */
     .modal-bg {
-      position: fixed; inset: 0; background: rgba(7, 8, 15, .74);
-      backdrop-filter: blur(3px); z-index: 100;
+      position: fixed; inset: 0; background: rgba(5, 9, 20, .78);
+      backdrop-filter: blur(4px); z-index: 100;
       display: none; align-items: center; justify-content: center; padding: 14px;
     }
     .modal-bg.open { display: flex; }
     .modal {
       width: 100%; max-width: 680px; max-height: 92vh; overflow-y: auto;
-      background: var(--bg); border: 1px solid var(--border); border-radius: 14px;
-      padding: 16px 18px; box-shadow: 0 20px 50px rgba(0,0,0,.45);
+      background: #0d1630; border: 1px solid var(--saber-gold-line); border-radius: 14px;
+      padding: 16px 18px; box-shadow: 0 22px 54px rgba(0,0,0,.55);
     }
-    .modal-head {
-      display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px;
-    }
-    .modal-head h3 { margin: 0; font-size: 15px; }
+    .modal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+    .modal-head h3 { margin: 0; font-size: 15px; color: var(--saber-gold-bright); }
     .field-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
     @media (max-width: 560px) { .field-grid { grid-template-columns: 1fr; } }
     .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 9px; }
-    .field label { font-size: 11px; color: var(--fg-muted); font-weight: 600; }
+    .field label { font-size: 11px; color: var(--saber-gold); font-weight: 600; }
     .field input, .field select, .field textarea {
       width: 100%; padding: 7px 9px; border-radius: 8px;
-      border: 1px solid var(--border); background: var(--surface); color: var(--fg);
+      border: 1px solid var(--saber-border); background: #0a1122; color: var(--saber-ivory);
       font-size: 12px; font-family: inherit; outline: none;
     }
-    .field input:focus, .field select:focus, .field textarea:focus { border-color: var(--accent); }
+    .field input:focus, .field select:focus, .field textarea:focus { border-color: var(--saber-gold); }
     .color-dots { display: flex; gap: 8px; align-items: center; }
     .color-dot {
       width: 22px; height: 22px; border-radius: 50%; cursor: pointer;
       border: 2px solid transparent; transition: transform .12s;
     }
-    .color-dot.active { border-color: #fff; transform: scale(1.14); box-shadow: 0 0 0 2px var(--accent); }
+    .color-dot.active { border-color: #fff; transform: scale(1.14); box-shadow: 0 0 0 2px var(--saber-gold); }
     .ms-editor-box {
-      background: var(--surface); border: 1px solid var(--border);
+      background: rgba(16, 27, 54, 0.85); border: 1px solid var(--saber-border);
       border-radius: 10px; padding: 9px 10px; margin-bottom: 8px;
     }
-    .ms-editor-row {
-      display: grid; grid-template-columns: 1.3fr 1.05fr 0.78fr auto; gap: 6px; align-items: center;
-    }
-    @media (max-width: 600px) { .ms-editor-row { grid-template-columns: 1fr 1fr; } }
-    .ms-editor-sub {
-      display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
-      margin-top: 7px; font-size: 11px; color: var(--fg-muted);
-    }
+    .ms-editor-row { display: grid; grid-template-columns: 1.3fr 1.05fr 0.78fr auto; gap: 6px; align-items: center; }
+    .ms-editor-sub { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 7px; font-size: 11px; color: var(--saber-muted); }
     .chip-check {
       display: inline-flex; align-items: center; gap: 4px;
-      padding: 2px 7px; border-radius: 6px; background: var(--bg);
-      border: 1px solid var(--border); cursor: pointer; font-size: 11px; color: var(--fg);
+      padding: 2px 7px; border-radius: 6px; background: #0a1122;
+      border: 1px solid var(--saber-border); cursor: pointer; font-size: 11px; color: var(--saber-ivory);
     }
-    .chip-check input { margin: 0; accent-color: var(--accent); }
+    .chip-check input { margin: 0; accent-color: var(--saber-gold); }
     .tpl-row { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
     .tpl-btn {
-      border: 1px dashed var(--border); background: var(--surface-subtle); color: var(--fg);
+      border: 1px dashed var(--saber-gold-line); background: rgba(16, 27, 54, 0.7); color: var(--saber-gold-bright);
       border-radius: 6px; padding: 3px 8px; font-size: 11px; cursor: pointer;
     }
-    .tpl-btn:hover { border-color: var(--accent); color: var(--accent); }
-    .modal-foot {
-      display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px;
-      padding-top: 10px; border-top: 1px solid var(--border);
-    }
+    .tpl-btn:hover { background: var(--saber-gold-soft); }
+    .modal-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--saber-border); }
   </style>
 </head>
 <body>
   <div class="topbar">
-    <div class="tabs">
-      <button class="tab active" data-tab="papers" id="tabPapers">论文排期</button>
-      <button class="tab" data-tab="notes" id="tabNotes">自由便利贴</button>
-      <button class="tab" data-tab="reminders" id="tabReminders">提醒中心</button>
+    <div class="brand">
+      <span class="crest-badge">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 2v17" />
+          <path d="M12 2l2.2 3.2L12 7.2 9.8 5.2 12 2z" fill="currentColor" stroke="none" />
+          <path d="M7 15h10M9.5 19h5" />
+        </svg>
+        SABER 日历
+      </span>
+      <div class="tabs">
+        <button class="tab active" data-tab="calendar">📅 日历排期</button>
+        <button class="tab" data-tab="papers">论文列表</button>
+        <button class="tab" data-tab="notes">自由便利贴</button>
+        <button class="tab" data-tab="reminders">提醒中心</button>
+      </div>
     </div>
     <div class="actions">
-      <button class="btn soft" id="pinBoardBtn">📌 贴总览墙到桌面</button>
-      <button class="btn primary" id="addPaperBtn">+ 新建论文排期</button>
-      <button class="btn" id="addNoteBtn">+ 自由便利贴</button>
+      <button class="btn gold" id="pinBoardBtn">📌 贴日历到桌面</button>
+      <button class="btn primary" id="addPaperBtn">+ 论文排期</button>
+      <button class="btn" id="addNoteBtn">+ 便利贴</button>
     </div>
   </div>
 
-  <div class="stats" id="statsBar"></div>
   <div id="content"></div>
 
   <!-- Paper / Note Editor Modal -->
@@ -240,7 +349,7 @@
       <div id="editorBody"></div>
       <div class="modal-foot">
         <button class="btn" id="cancelModalBtn">取消</button>
-        <button class="btn primary" id="saveModalBtn">保存并同步提醒</button>
+        <button class="btn gold" id="saveModalBtn">保存并同步提醒</button>
       </div>
     </div>
   </div>
@@ -250,6 +359,8 @@
   <script>
     const STORAGE_KEY = "sticky_ddl_v1";
     const BOARD_WIDGET_ID = "sticky-ddl-board";
+    const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
+    const CAL_HEADERS = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
 
     const STAGES = [
       { id: "idea", label: "构思中" },
@@ -263,10 +374,10 @@
     ];
 
     const COLORS = [
-      { id: "purple", hex: "#9d63ff", name: "紫韵" },
-      { id: "blue", hex: "#3b82f6", name: "晴空" },
-      { id: "amber", hex: "#f59e0b", name: "琥珀" },
-      { id: "emerald", hex: "#10b981", name: "翡翠" },
+      { id: "blue", hex: "#2563eb", name: "骑士蓝" },
+      { id: "amber", hex: "#e8be5a", name: "誓约金" },
+      { id: "purple", hex: "#9d63ff", name: "星辰紫" },
+      { id: "emerald", hex: "#10b981", name: "阿瓦隆绿" },
       { id: "rose", hex: "#f43f5e", name: "绯红" }
     ];
 
@@ -287,12 +398,8 @@
       { label: "期刊返修截止", time: "23:59", isAoe: false }
     ];
 
-    let state = {
-      version: 1,
-      notes: [],
-      settings: { playSound: true, defaultAoe: true }
-    };
-    let activeTab = "papers";
+    let state = { version: 1, notes: [], settings: { playSound: true, defaultAoe: true } };
+    let activeTab = "calendar";
     let searchQuery = "";
     let stageFilter = "all";
     let openWidgetIds = new Set();
@@ -300,69 +407,100 @@
     let editingDraft = null;
     let highlightNoteId = window.LiteAir?.launchContext?.noteId || "";
 
-    function uid(prefix) {
-      return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
-    }
-    function esc(s) {
-      return String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c]));
-    }
-    function todayStr(offsetDays = 0) {
-      const d = new Date(Date.now() + offsetDays * 86400_000);
-      const y = d.getFullYear(), m = String(d.getMonth() + 1).padStart(2, "0"), day = String(d.getDate()).padStart(2, "0");
-      return `${y}-${m}-${day}`;
-    }
+    const initNow = new Date();
+    let viewYear = initNow.getFullYear();
+    let viewMonth = initNow.getMonth();
+    let selectedDateKey = "";
 
-    // Exact AoE (UTC-12) or Local timezone timestamp computation.
+    function uid(prefix) { return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`; }
+    function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c])); }
+    function pad2(n) { return String(n).padStart(2, "0"); }
+    function dateKeyFromDate(d) { return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; }
+    function todayStr(offsetDays = 0) { return dateKeyFromDate(new Date(Date.now() + offsetDays * 86400_000)); }
+
     function computeDueMs(dueDate, dueTime, isAoe) {
       if (!dueDate) return 0;
       const [y, m, d] = dueDate.split("-").map(Number);
       const [hh, mm] = (dueTime || "23:59").split(":").map(Number);
       if (!y || !m || !d) return 0;
-      if (isAoe) {
-        // AoE = UTC-12:00 => UTC = AoE + 12h
-        return Date.UTC(y, m - 1, d, hh || 0, mm || 0, 0, 0) + 12 * 3600_000;
-      }
-      return new Date(y, m - 1, d, hh || 0, mm || 0, 0, 0).getTime();
+      return isAoe
+        ? Date.UTC(y, m - 1, d, hh || 0, mm || 0, 0, 0) + 12 * 3600_000
+        : new Date(y, m - 1, d, hh || 0, mm || 0, 0, 0).getTime();
     }
-
     function fmtLocalDt(ms) {
       if (!ms) return "—";
       const d = new Date(ms);
-      const pad = n => String(n).padStart(2, "0");
-      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
     }
-
+    function fmtShortDt(ms) {
+      if (!ms) return "";
+      const d = new Date(ms);
+      return `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+    }
     function fmtCountdown(dueMs) {
-      if (!dueMs) return { text: "未设日期", tone: "calm", diffMs: Infinity };
+      if (!dueMs) return { text: "未设日期", tone: "calm" };
       const diff = dueMs - Date.now();
       const abs = Math.abs(diff);
-      const mins = Math.floor(abs / 60_000);
-      const hrs = Math.floor(mins / 60);
-      const days = Math.floor(hrs / 24);
-      if (diff < 0) {
-        if (days >= 1) return { text: `已逾期 ${days}天${hrs % 24}时`, tone: "overdue", diffMs: diff };
-        if (hrs >= 1) return { text: `已逾期 ${hrs}时${mins % 60}分`, tone: "overdue", diffMs: diff };
-        return { text: `已逾期 ${Math.max(1, mins)}分`, tone: "overdue", diffMs: diff };
-      }
-      if (hrs < 48) {
-        if (hrs >= 1) return { text: `剩 ${hrs}小时${mins % 60}分`, tone: "critical", diffMs: diff };
-        return { text: `剩 ${Math.max(1, mins)}分钟`, tone: "critical", diffMs: diff };
-      }
-      if (days <= 7) {
-        return { text: `剩 ${days}天${hrs % 24}时`, tone: "soon", diffMs: diff };
-      }
-      return { text: `剩 ${days}天`, tone: "calm", diffMs: diff };
+      const mins = Math.floor(abs / 60_000), hrs = Math.floor(mins / 60), days = Math.floor(hrs / 24);
+      if (diff < 0) return { text: days >= 1 ? `已逾期 ${days}天${hrs % 24}时` : `已逾期 ${Math.max(1, hrs)}时${mins % 60}分`, tone: "overdue" };
+      if (hrs < 48) return { text: hrs >= 1 ? `剩 ${hrs}时${mins % 60}分` : `剩 ${Math.max(1, mins)}分`, tone: "critical" };
+      if (days <= 7) return { text: `剩 ${days}天${hrs % 24}时`, tone: "soon" };
+      return { text: `剩 ${days}天`, tone: "calm" };
     }
-
     function getNearestMilestone(note) {
       const list = (note.milestones || []).filter(m => !m.done && m.dueDate);
       if (!list.length) return null;
       list.sort((a, b) => computeDueMs(a.dueDate, a.dueTime, a.isAoe) - computeDueMs(b.dueDate, b.dueTime, b.isAoe));
       return list[0];
     }
+    function stageLabel(id) { return STAGES.find(s => s.id === id)?.label || id; }
 
-    function stageLabel(id) {
-      return STAGES.find(s => s.id === id)?.label || id;
+    function collectCalendarEvents() {
+      const list = [];
+      for (const n of state.notes) {
+        if (n.kind === "paper") {
+          for (const m of (n.milestones || [])) {
+            if (!m.dueDate) continue;
+            const dueMs = computeDueMs(m.dueDate, m.dueTime, m.isAoe);
+            const dateKey = dueMs ? dateKeyFromDate(new Date(dueMs)) : m.dueDate;
+            list.push({
+              kind: "paper", note: n, ms: m, dueMs, dateKey,
+              title: n.venue ? `[${n.venue}] ${n.title}` : n.title,
+              chip: `${n.venue || n.title}`,
+              sub: m.label, isAoe: Boolean(m.isAoe), done: Boolean(m.done)
+            });
+          }
+        } else if (n.kind === "note") {
+          const dueMs = n.remindAt ? new Date(n.remindAt).getTime() : 0;
+          const valid = Number.isFinite(dueMs) && dueMs > 0;
+          list.push({
+            kind: "note", note: n, dueMs: valid ? dueMs : 0,
+            dateKey: valid ? dateKeyFromDate(new Date(dueMs)) : "",
+            title: n.title || "便利贴",
+            chip: n.title || "便签",
+            sub: (n.memo || "").split("\n")[0] || "自由便利贴",
+            isAoe: false, done: false
+          });
+        }
+      }
+      list.sort((a, b) => {
+        if (a.done !== b.done) return a.done ? 1 : -1;
+        if (a.dueMs && b.dueMs) return a.dueMs - b.dueMs;
+        if (a.dueMs) return -1;
+        if (b.dueMs) return 1;
+        return 0;
+      });
+      return list;
+    }
+
+    function updateMainClock() {
+      const now = new Date();
+      const hm = document.getElementById("mainClockHM");
+      const sec = document.getElementById("mainClockS");
+      const dt = document.getElementById("mainClockDate");
+      if (hm) hm.textContent = `${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
+      if (sec) sec.textContent = `:${pad2(now.getSeconds())}`;
+      if (dt) dt.textContent = `${now.getFullYear()}年${now.getMonth() + 1}月${now.getDate()}日 · 星期${WEEKDAYS[now.getDay()]}`;
     }
 
     async function loadAll() {
@@ -371,68 +509,21 @@
         if (raw) {
           const parsed = JSON.parse(raw);
           if (parsed && Array.isArray(parsed.notes)) state = parsed;
-        } else {
-          // Seed 1 helpful sample paper + 1 quick note only on very first launch so user sees how it works immediately.
-          state = {
-            version: 1,
-            settings: { playSound: true, defaultAoe: true },
-            notes: [
-              {
-                id: uid("paper"),
-                kind: "paper",
-                title: "示例论文（可编辑或删除）",
-                venue: "CVPR / NeurIPS",
-                stage: "writing",
-                color: "purple",
-                memo: "- [ ] 完成消融实验表格\n- [ ] 核对 Related Work 引用\n- [ ] 检查页数与匿名化要求",
-                milestones: [
-                  {
-                    id: uid("ms"),
-                    label: "摘要截稿 (Abstract)",
-                    dueDate: todayStr(5),
-                    dueTime: "23:59",
-                    isAoe: true,
-                    done: false,
-                    remindOffsets: ["3d", "1d", "2h"],
-                    playSound: true
-                  },
-                  {
-                    id: uid("ms"),
-                    label: "全文截稿 (Full Paper)",
-                    dueDate: todayStr(12),
-                    dueTime: "23:59",
-                    isAoe: true,
-                    done: false,
-                    remindOffsets: ["7d", "3d", "1d", "2h"],
-                    playSound: true
-                  }
-                ],
-                createdAt: Date.now(),
-                updatedAt: Date.now()
-              }
-            ]
-          };
-          await persistState(false);
         }
       } catch (_) {}
-
       try {
         const ws = await window.LiteAir.widgets.list();
         openWidgetIds = new Set((ws || []).filter(w => w.isOpen).map(w => w.widgetId));
       } catch (_) {}
-
       try {
         remindersList = (await window.LiteAir.reminders.list()) || [];
       } catch (_) {}
-
       render();
     }
 
     async function persistState(syncReminders = true) {
       await window.LiteAir.storage.set(STORAGE_KEY, JSON.stringify(state));
-      if (syncReminders) {
-        await syncAllReminders();
-      }
+      if (syncReminders) await syncAllReminders();
       render();
     }
 
@@ -448,39 +539,25 @@
             if (ms.done || !ms.dueDate) continue;
             const dueMs = computeDueMs(ms.dueDate, ms.dueTime, ms.isAoe);
             if (!dueMs) continue;
-            const offsets = Array.isArray(ms.remindOffsets) ? ms.remindOffsets : [];
-            for (const key of offsets) {
+            for (const key of (ms.remindOffsets || [])) {
               const opt = REMIND_OPTIONS.find(o => o.key === key);
               if (!opt) continue;
               let fireMs;
               if (key === "9am") {
-                const d = new Date(dueMs);
-                d.setHours(9, 0, 0, 0);
-                fireMs = d.getTime();
+                const d = new Date(dueMs); d.setHours(9, 0, 0, 0); fireMs = d.getTime();
               } else {
                 fireMs = dueMs - opt.msBefore;
               }
               const rid = `${note.id}::${ms.id}::${key}`;
               desiredIds.add(rid);
               const prev = existingById.get(rid);
-              // Do not re-fire reminders already done/dismissed/fired for the same schedule.
-              if (prev && prev.fireAtMs === fireMs && ["done", "dismissed", "fired", "snoozed"].includes(prev.status)) {
-                continue;
-              }
-              // Skip already far-past reminder points when creating a new entry (>2h ago)
-              if (!prev && fireMs < now - 2 * 3600_000) {
-                continue;
-              }
+              if (prev && prev.fireAtMs === fireMs && ["done", "dismissed", "fired", "snoozed"].includes(prev.status)) continue;
+              if (!prev && fireMs < now - 2 * 3600_000) continue;
               await window.LiteAir.reminders.upsert({
-                id: rid,
-                noteId: note.id,
+                id: rid, noteId: note.id,
                 title: `[${note.venue || "论文"}] ${note.title}`,
                 body: `${ms.label} · ${opt.label}${ms.isAoe ? ` (AoE → 本地 ${fmtLocalDt(dueMs)})` : ` (${fmtLocalDt(dueMs)})`}`,
-                dueAtMs: dueMs,
-                fireAtMs: fireMs,
-                priority: opt.priority,
-                playSound: ms.playSound !== false,
-                meta: { noteId: note.id, milestoneId: ms.id, offset: key }
+                dueAtMs: dueMs, fireAtMs: fireMs, priority: opt.priority, playSound: ms.playSound !== false
               });
             }
           }
@@ -493,30 +570,20 @@
             if (!(prev && prev.fireAtMs === fireMs && ["done", "dismissed", "fired", "snoozed"].includes(prev.status))) {
               if (prev || fireMs >= now - 60_000) {
                 await window.LiteAir.reminders.upsert({
-                  id: rid,
-                  noteId: note.id,
+                  id: rid, noteId: note.id,
                   title: `便利贴提醒 · ${note.title || "未命名便签"}`,
                   body: (note.memo || "").slice(0, 140),
-                  dueAtMs: fireMs,
-                  fireAtMs: fireMs,
-                  priority: "urgent",
-                  playSound: true,
-                  meta: { noteId: note.id }
+                  dueAtMs: fireMs, fireAtMs: fireMs, priority: "urgent", playSound: true
                 });
               }
             }
           }
         }
       }
-
-      // Remove stale reminders (except test reminders still active)
       for (const r of existing) {
         if (r.id.startsWith("test-")) continue;
-        if (!desiredIds.has(r.id)) {
-          await window.LiteAir.reminders.remove(r.id);
-        }
+        if (!desiredIds.has(r.id)) await window.LiteAir.reminders.remove(r.id);
       }
-
       remindersList = (await window.LiteAir.reminders.list()) || [];
     }
 
@@ -524,20 +591,20 @@
       if (openWidgetIds.has(BOARD_WIDGET_ID)) {
         await window.LiteAir.widgets.close(BOARD_WIDGET_ID);
         openWidgetIds.delete(BOARD_WIDGET_ID);
-        window.LiteAir.ui.toast("已关闭桌面排期总览墙");
+        window.LiteAir.ui.toast("已收起桌面 Saber 排期日历");
       } else {
         await window.LiteAir.widgets.open({
           widgetId: BOARD_WIDGET_ID,
           entry: "sticky.html",
-          title: "论文排期总览墙",
-          width: 348,
-          height: 460,
+          title: "SABER · 论文排期日历",
+          width: 400,
+          height: 550,
           alwaysOnTop: true,
           opacity: 0.96,
           payload: { mode: "board" }
         });
         openWidgetIds.add(BOARD_WIDGET_ID);
-        window.LiteAir.ui.toast("已将「论文排期总览墙」贴到桌面（开机自动恢复）");
+        window.LiteAir.ui.toast("已将 Saber 排期日历贴到桌面（开机自动恢复）");
       }
       render();
     }
@@ -550,14 +617,9 @@
         window.LiteAir.ui.toast("已从桌面收起该便利贴");
       } else {
         await window.LiteAir.widgets.open({
-          widgetId: wid,
-          entry: "sticky.html",
-          title: note.title || "便利贴",
-          width: 316,
-          height: note.kind === "paper" ? 370 : 300,
-          alwaysOnTop: true,
-          opacity: 0.96,
-          payload: { mode: "note", noteId: note.id }
+          widgetId: wid, entry: "sticky.html", title: note.title || "SABER 便签",
+          width: 320, height: note.kind === "paper" ? 370 : 300,
+          alwaysOnTop: true, opacity: 0.96, payload: { mode: "note", noteId: note.id }
         });
         openWidgetIds.add(wid);
         window.LiteAir.ui.toast(`已将「${note.title}」贴到桌面`);
@@ -565,46 +627,117 @@
       render();
     }
 
-    function renderStats() {
-      const papers = state.notes.filter(n => n.kind === "paper");
-      const activePapers = papers.filter(n => n.stage !== "accepted");
-      let within7 = 0, urgent48 = 0, overdue = 0;
-      const now = Date.now();
-      for (const p of activePapers) {
-        for (const m of (p.milestones || [])) {
-          if (m.done || !m.dueDate) continue;
-          const diff = computeDueMs(m.dueDate, m.dueTime, m.isAoe) - now;
-          if (diff < 0) overdue++;
-          else if (diff <= 48 * 3600_000) urgent48++;
-          else if (diff <= 7 * 86400_000) within7++;
-        }
-      }
-      document.getElementById("statsBar").innerHTML = `
-        <div class="stat"><div class="stat-k">进行中论文</div><div class="stat-v accent">${activePapers.length}</div></div>
-        <div class="stat"><div class="stat-k">48小时内紧急</div><div class="stat-v danger">${urgent48}</div></div>
-        <div class="stat"><div class="stat-k">7天内截稿</div><div class="stat-v warn">${within7}</div></div>
-        <div class="stat"><div class="stat-k">已逾期节点</div><div class="stat-v ${overdue ? "danger" : "ok"}">${overdue}</div></div>
-        <div class="stat"><div class="stat-k">桌面常驻便签</div><div class="stat-v ok">${openWidgetIds.size}</div></div>
-      `;
-
-      const pinBtn = document.getElementById("pinBoardBtn");
-      pinBtn.textContent = openWidgetIds.has(BOARD_WIDGET_ID) ? "📌 收起桌面总览墙" : "📌 贴总览墙到桌面";
-      pinBtn.className = openWidgetIds.has(BOARD_WIDGET_ID) ? "btn primary" : "btn soft";
-    }
-
     function renderChecklist(note) {
-      const lines = String(note.memo || "").split("\n");
-      return lines.map((line, idx) => {
+      return String(note.memo || "").split("\n").map((line, idx) => {
         const m = line.match(/^\s*-\s*\[([ xX])\]\s*(.*)$/);
         if (m) {
           const checked = m[1].toLowerCase() === "x";
           return `<label class="todo-line ${checked ? "checked" : ""}" data-todo-note="${note.id}" data-todo-line="${idx}">
-            <input type="checkbox" ${checked ? "checked" : ""} />
-            <span>${esc(m[2])}</span>
+            <input type="checkbox" ${checked ? "checked" : ""} /><span>${esc(m[2])}</span>
           </label>`;
         }
         return line.trim() ? `<div>${esc(line)}</div>` : `<div style="height:4px;"></div>`;
       }).join("");
+    }
+
+    function renderCalendarTab() {
+      const events = collectCalendarEvents();
+      const byDay = new Map();
+      for (const ev of events) {
+        if (!ev.dateKey || ev.done) continue;
+        if (!byDay.has(ev.dateKey)) byDay.set(ev.dateKey, []);
+        byDay.get(ev.dateKey).push(ev);
+      }
+
+      const firstOfMonth = new Date(viewYear, viewMonth, 1);
+      const firstDowMon = (firstOfMonth.getDay() + 6) % 7;
+      const startDate = new Date(viewYear, viewMonth, 1 - firstDowMon);
+      const todayKey = dateKeyFromDate(new Date());
+
+      const cells = [];
+      for (let i = 0; i < 42; i++) {
+        const d = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate() + i);
+        const key = dateKeyFromDate(d);
+        const isOther = d.getMonth() !== viewMonth;
+        const isToday = key === todayKey;
+        const isSel = key === selectedDateKey;
+        const dayEvs = byDay.get(key) || [];
+        const chips = dayEvs.slice(0, 2).map(ev => {
+          const cd = fmtCountdown(ev.dueMs);
+          const cls = cd.tone === "overdue" ? "overdue" : (cd.tone === "critical" || cd.tone === "soon") ? "soon" : ev.kind === "note" ? "note" : "";
+          return `<div class="day-chip ${cls}" title="${esc(ev.title + " · " + fmtShortDt(ev.dueMs))}">${esc(ev.chip)}</div>`;
+        }).join("");
+        const more = dayEvs.length > 2 ? `<div class="day-more">+${dayEvs.length - 2} 项</div>` : "";
+        cells.push(`<div class="day-cell ${isOther ? "other" : ""} ${isToday ? "today" : ""} ${isSel ? "selected" : ""}" data-cal-day="${key}">
+          <div class="day-top">
+            <span class="day-num">${d.getDate()}</span>
+            ${isToday ? `<span class="day-today-tag">今</span>` : ""}
+          </div>
+          ${chips}${more}
+        </div>`);
+      }
+
+      const activeDated = events.filter(e => !e.done && e.dueMs > 0);
+      const urgentCount = activeDated.filter(e => e.dueMs - Date.now() <= 7 * 86400_000).length;
+      const sideEvents = selectedDateKey
+        ? events.filter(e => e.dateKey === selectedDateKey)
+        : events.filter(e => !e.done);
+
+      return `<div class="cal-layout">
+        <div class="cal-panel">
+          <div class="cal-bar">
+            <div class="cal-heading"><span class="yr">${viewYear}年</span>${viewMonth + 1}月</div>
+            <div class="actions">
+              <button class="btn" id="calPrevBtn">‹ 上月</button>
+              <button class="btn" id="calTodayBtn">回到今天</button>
+              <button class="btn" id="calNextBtn">下月 ›</button>
+            </div>
+          </div>
+          <div class="wk-row">${CAL_HEADERS.map(w => `<span>${w}</span>`).join("")}</div>
+          <div class="month-grid">${cells.join("")}</div>
+        </div>
+
+        <div class="side-col">
+          <div class="clock-card">
+            <div class="big-clock"><span id="mainClockHM">--:--</span><span class="big-clock-s" id="mainClockS">:--</span></div>
+            <div class="big-date" id="mainClockDate"></div>
+            <div class="mini-stats">
+              <div class="ms-box"><b>${activeDated.length}</b><span>待办截稿</span></div>
+              <div class="ms-box"><b>${urgentCount}</b><span>7天内</span></div>
+              <div class="ms-box"><b>${openWidgetIds.size}</b><span>桌面挂件</span></div>
+            </div>
+          </div>
+
+          <div class="agenda-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+              <strong style="color:var(--saber-gold-bright);font-size:12.5px;">✦ ${selectedDateKey ? `${selectedDateKey} 日程` : "近期排期与便利贴"}</strong>
+              <div style="display:flex;gap:4px;">
+                ${selectedDateKey ? `<button class="btn" style="padding:2px 7px;font-size:10.5px;" id="clearCalSelBtn">全部</button>` : ""}
+                <button class="btn gold" style="padding:2px 8px;font-size:10.5px;" id="addOnSelDateBtn">+ 添加</button>
+              </div>
+            </div>
+            ${sideEvents.length ? sideEvents.slice(0, 8).map(ev => {
+              const cd = ev.dueMs ? fmtCountdown(ev.dueMs) : null;
+              return `<div class="agenda-item ${cd ? cd.tone : ""}" style="${ev.done ? "opacity:.5;" : ""}">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                  <strong style="font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(ev.title)}</strong>
+                  ${cd && !ev.done ? `<span class="pill ${cd.tone}" style="flex-shrink:0;">${cd.text}</span>` : ""}
+                </div>
+                <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--saber-muted);">
+                  <span>${esc(ev.sub)}</span>
+                  <span style="font-family:monospace;">${ev.dueMs ? fmtShortDt(ev.dueMs) : "无日期"}${ev.isAoe ? " AoE" : ""}</span>
+                </div>
+                <div style="display:flex;justify-content:flex-end;gap:5px;margin-top:2px;">
+                  <button class="btn" style="padding:2px 7px;font-size:10.5px;" data-edit-note="${ev.note.id}">编辑</button>
+                  <button class="btn" style="padding:2px 7px;font-size:10.5px;" data-pin-note="${ev.note.id}">${openWidgetIds.has(`sticky-note-${ev.note.id}`) ? "📌已贴" : "贴桌面"}</button>
+                </div>
+              </div>`;
+            }).join("") : `<div style="text-align:center;padding:20px 8px;font-size:11.5px;color:var(--saber-muted);">
+              ${selectedDateKey ? `${selectedDateKey} 暂无安排，点击右上角「+ 添加」或双击任意日期创建` : "暂无排期，点击任意日期或右上角「+ 论文排期」开始"}
+            </div>`}
+          </div>
+        </div>
+      </div>`;
     }
 
     function renderPapersTab() {
@@ -613,25 +746,17 @@
       if (searchQuery.trim()) {
         const q = searchQuery.trim().toLowerCase();
         papers = papers.filter(p =>
-          (p.title || "").toLowerCase().includes(q) ||
-          (p.venue || "").toLowerCase().includes(q) ||
-          (p.memo || "").toLowerCase().includes(q) ||
-          (p.milestones || []).some(m => (m.label || "").toLowerCase().includes(q))
+          (p.title || "").toLowerCase().includes(q) || (p.venue || "").toLowerCase().includes(q) || (p.memo || "").toLowerCase().includes(q)
         );
       }
-
-      // Sort by nearest upcoming undone milestone
       papers.sort((a, b) => {
         if ((a.stage === "accepted") !== (b.stage === "accepted")) return a.stage === "accepted" ? 1 : -1;
-        const ma = getNearestMilestone(a);
-        const mb = getNearestMilestone(b);
-        const da = ma ? computeDueMs(ma.dueDate, ma.dueTime, ma.isAoe) : Infinity;
-        const db = mb ? computeDueMs(mb.dueDate, mb.dueTime, mb.isAoe) : Infinity;
-        return da - db;
+        const ma = getNearestMilestone(a), mb = getNearestMilestone(b);
+        return (ma ? computeDueMs(ma.dueDate, ma.dueTime, ma.isAoe) : Infinity) - (mb ? computeDueMs(mb.dueDate, mb.dueTime, mb.isAoe) : Infinity);
       });
 
       const filterHtml = `<div class="filter-row">
-        <input class="search-input" id="searchBox" value="${esc(searchQuery)}" placeholder="搜索论文名、会议/期刊、里程碑或备注..." />
+        <input class="search-input" id="searchBox" value="${esc(searchQuery)}" placeholder="搜索论文名、会议/期刊、备注..." />
         <select class="stage-select" id="stageFilterSelect" style="padding:6px 10px;font-size:12px;">
           <option value="all">全部阶段</option>
           ${STAGES.map(s => `<option value="${s.id}" ${stageFilter === s.id ? "selected" : ""}>${s.label}</option>`).join("")}
@@ -640,17 +765,16 @@
 
       if (!papers.length) {
         return filterHtml + `<div class="empty">
-          <div style="font-size:14px;font-weight:700;margin-bottom:6px;">还没有匹配的论文排期</div>
-          <div style="font-size:12px;margin-bottom:12px;">点击右上角「+ 新建论文排期」记录截稿日期、AoE 时区与多级提醒</div>
-          <button class="btn primary" id="emptyAddPaperBtn">+ 新建第一篇论文排期</button>
+          <div style="font-size:14px;font-weight:700;margin-bottom:6px;color:var(--saber-gold-bright);">暂无论文排期</div>
+          <button class="btn gold" id="emptyAddPaperBtn">+ 新建第一篇论文排期</button>
         </div>`;
       }
 
-      const cardsHtml = papers.map(p => {
+      return filterHtml + `<div class="paper-list">${papers.map(p => {
         const nearest = getNearestMilestone(p);
         const cd = nearest ? fmtCountdown(computeDueMs(nearest.dueDate, nearest.dueTime, nearest.isAoe)) : { text: p.stage === "accepted" ? "已录用" : "无待办DDL", tone: "done" };
-        const pinnedToDesktop = openWidgetIds.has(`sticky-note-${p.id}`);
-        return `<div class="paper-card c-${esc(p.color || "purple")} ${highlightNoteId === p.id ? "highlight" : ""}" data-note-id="${p.id}">
+        const pinned = openWidgetIds.has(`sticky-note-${p.id}`);
+        return `<div class="paper-card c-${esc(p.color || "blue")} ${highlightNoteId === p.id ? "highlight" : ""}">
           <div class="stripe"></div>
           <div class="card-head">
             <div class="card-title-row">
@@ -659,39 +783,29 @@
               <span class="pill ${cd.tone}">${nearest ? `${esc(nearest.label)} · ` : ""}${cd.text}</span>
             </div>
             <div class="actions">
-              <select class="stage-select" data-stage-note="${p.id}">
-                ${STAGES.map(s => `<option value="${s.id}" ${p.stage === s.id ? "selected" : ""}>${s.label}</option>`).join("")}
-              </select>
-              <button class="btn ${pinnedToDesktop ? "primary" : ""}" data-pin-note="${p.id}">${pinnedToDesktop ? "📌 已贴桌面" : "📌 贴桌面"}</button>
+              <select class="stage-select" data-stage-note="${p.id}">${STAGES.map(s => `<option value="${s.id}" ${p.stage === s.id ? "selected" : ""}>${s.label}</option>`).join("")}</select>
+              <button class="btn ${pinned ? "gold" : ""}" data-pin-note="${p.id}">${pinned ? "📌 已贴桌面" : "📌 贴桌面"}</button>
               <button class="btn" data-edit-note="${p.id}">编辑</button>
               <button class="btn danger" data-del-note="${p.id}">删除</button>
             </div>
           </div>
-
           ${(p.milestones || []).length ? `<div class="milestones">
             ${p.milestones.map(m => {
               const dueMs = computeDueMs(m.dueDate, m.dueTime, m.isAoe);
               const mCd = m.done ? { text: "已完成", tone: "done" } : fmtCountdown(dueMs);
-              const remCount = (m.remindOffsets || []).length;
               return `<div class="ms-row ${m.done ? "done" : ""}">
-                <label class="ms-left" style="cursor:pointer;">
-                  <input type="checkbox" data-toggle-ms="${p.id}::${m.id}" ${m.done ? "checked" : ""} />
-                  <span class="ms-label">${esc(m.label)}</span>
-                </label>
+                <label class="ms-left"><input type="checkbox" data-toggle-ms="${p.id}::${m.id}" ${m.done ? "checked" : ""} /><span class="ms-label">${esc(m.label)}</span></label>
                 <div class="ms-right">
                   <span class="ms-time">${esc(m.dueDate)} ${esc(m.dueTime || "23:59")}${m.isAoe ? ` AoE → 本地 ${fmtLocalDt(dueMs).slice(5)}` : ""}</span>
-                  ${remCount && !m.done ? `<span class="pill" title="已开启 ${remCount} 个提前提醒">🔔×${remCount}</span>` : ""}
+                  ${(m.remindOffsets || []).length && !m.done ? `<span class="pill">🔔×${m.remindOffsets.length}</span>` : ""}
                   <span class="pill ${mCd.tone}">${mCd.text}</span>
                 </div>
               </div>`;
             }).join("")}
           </div>` : ""}
-
           ${p.memo && p.memo.trim() ? `<div class="memo-preview">${renderChecklist(p)}</div>` : ""}
         </div>`;
-      }).join("");
-
-      return filterHtml + `<div class="paper-list">${cardsHtml}</div>`;
+      }).join("")}</div>`;
     }
 
     function renderNotesTab() {
@@ -701,93 +815,97 @@
         notes = notes.filter(n => (n.title || "").toLowerCase().includes(q) || (n.memo || "").toLowerCase().includes(q));
       }
       notes.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-
-      const filterHtml = `<div class="filter-row">
-        <input class="search-input" id="searchBox" value="${esc(searchQuery)}" placeholder="搜索便利贴标题或内容..." />
-      </div>`;
-
+      const filterHtml = `<div class="filter-row"><input class="search-input" id="searchBox" value="${esc(searchQuery)}" placeholder="搜索便利贴..." /></div>`;
       if (!notes.length) {
-        return filterHtml + `<div class="empty">
-          <div style="font-size:14px;font-weight:700;margin-bottom:6px;">还没有自由便利贴</div>
-          <div style="font-size:12px;margin-bottom:12px;">适合随手记审稿人意见、实验待办清单（支持 <code>- [ ] 任务</code> 勾选框）</div>
-          <button class="btn primary" id="emptyAddNoteBtn">+ 新建自由便利贴</button>
-        </div>`;
+        return filterHtml + `<div class="empty"><div style="margin-bottom:10px;">暂无自由便利贴</div><button class="btn gold" id="emptyAddNoteBtn">+ 新建便利贴</button></div>`;
       }
-
-      return filterHtml + `<div class="notes-grid">
-        ${notes.map(n => {
-          const pinned = openWidgetIds.has(`sticky-note-${n.id}`);
-          return `<div class="note-card c-${esc(n.color || "amber")}">
-            <div class="stripe"></div>
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-              <strong style="font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(n.title || "便利贴")}</strong>
-              <div style="display:flex;gap:4px;shrink:0;">
-                <button class="btn ${pinned ? "primary" : ""}" style="padding:3px 7px;" data-pin-note="${n.id}">${pinned ? "📌" : "贴桌面"}</button>
-                <button class="btn" style="padding:3px 7px;" data-edit-note="${n.id}">编辑</button>
-                <button class="btn danger" style="padding:3px 7px;" data-del-note="${n.id}">删</button>
-              </div>
+      return filterHtml + `<div class="notes-grid">${notes.map(n => {
+        const pinned = openWidgetIds.has(`sticky-note-${n.id}`);
+        return `<div class="note-card c-${esc(n.color || "amber")}">
+          <div class="stripe"></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+            <strong style="font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(n.title || "便利贴")}</strong>
+            <div style="display:flex;gap:4px;">
+              <button class="btn ${pinned ? "gold" : ""}" style="padding:3px 7px;" data-pin-note="${n.id}">${pinned ? "📌" : "贴桌面"}</button>
+              <button class="btn" style="padding:3px 7px;" data-edit-note="${n.id}">编辑</button>
+              <button class="btn danger" style="padding:3px 7px;" data-del-note="${n.id}">删</button>
             </div>
-            ${n.remindAt ? `<div class="pill soon" style="align-self:flex-start;">🔔 ${esc(n.remindAt.replace("T", " "))}</div>` : ""}
-            <div class="note-body">${renderChecklist(n)}</div>
-          </div>`;
-        }).join("")}
-      </div>`;
+          </div>
+          ${n.remindAt ? `<div class="pill soon" style="align-self:flex-start;">🔔 ${esc(n.remindAt.replace("T", " "))}</div>` : ""}
+          <div style="font-size:12px;line-height:1.55;">${renderChecklist(n)}</div>
+        </div>`;
+      }).join("")}</div>`;
     }
 
     function renderRemindersTab() {
       const statusText = { pending: "待触发", fired: "正在提醒", snoozed: "已推迟", done: "已完成", dismissed: "已忽略" };
       const statusTone = { pending: "calm", fired: "overdue", snoozed: "soon", done: "done", dismissed: "" };
       return `
-        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px 12px;">
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;background:rgba(16,27,54,.88);border:1px solid var(--saber-gold-line);border-radius:11px;padding:10px 12px;">
           <div>
-            <div style="font-weight:700;font-size:13px;">Rust 原生后台提醒引擎（已开启）</div>
-            <div style="font-size:11px;color:var(--fg-muted);margin-top:2px;">即使关闭启动器主窗口，到点依然会弹出右下角强提醒卡片并支持推迟/完成；电脑休眠错过的提醒会在开机后补弹。</div>
+            <div style="font-weight:700;font-size:13px;color:var(--saber-gold-bright);">Rust 原生后台提醒引擎（已就绪）</div>
+            <div style="font-size:11px;color:var(--saber-muted);margin-top:2px;">关掉启动器也能到点弹窗并响铃，支持推迟/完成，休眠错过的提醒开机自动补弹。</div>
           </div>
           <div class="actions">
-            <button class="btn primary" id="testReminderBtn">🔔 测试提醒弹窗</button>
-            <button class="btn" id="copyMdBtn">复制 MD 排期</button>
+            <button class="btn gold" id="testReminderBtn">🔔 测试提醒弹窗</button>
+            <button class="btn" id="copyMdBtn">复制 MD</button>
             <button class="btn" id="exportJsonBtn">导出备份</button>
             <button class="btn" id="importJsonBtn">导入备份</button>
           </div>
         </div>
-        ${remindersList.length ? `<div class="rem-list">
-          ${remindersList.map(r => `<div class="rem-item">
-            <div style="min-width:0;flex:1;">
-              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                <span class="pill ${statusTone[r.status] || ""}">${statusText[r.status] || r.status}</span>
-                <strong style="font-size:12.5px;">${esc(r.title)}</strong>
-              </div>
-              <div style="font-size:11.5px;color:var(--fg-muted);margin-top:3px;">${esc(r.body)}</div>
-              <div style="font-size:10.5px;font-family:monospace;color:var(--fg-muted);margin-top:3px;">
-                提醒时间: ${fmtLocalDt(r.snoozeUntilMs || r.fireAtMs)}${r.dueAtMs ? ` · 截稿 DDL: ${fmtLocalDt(r.dueAtMs)}` : ""}
-              </div>
+        ${remindersList.length ? `<div class="rem-list">${remindersList.map(r => `<div class="rem-item">
+          <div style="flex:1;min-width:0;">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <span class="pill ${statusTone[r.status] || ""}">${statusText[r.status] || r.status}</span>
+              <strong>${esc(r.title)}</strong>
             </div>
-            <div class="actions">
-              ${r.status !== "done" ? `<button class="btn" data-rem-done="${r.id}">标为完成</button>` : ""}
-              <button class="btn danger" data-rem-del="${r.id}">删除</button>
+            <div style="font-size:11.5px;color:var(--saber-muted);margin-top:3px;">${esc(r.body)}</div>
+            <div style="font-size:10.5px;font-family:monospace;color:var(--saber-muted);margin-top:3px;">
+              提醒: ${fmtLocalDt(r.snoozeUntilMs || r.fireAtMs)}${r.dueAtMs ? ` · DDL: ${fmtLocalDt(r.dueAtMs)}` : ""}
             </div>
-          </div>`).join("")}
-        </div>` : `<div class="empty">当前暂无排期提醒。给论文添加截稿里程碑后会自动生成多级提醒。</div>`}
+          </div>
+          <div class="actions">
+            ${r.status !== "done" ? `<button class="btn" data-rem-done="${r.id}">已完成</button>` : ""}
+            <button class="btn danger" data-rem-del="${r.id}">删除</button>
+          </div>
+        </div>`).join("")}</div>` : `<div class="empty">当前暂无排期提醒。</div>`}
       `;
     }
 
     function render() {
-      renderStats();
+      const pinBtn = document.getElementById("pinBoardBtn");
+      pinBtn.textContent = openWidgetIds.has(BOARD_WIDGET_ID) ? "📌 收起桌面日历" : "📌 贴日历到桌面";
+      pinBtn.className = openWidgetIds.has(BOARD_WIDGET_ID) ? "btn primary" : "btn gold";
+
       document.querySelectorAll(".tab").forEach(t => t.classList.toggle("active", t.dataset.tab === activeTab));
       const root = document.getElementById("content");
-      if (activeTab === "papers") root.innerHTML = renderPapersTab();
-      else if (activeTab === "notes") root.innerHTML = renderNotesTab();
-      else root.innerHTML = renderRemindersTab();
+      if (activeTab === "calendar") {
+        root.innerHTML = renderCalendarTab();
+        updateMainClock();
+      } else if (activeTab === "papers") {
+        root.innerHTML = renderPapersTab();
+      } else if (activeTab === "notes") {
+        root.innerHTML = renderNotesTab();
+      } else {
+        root.innerHTML = renderRemindersTab();
+      }
 
-      // Bind dynamic events
+      // Bind calendar events
+      document.getElementById("calPrevBtn")?.addEventListener("click", () => { viewMonth--; if (viewMonth < 0) { viewMonth = 11; viewYear--; } render(); });
+      document.getElementById("calNextBtn")?.addEventListener("click", () => { viewMonth++; if (viewMonth > 11) { viewMonth = 0; viewYear++; } render(); });
+      document.getElementById("calTodayBtn")?.addEventListener("click", () => { const n = new Date(); viewYear = n.getFullYear(); viewMonth = n.getMonth(); selectedDateKey = ""; render(); });
+      document.getElementById("clearCalSelBtn")?.addEventListener("click", () => { selectedDateKey = ""; render(); });
+      document.getElementById("addOnSelDateBtn")?.addEventListener("click", () => openEditor("paper", null, selectedDateKey || todayStr(0)));
+
+      root.querySelectorAll("[data-cal-day]").forEach(cell => {
+        cell.onclick = () => { const k = cell.dataset.calDay; selectedDateKey = selectedDateKey === k ? "" : k; render(); };
+        cell.ondblclick = () => { selectedDateKey = cell.dataset.calDay; openEditor("paper", null, cell.dataset.calDay); };
+      });
+
       const sb = document.getElementById("searchBox");
-      if (sb) {
-        sb.oninput = (e) => { searchQuery = e.target.value; render(); };
-      }
+      if (sb) sb.oninput = (e) => { searchQuery = e.target.value; render(); };
       const sf = document.getElementById("stageFilterSelect");
-      if (sf) {
-        sf.onchange = (e) => { stageFilter = e.target.value; render(); };
-      }
+      if (sf) sf.onchange = (e) => { stageFilter = e.target.value; render(); };
       document.getElementById("emptyAddPaperBtn")?.addEventListener("click", () => openEditor("paper"));
       document.getElementById("emptyAddNoteBtn")?.addEventListener("click", () => openEditor("note"));
 
@@ -795,24 +913,20 @@
         sel.onchange = async (e) => {
           const note = state.notes.find(n => n.id === sel.dataset.stageNote);
           if (!note) return;
-          note.stage = e.target.value;
-          note.updatedAt = Date.now();
+          note.stage = e.target.value; note.updatedAt = Date.now();
           await persistState(false);
         };
       });
-
       root.querySelectorAll("[data-toggle-ms]").forEach(cb => {
         cb.onchange = async () => {
           const [nid, mid] = cb.dataset.toggleMs.split("::");
           const note = state.notes.find(n => n.id === nid);
           const ms = note?.milestones?.find(m => m.id === mid);
           if (!ms) return;
-          ms.done = cb.checked;
-          note.updatedAt = Date.now();
+          ms.done = cb.checked; note.updatedAt = Date.now();
           await persistState(true);
         };
       });
-
       root.querySelectorAll("[data-todo-note]").forEach(lbl => {
         const cb = lbl.querySelector("input");
         if (!cb) return;
@@ -823,145 +937,80 @@
           const lines = String(note.memo || "").split("\n");
           if (lines[idx] !== undefined) {
             lines[idx] = lines[idx].replace(/\[([ xX])\]/, cb.checked ? "[x]" : "[ ]");
-            note.memo = lines.join("\n");
-            note.updatedAt = Date.now();
+            note.memo = lines.join("\n"); note.updatedAt = Date.now();
             await persistState(false);
           }
         };
       });
-
       root.querySelectorAll("[data-pin-note]").forEach(btn => {
-        btn.onclick = () => {
-          const note = state.notes.find(n => n.id === btn.dataset.pinNote);
-          if (note) toggleNoteWidget(note);
-        };
+        btn.onclick = () => { const n = state.notes.find(x => x.id === btn.dataset.pinNote); if (n) toggleNoteWidget(n); };
       });
-
       root.querySelectorAll("[data-edit-note]").forEach(btn => {
-        btn.onclick = () => {
-          const note = state.notes.find(n => n.id === btn.dataset.editNote);
-          if (note) openEditor(note.kind, note);
-        };
+        btn.onclick = () => { const n = state.notes.find(x => x.id === btn.dataset.editNote); if (n) openEditor(n.kind, n); };
       });
-
       root.querySelectorAll("[data-del-note]").forEach(btn => {
         btn.onclick = async () => {
           const id = btn.dataset.delNote;
           const wid = `sticky-note-${id}`;
-          if (openWidgetIds.has(wid)) {
-            await window.LiteAir.widgets.close(wid).catch(() => {});
-            openWidgetIds.delete(wid);
-          }
+          if (openWidgetIds.has(wid)) { await window.LiteAir.widgets.close(wid).catch(() => {}); openWidgetIds.delete(wid); }
           state.notes = state.notes.filter(n => n.id !== id);
           await persistState(true);
-          window.LiteAir.ui.toast("已删除并清理相关提醒");
+          window.LiteAir.ui.toast("已删除");
         };
       });
-
       document.getElementById("testReminderBtn")?.addEventListener("click", async () => {
         await window.LiteAir.reminders.test({
-          title: "[CVPR 2027] 多模态检索论文 · 全文截稿提醒测试",
-          body: "提前 2 小时预警 · 截稿时间 23:59 AoE（请检查 PDF 匿名化与 Supplementary）",
-          priority: "urgent",
-          playSound: true
+          title: "[ACL] 论文截稿提醒测试",
+          body: "誓约提醒 · 距离截止还有 2 小时，请检查 PDF 格式与匿名化！",
+          priority: "urgent", playSound: true
         });
         remindersList = (await window.LiteAir.reminders.list()) || [];
         render();
       });
-
       document.getElementById("copyMdBtn")?.addEventListener("click", async () => {
-        const md = buildMarkdownBackup();
-        await window.LiteAir.clipboard.writeText(md);
-        window.LiteAir.ui.toast("已复制 Markdown 论文排期表");
+        const lines = ["# 论文排期总览", ""];
+        for (const p of state.notes.filter(n => n.kind === "paper")) {
+          lines.push(`## ${p.title}${p.venue ? ` [${p.venue}]` : ""} (${stageLabel(p.stage)})`);
+          for (const m of (p.milestones || [])) lines.push(`- [${m.done ? "x" : " "}] **${m.label}**: ${m.dueDate} ${m.dueTime}${m.isAoe ? " AoE" : ""}`);
+          lines.push("");
+        }
+        await window.LiteAir.clipboard.writeText(lines.join("\n"));
+        window.LiteAir.ui.toast("已复制 Markdown 排期表");
       });
-
       document.getElementById("exportJsonBtn")?.addEventListener("click", async () => {
         const p = await window.LiteAir.system.saveTextFile({
-          title: "导出论文排期便利贴备份",
-          filename: `StickyDDL-Backup-${todayStr(0)}.json`,
-          content: JSON.stringify(state, null, 2),
-          filterName: "JSON Backup (*.json)",
-          filterSpec: "*.json",
-          ext: "json"
+          title: "导出排期日历备份", filename: `SaberCalendar-Backup-${todayStr(0)}.json`,
+          content: JSON.stringify(state, null, 2), filterName: "JSON (*.json)", filterSpec: "*.json", ext: "json"
         });
         if (p) window.LiteAir.ui.toast(`已导出：${p}`);
       });
-
-      document.getElementById("importJsonBtn")?.addEventListener("click", () => {
-        document.getElementById("importFileInput").click();
-      });
-
+      document.getElementById("importJsonBtn")?.addEventListener("click", () => document.getElementById("importFileInput").click());
       root.querySelectorAll("[data-rem-done]").forEach(btn => {
-        btn.onclick = async () => {
-          await window.LiteAir.reminders.complete(btn.dataset.remDone);
-          remindersList = (await window.LiteAir.reminders.list()) || [];
-          render();
-        };
+        btn.onclick = async () => { await window.LiteAir.reminders.complete(btn.dataset.remDone); remindersList = (await window.LiteAir.reminders.list()) || []; render(); };
       });
       root.querySelectorAll("[data-rem-del]").forEach(btn => {
-        btn.onclick = async () => {
-          await window.LiteAir.reminders.remove(btn.dataset.remDel);
-          remindersList = (await window.LiteAir.reminders.list()) || [];
-          render();
-        };
+        btn.onclick = async () => { await window.LiteAir.reminders.remove(btn.dataset.remDel); remindersList = (await window.LiteAir.reminders.list()) || []; render(); };
       });
     }
 
-    function buildMarkdownBackup() {
-      const papers = state.notes.filter(n => n.kind === "paper");
-      const lines = ["# 论文排期总览", ""];
-      for (const p of papers) {
-        lines.push(`## ${p.title}${p.venue ? ` [${p.venue}]` : ""} (${stageLabel(p.stage)})`);
-        for (const m of (p.milestones || [])) {
-          const dueMs = computeDueMs(m.dueDate, m.dueTime, m.isAoe);
-          lines.push(`- [${m.done ? "x" : " "}] **${m.label}**: ${m.dueDate} ${m.dueTime}${m.isAoe ? ` AoE (本地 ${fmtLocalDt(dueMs)})` : ""}`);
-        }
-        if (p.memo?.trim()) lines.push("", p.memo.trim());
-        lines.push("");
-      }
-      return lines.join("\n");
-    }
-
-    // ==================== Editor Modal ====================
-    function openEditor(kind, existing = null) {
+    function openEditor(kind, existing = null, defaultDate = "") {
       if (existing) {
         editingDraft = JSON.parse(JSON.stringify(existing));
       } else if (kind === "paper") {
         editingDraft = {
-          id: uid("paper"),
-          kind: "paper",
-          title: "",
-          venue: "",
-          stage: "writing",
-          color: "purple",
-          memo: "",
-          milestones: [
-            {
-              id: uid("ms"),
-              label: "全文截稿 (Full Paper)",
-              dueDate: todayStr(14),
-              dueTime: "23:59",
-              isAoe: true,
-              done: false,
-              remindOffsets: ["7d", "3d", "1d", "2h"],
-              playSound: true
-            }
-          ],
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-          _isNew: true
+          id: uid("paper"), kind: "paper", title: "", venue: "", stage: "writing", color: "blue", memo: "",
+          milestones: [{
+            id: uid("ms"), label: "全文截稿 (Full Paper)",
+            dueDate: defaultDate || todayStr(14), dueTime: "23:59",
+            isAoe: true, done: false, remindOffsets: ["7d", "3d", "1d", "2h"], playSound: true
+          }],
+          createdAt: Date.now(), updatedAt: Date.now(), _isNew: true
         };
       } else {
         editingDraft = {
-          id: uid("note"),
-          kind: "note",
-          title: "",
-          color: "amber",
-          memo: "- [ ] ",
-          remindAt: "",
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-          _isNew: true
+          id: uid("note"), kind: "note", title: "", color: "amber", memo: "- [ ] ",
+          remindAt: defaultDate ? `${defaultDate}T09:00` : "",
+          createdAt: Date.now(), updatedAt: Date.now(), _isNew: true
         };
       }
       document.getElementById("modalTitle").textContent =
@@ -974,126 +1023,71 @@
 
     function renderEditorBody() {
       const d = editingDraft;
-      const colorHtml = `<div class="color-dots">
-        ${COLORS.map(c => `<span class="color-dot ${d.color === c.id ? "active" : ""}" data-pick-color="${c.id}" style="background:${c.hex};" title="${c.name}"></span>`).join("")}
-      </div>`;
-
+      const colorHtml = `<div class="color-dots">${COLORS.map(c => `<span class="color-dot ${d.color === c.id ? "active" : ""}" data-pick-color="${c.id}" style="background:${c.hex};" title="${c.name}"></span>`).join("")}</div>`;
       if (d.kind === "paper") {
         document.getElementById("editorBody").innerHTML = `
           <div class="field-grid">
-            <div class="field">
-              <label>论文标题 / 简称 *</label>
-              <input id="edTitle" value="${esc(d.title)}" placeholder="如：多模态视觉推理论文 / Paper #1" />
-            </div>
-            <div class="field">
-              <label>目标会议 / 期刊</label>
-              <input id="edVenue" value="${esc(d.venue || "")}" placeholder="如：NeurIPS 2027 / CVPR / IEEE TPAMI" />
-            </div>
+            <div class="field"><label>论文标题 / 简称 *</label><input id="edTitle" value="${esc(d.title)}" placeholder="如：ACL 2027 多模态推理" /></div>
+            <div class="field"><label>目标会议 / 期刊</label><input id="edVenue" value="${esc(d.venue || "")}" placeholder="如：ACL / CVPR / NeurIPS" /></div>
           </div>
           <div class="field-grid">
-            <div class="field">
-              <label>当前阶段</label>
-              <select id="edStage">${STAGES.map(s => `<option value="${s.id}" ${d.stage === s.id ? "selected" : ""}>${s.label}</option>`).join("")}</select>
-            </div>
-            <div class="field">
-              <label>便签配色</label>
-              ${colorHtml}
-            </div>
+            <div class="field"><label>当前阶段</label><select id="edStage">${STAGES.map(s => `<option value="${s.id}" ${d.stage === s.id ? "selected" : ""}>${s.label}</option>`).join("")}</select></div>
+            <div class="field"><label>标记色</label>${colorHtml}</div>
           </div>
-
           <div class="field">
-            <label>里程碑截稿节点（快速添加模板）</label>
+            <label>里程碑截稿节点（一键模板）</label>
             <div class="tpl-row">
               ${MS_TEMPLATES.map((t, i) => `<button type="button" class="tpl-btn" data-add-tpl="${i}">+ ${esc(t.label)}</button>`).join("")}
               <button type="button" class="tpl-btn" data-add-tpl="custom">+ 自定义节点</button>
             </div>
-            <div id="msEditorList">
-              ${(d.milestones || []).map((m, idx) => {
-                const dueMs = computeDueMs(m.dueDate, m.dueTime, m.isAoe);
-                return `<div class="ms-editor-box" data-ms-idx="${idx}">
-                  <div class="ms-editor-row">
-                    <input data-ms-f="label" value="${esc(m.label)}" placeholder="节点名称" />
-                    <input type="date" data-ms-f="dueDate" value="${esc(m.dueDate)}" />
-                    <input type="time" data-ms-f="dueTime" value="${esc(m.dueTime || "23:59")}" />
-                    <button type="button" class="btn danger" data-ms-del="${idx}">删</button>
-                  </div>
-                  <div class="ms-editor-sub">
-                    <label class="chip-check" title="顶会常用 Anywhere on Earth (UTC-12) 时区，自动换算为本地时间">
-                      <input type="checkbox" data-ms-f="isAoe" ${m.isAoe ? "checked" : ""} /> AoE 时区
-                    </label>
-                    <span style="font-family:monospace;color:var(--accent);" data-ms-preview="${idx}">本地截止: ${fmtLocalDt(dueMs)}</span>
-                  </div>
-                  <div class="ms-editor-sub">
-                    <span>提醒：</span>
-                    ${REMIND_OPTIONS.map(o => `<label class="chip-check">
-                      <input type="checkbox" data-ms-rem="${idx}::${o.key}" ${(m.remindOffsets || []).includes(o.key) ? "checked" : ""} /> ${o.label}
-                    </label>`).join("")}
-                  </div>
-                </div>`;
-              }).join("")}
-            </div>
+            <div>${(d.milestones || []).map((m, idx) => {
+              const dueMs = computeDueMs(m.dueDate, m.dueTime, m.isAoe);
+              return `<div class="ms-editor-box" data-ms-idx="${idx}">
+                <div class="ms-editor-row">
+                  <input data-ms-f="label" value="${esc(m.label)}" placeholder="节点名称" />
+                  <input type="date" data-ms-f="dueDate" value="${esc(m.dueDate)}" />
+                  <input type="time" data-ms-f="dueTime" value="${esc(m.dueTime || "23:59")}" />
+                  <button type="button" class="btn danger" data-ms-del="${idx}">删</button>
+                </div>
+                <div class="ms-editor-sub">
+                  <label class="chip-check"><input type="checkbox" data-ms-f="isAoe" ${m.isAoe ? "checked" : ""} /> AoE 时区</label>
+                  <span style="font-family:monospace;color:var(--saber-gold-bright);" data-ms-preview="${idx}">本地截止: ${fmtLocalDt(dueMs)}</span>
+                </div>
+                <div class="ms-editor-sub">
+                  <span>提醒：</span>
+                  ${REMIND_OPTIONS.map(o => `<label class="chip-check"><input type="checkbox" data-ms-rem="${idx}::${o.key}" ${(m.remindOffsets || []).includes(o.key) ? "checked" : ""} /> ${o.label}</label>`).join("")}
+                </div>
+              </div>`;
+            }).join("")}</div>
           </div>
-
-          <div class="field">
-            <label>备注 / 实验待办清单（支持 <code>- [ ] 任务</code> 勾选框）</label>
-            <textarea id="edMemo" rows="4" placeholder="- [ ] 补跑 Baseline 对比&#10;- [ ] 润色 Abstract">${esc(d.memo || "")}</textarea>
-          </div>
+          <div class="field"><label>备注 / 待办清单（支持 <code>- [ ] 任务</code>）</label><textarea id="edMemo" rows="4">${esc(d.memo || "")}</textarea></div>
         `;
       } else {
         document.getElementById("editorBody").innerHTML = `
           <div class="field-grid">
-            <div class="field">
-              <label>便签标题</label>
-              <input id="edTitle" value="${esc(d.title)}" placeholder="如：审稿人意见整理 / 本周待办" />
-            </div>
-            <div class="field">
-              <label>便签配色</label>
-              ${colorHtml}
-            </div>
+            <div class="field"><label>便签标题</label><input id="edTitle" value="${esc(d.title)}" placeholder="如：ACL 投稿检查清单" /></div>
+            <div class="field"><label>标记色</label>${colorHtml}</div>
           </div>
-          <div class="field">
-            <label>可选定时提醒（留空则不提醒）</label>
-            <input type="datetime-local" id="edRemindAt" value="${esc(d.remindAt || "")}" />
-          </div>
-          <div class="field">
-            <label>便签内容（输入 <code>- [ ] 待办</code> 自动变成可勾选任务）</label>
-            <textarea id="edMemo" rows="7" placeholder="- [ ] 回复导师邮件&#10;- [ ] 备份实验代码">${esc(d.memo || "")}</textarea>
-          </div>
+          <div class="field"><label>定时提醒（设置后会自动出现在日历对应日期上）</label><input type="datetime-local" id="edRemindAt" value="${esc(d.remindAt || "")}" /></div>
+          <div class="field"><label>内容（<code>- [ ]</code> 自动变成可勾选任务）</label><textarea id="edMemo" rows="7">${esc(d.memo || "")}</textarea></div>
         `;
       }
 
       const body = document.getElementById("editorBody");
       body.querySelectorAll("[data-pick-color]").forEach(el => {
-        el.onclick = () => {
-          syncDraftInputs();
-          editingDraft.color = el.dataset.pickColor;
-          renderEditorBody();
-        };
+        el.onclick = () => { syncDraftInputs(); editingDraft.color = el.dataset.pickColor; renderEditorBody(); };
       });
       body.querySelectorAll("[data-add-tpl]").forEach(btn => {
         btn.onclick = () => {
           syncDraftInputs();
           const key = btn.dataset.addTpl;
           const tpl = key === "custom" ? { label: "自定义截稿节点", time: "23:59", isAoe: false } : MS_TEMPLATES[Number(key)];
-          editingDraft.milestones.push({
-            id: uid("ms"),
-            label: tpl.label,
-            dueDate: todayStr(7),
-            dueTime: tpl.time,
-            isAoe: tpl.isAoe,
-            done: false,
-            remindOffsets: ["3d", "1d", "2h"],
-            playSound: true
-          });
+          editingDraft.milestones.push({ id: uid("ms"), label: tpl.label, dueDate: todayStr(7), dueTime: tpl.time, isAoe: tpl.isAoe, done: false, remindOffsets: ["3d", "1d", "2h"], playSound: true });
           renderEditorBody();
         };
       });
       body.querySelectorAll("[data-ms-del]").forEach(btn => {
-        btn.onclick = () => {
-          syncDraftInputs();
-          editingDraft.milestones.splice(Number(btn.dataset.msDel), 1);
-          renderEditorBody();
-        };
+        btn.onclick = () => { syncDraftInputs(); editingDraft.milestones.splice(Number(btn.dataset.msDel), 1); renderEditorBody(); };
       });
       body.querySelectorAll("[data-ms-idx]").forEach(box => {
         const idx = Number(box.dataset.msIdx);
@@ -1110,10 +1104,8 @@
 
     function syncDraftInputs() {
       if (!editingDraft) return;
-      const titleEl = document.getElementById("edTitle");
-      if (titleEl) editingDraft.title = titleEl.value.trim();
-      const memoEl = document.getElementById("edMemo");
-      if (memoEl) editingDraft.memo = memoEl.value;
+      const t = document.getElementById("edTitle"); if (t) editingDraft.title = t.value.trim();
+      const memo = document.getElementById("edMemo"); if (memo) editingDraft.memo = memo.value;
       if (editingDraft.kind === "paper") {
         editingDraft.venue = document.getElementById("edVenue")?.value.trim() || "";
         editingDraft.stage = document.getElementById("edStage")?.value || "writing";
@@ -1125,73 +1117,51 @@
           m.dueDate = box.querySelector('[data-ms-f="dueDate"]')?.value || "";
           m.dueTime = box.querySelector('[data-ms-f="dueTime"]')?.value || "23:59";
           m.isAoe = Boolean(box.querySelector('[data-ms-f="isAoe"]')?.checked);
-          m.remindOffsets = REMIND_OPTIONS
-            .filter(o => box.querySelector(`[data-ms-rem="${idx}::${o.key}"]`)?.checked)
-            .map(o => o.key);
+          m.remindOffsets = REMIND_OPTIONS.filter(o => box.querySelector(`[data-ms-rem="${idx}::${o.key}"]`)?.checked).map(o => o.key);
         });
       } else {
         editingDraft.remindAt = document.getElementById("edRemindAt")?.value || "";
       }
     }
 
-    function closeEditor() {
-      document.getElementById("editorModal").classList.remove("open");
-      editingDraft = null;
-    }
+    function closeEditor() { document.getElementById("editorModal").classList.remove("open"); editingDraft = null; }
 
     document.getElementById("saveModalBtn").onclick = async () => {
       syncDraftInputs();
       if (!editingDraft) return;
-      if (!editingDraft.title) {
-        window.LiteAir.ui.toast("请先填写标题");
-        return;
-      }
-      const isNew = editingDraft._isNew;
-      delete editingDraft._isNew;
+      if (!editingDraft.title) { window.LiteAir.ui.toast("请先填写标题"); return; }
+      const isNew = editingDraft._isNew; delete editingDraft._isNew;
       editingDraft.updatedAt = Date.now();
-      if (isNew) {
-        state.notes.unshift(editingDraft);
-      } else {
+      if (isNew) state.notes.unshift(editingDraft);
+      else {
         const idx = state.notes.findIndex(n => n.id === editingDraft.id);
-        if (idx >= 0) state.notes[idx] = editingDraft;
-        else state.notes.unshift(editingDraft);
+        if (idx >= 0) state.notes[idx] = editingDraft; else state.notes.unshift(editingDraft);
       }
       closeEditor();
       await persistState(true);
-      window.LiteAir.ui.toast("已保存并同步后台提醒");
+      window.LiteAir.ui.toast("已保存并同步日历与提醒");
     };
 
     document.getElementById("closeModalBtn").onclick = closeEditor;
     document.getElementById("cancelModalBtn").onclick = closeEditor;
     document.getElementById("pinBoardBtn").onclick = toggleBoardWidget;
-    document.getElementById("addPaperBtn").onclick = () => openEditor("paper");
-    document.getElementById("addNoteBtn").onclick = () => openEditor("note");
-
-    document.querySelectorAll(".tab").forEach(btn => {
-      btn.onclick = () => { activeTab = btn.dataset.tab; render(); };
-    });
-
+    document.getElementById("addPaperBtn").onclick = () => openEditor("paper", null, selectedDateKey || "");
+    document.getElementById("addNoteBtn").onclick = () => openEditor("note", null, selectedDateKey || "");
+    document.querySelectorAll(".tab").forEach(btn => { btn.onclick = () => { activeTab = btn.dataset.tab; render(); }; });
     document.getElementById("importFileInput").onchange = async (e) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
+      const file = e.target.files?.[0]; if (!file) return;
       try {
         const parsed = JSON.parse(await file.text());
         if (parsed && Array.isArray(parsed.notes)) {
-          state = parsed;
-          await persistState(true);
-          window.LiteAir.ui.toast(`已导入 ${state.notes.length} 条排期/便签`);
-        } else {
-          window.LiteAir.ui.toast("备份文件格式无效");
+          state = parsed; await persistState(true);
+          window.LiteAir.ui.toast(`已导入 ${state.notes.length} 条排期`);
         }
-      } catch (err) {
-        window.LiteAir.ui.toast("导入失败：" + String(err));
-      }
+      } catch (err) { window.LiteAir.ui.toast("导入失败：" + String(err)); }
       e.target.value = "";
     };
 
-    // Live sync from desktop sticky notes or reminder popup completions.
     window.LiteAir.events.onDataChanged(() => { loadAll(); });
-    // Live countdown refresh every 30s.
+    setInterval(updateMainClock, 1000);
     setInterval(() => { if (!editingDraft) render(); }, 30_000);
 
     loadAll();
