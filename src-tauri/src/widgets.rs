@@ -120,15 +120,15 @@ pub fn open_widget(
     let width = params
         .get("width")
         .and_then(|v| v.as_i64())
-        .map(|v| v.clamp(240, 880) as i32)
+        .map(|v| v.clamp(220, 880) as i32)
         .or_else(|| existing.as_ref().map(|e| e.width))
-        .unwrap_or(336);
+        .unwrap_or(278);
     let height = params
         .get("height")
         .and_then(|v| v.as_i64())
-        .map(|v| v.clamp(140, 920) as i32)
+        .map(|v| v.clamp(120, 920) as i32)
         .or_else(|| existing.as_ref().map(|e| e.height))
-        .unwrap_or(440);
+        .unwrap_or(340);
 
     let (default_x, default_y) = compute_default_position(app, width, existing_count);
     let x = params
@@ -209,7 +209,7 @@ pub fn spawn_or_show_widget_window(
     rec: &PluginWidgetRecord,
 ) -> Result<(), String> {
     let label = widget_window_label(&rec.widget_id);
-    let eff_height = if rec.collapsed { 44 } else { rec.height };
+    let eff_height = if rec.collapsed { 34 } else { rec.height };
 
     if let Some(win) = app.get_webview_window(&label) {
         let _ = win.set_title(&rec.title);
@@ -232,7 +232,7 @@ pub fn spawn_or_show_widget_window(
     let builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::App(url.into()))
         .title(&rec.title)
         .inner_size(rec.width as f64, eff_height as f64)
-        .min_inner_size(240.0, 44.0)
+        .min_inner_size(220.0, 34.0)
         .position(rec.x as f64, rec.y as f64)
         .resizable(!rec.collapsed && !rec.locked)
         .decorations(false)
@@ -282,10 +282,10 @@ pub fn update_widget(
         rec.locked = v;
     }
     if let Some(v) = patch.get("width").and_then(|v| v.as_i64()) {
-        rec.width = v.clamp(240, 880) as i32;
+        rec.width = v.clamp(220, 880) as i32;
     }
     if let Some(v) = patch.get("height").and_then(|v| v.as_i64()) {
-        rec.height = v.clamp(140, 920) as i32;
+        rec.height = v.clamp(120, 920) as i32;
     }
     if let Some(v) = patch.get("payload") {
         rec.payload_json = v.to_string();
@@ -295,7 +295,7 @@ pub fn update_widget(
 
     let label = widget_window_label(&rec.widget_id);
     if let Some(win) = app.get_webview_window(&label) {
-        let eff_height = if rec.collapsed { 44 } else { rec.height };
+        let eff_height = if rec.collapsed { 34 } else { rec.height };
         let _ = win.set_title(&rec.title);
         let _ = win.set_always_on_top(rec.always_on_top && !rec.desktop_layer);
         let _ = win.set_resizable(!rec.collapsed && !rec.locked);

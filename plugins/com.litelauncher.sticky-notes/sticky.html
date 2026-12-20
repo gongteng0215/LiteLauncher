@@ -6,19 +6,12 @@
     * { box-sizing: border-box; }
     :root {
       --saber-bg: #0b1224;
-      --saber-panel: #101b36;
-      --saber-panel-2: #152345;
       --saber-blue: #2563eb;
-      --saber-blue-bright: #60a5fa;
       --saber-gold: #e8be5a;
       --saber-gold-bright: #f8de93;
       --saber-gold-line: rgba(232, 190, 90, 0.34);
-      --saber-gold-soft: rgba(232, 190, 90, 0.14);
       --saber-ivory: #f4f7ff;
-      --saber-muted: #93a7cb;
-      --saber-danger: #fb7185;
-      --saber-warn: #fbbf24;
-      --saber-ok: #34d399;
+      --saber-muted: #8ea4cc;
     }
     html, body {
       margin: 0; padding: 0; height: 100%; overflow: hidden;
@@ -28,301 +21,222 @@
       user-select: none;
     }
     .shell {
-      position: relative;
-      height: 100%; display: flex; flex-direction: column;
+      position: relative; height: 100%; display: flex; flex-direction: column;
       border: 1px solid var(--saber-gold-line);
-      border-radius: 12px;
+      border-radius: 10px;
       overflow: hidden;
       background:
-        radial-gradient(120% 60% at 15% 0%, rgba(37, 99, 235, 0.34) 0%, rgba(11, 18, 36, 0) 62%),
-        radial-gradient(90% 50% at 92% 4%, rgba(232, 190, 90, 0.14) 0%, rgba(11, 18, 36, 0) 58%),
-        linear-gradient(180deg, #0d1630 0%, #091022 100%);
-      box-shadow: inset 0 1px 0 rgba(248, 222, 147, 0.25);
+        radial-gradient(120% 55% at 15% 0%, rgba(37, 99, 235, 0.34) 0%, transparent 62%),
+        linear-gradient(180deg, #0d1733 0%, #091022 100%);
     }
-    /* Subtle gold top blade accent */
     .shell::before {
-      content: "";
-      position: absolute; top: 0; left: 16px; right: 16px; height: 2px;
+      content: ""; position: absolute; top: 0; left: 12px; right: 12px; height: 1.5px;
       background: linear-gradient(90deg, transparent, var(--saber-gold), var(--saber-gold-bright), var(--saber-gold), transparent);
       z-index: 5; pointer-events: none;
     }
 
-    /* Header / Drag bar */
+    /* Ultra-compact 32px header with live clock + nearest DDL */
     .header {
-      height: 38px; flex-shrink: 0;
-      display: flex; align-items: center; justify-content: space-between; gap: 6px;
-      padding: 0 8px 0 11px;
-      background: linear-gradient(90deg, rgba(20, 35, 74, 0.96), rgba(13, 24, 52, 0.92));
-      border-bottom: 1px solid rgba(232, 190, 90, 0.22);
+      height: 32px; flex-shrink: 0;
+      display: flex; align-items: center; justify-content: space-between; gap: 4px;
+      padding: 0 5px 0 8px;
+      background: linear-gradient(90deg, rgba(20, 36, 76, 0.96), rgba(13, 24, 52, 0.94));
+      border-bottom: 1px solid rgba(232, 190, 90, 0.2);
       cursor: move;
     }
     .header.locked { cursor: default; }
-    .h-left { display: flex; align-items: center; gap: 7px; min-width: 0; flex: 1; }
+    .h-left { display: flex; align-items: center; gap: 5px; min-width: 0; flex: 1; }
     .crest {
-      width: 18px; height: 18px; flex-shrink: 0;
+      width: 14px; height: 14px; flex-shrink: 0;
       display: inline-flex; align-items: center; justify-content: center;
       color: var(--saber-gold-bright);
-      filter: drop-shadow(0 0 5px rgba(232, 190, 90, 0.45));
     }
-    .h-title {
-      font-size: 12px; font-weight: 700; letter-spacing: 0.4px;
-      color: var(--saber-gold-bright);
-      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    .h-clock {
+      font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums;
+      color: var(--saber-gold-bright); letter-spacing: 0.4px; flex-shrink: 0;
+    }
+    .h-clock-s { font-size: 10px; opacity: .75; font-weight: 700; }
+    .h-date-mini {
+      font-size: 10px; color: #b7c8e8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
     .h-badge {
-      font-size: 10px; font-weight: 700; padding: 1px 7px; border-radius: 999px;
+      font-size: 9.5px; font-weight: 700; padding: 1px 5px; border-radius: 999px;
       background: rgba(37, 99, 235, 0.35); border: 1px solid rgba(96, 165, 250, 0.4);
-      color: #dbeafe; flex-shrink: 0;
+      color: #dbeafe; flex-shrink: 0; max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     }
-    .h-badge.overdue { background: rgba(239,68,68,.28); border-color: rgba(251,113,133,.55); color: #fecaca; }
-    .h-badge.critical { background: rgba(244,63,94,.26); border-color: rgba(251,113,133,.5); color: #fecdd3; }
-    .h-badge.soon { background: rgba(232,190,90,.2); border-color: rgba(248,222,147,.5); color: var(--saber-gold-bright); }
+    .h-badge.overdue { background: rgba(239,68,68,.3); border-color: rgba(251,113,133,.55); color: #fecaca; }
+    .h-badge.critical { background: rgba(244,63,94,.28); border-color: rgba(251,113,133,.5); color: #fecdd3; }
+    .h-badge.soon { background: rgba(232,190,90,.22); border-color: rgba(248,222,147,.5); color: var(--saber-gold-bright); }
 
-    .h-btns { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
+    .h-btns { display: flex; align-items: center; gap: 1px; flex-shrink: 0; }
     .icon-btn {
       border: 0; background: transparent; color: var(--saber-muted);
-      width: 24px; height: 24px; border-radius: 6px;
+      width: 20px; height: 20px; border-radius: 5px;
       display: inline-flex; align-items: center; justify-content: center;
-      font-size: 12px; cursor: pointer; padding: 0; transition: all .14s;
+      font-size: 11px; cursor: pointer; padding: 0;
     }
     .icon-btn:hover { background: rgba(232,190,90,.16); color: var(--saber-gold-bright); }
     .icon-btn.on { color: var(--saber-gold-bright); background: rgba(37,99,235,.28); }
 
     .opacity-pop {
-      display: none; align-items: center; gap: 8px;
-      padding: 6px 11px; background: rgba(7, 12, 26, 0.85);
-      border-bottom: 1px solid rgba(232,190,90,.18); font-size: 11px; color: var(--saber-muted);
+      display: none; align-items: center; gap: 6px;
+      padding: 4px 9px; background: rgba(7, 12, 26, 0.88);
+      border-bottom: 1px solid rgba(232,190,90,.18); font-size: 10px; color: var(--saber-muted);
     }
     .opacity-pop.open { display: flex; }
     .opacity-pop input[type="range"] { flex: 1; accent-color: var(--saber-gold); }
 
-    /* Live Saber Clock Hero */
-    .clock-hero {
-      padding: 9px 12px 8px;
-      display: flex; align-items: center; justify-content: space-between; gap: 8px;
-      background: linear-gradient(135deg, rgba(24, 46, 98, 0.55) 0%, rgba(13, 24, 52, 0.35) 100%);
-      border-bottom: 1px solid rgba(232, 190, 90, 0.16);
-      flex-shrink: 0;
-    }
-    .clock-time {
-      font-size: 25px; font-weight: 800; line-height: 1;
-      font-variant-numeric: tabular-nums;
-      letter-spacing: 1px;
-      background: linear-gradient(180deg, #ffffff 10%, var(--saber-gold-bright) 95%);
-      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
-      filter: drop-shadow(0 2px 8px rgba(232, 190, 90, 0.2));
-    }
-    .clock-sec { font-size: 13px; font-weight: 700; opacity: .85; margin-left: 2px; }
-    .clock-date {
-      font-size: 11px; color: #b7c8e8; margin-top: 3px; letter-spacing: 0.3px;
-    }
-    .next-box {
-      text-align: right; min-width: 0; max-width: 52%;
-      padding: 5px 8px; border-radius: 8px;
-      background: rgba(10, 18, 40, 0.65);
-      border: 1px solid rgba(232, 190, 90, 0.24);
-    }
-    .next-k { font-size: 9.5px; color: var(--saber-gold); letter-spacing: 0.4px; }
-    .next-v { font-size: 11.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
-    .next-cd { font-size: 10.5px; font-weight: 700; color: var(--saber-gold-bright); font-variant-numeric: tabular-nums; }
-    .next-cd.overdue { color: #fca5a5; }
-    .next-cd.critical { color: #fda4af; }
-
-    /* Calendar Grid Section */
+    /* Compact Calendar */
     .cal-wrap {
-      padding: 8px 10px 6px;
-      flex-shrink: 0;
+      padding: 5px 7px 5px; flex-shrink: 0;
       border-bottom: 1px solid rgba(232, 190, 90, 0.16);
     }
     .cal-nav {
-      display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;
+      display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px;
     }
-    .cal-month {
-      font-size: 13px; font-weight: 800; color: var(--saber-ivory);
-      letter-spacing: 0.5px; display: flex; align-items: center; gap: 6px;
-    }
-    .cal-month .yr { color: var(--saber-gold); font-weight: 700; }
-    .nav-group { display: flex; align-items: center; gap: 4px; }
+    .cal-month { font-size: 11.5px; font-weight: 800; letter-spacing: 0.3px; }
+    .cal-month .yr { color: var(--saber-gold); margin-right: 3px; }
+    .nav-group { display: flex; align-items: center; gap: 3px; }
     .mini-btn {
-      border: 1px solid rgba(232, 190, 90, 0.28);
+      border: 1px solid rgba(232, 190, 90, 0.26);
       background: rgba(21, 35, 69, 0.72); color: var(--saber-ivory);
-      border-radius: 6px; padding: 2px 7px; font-size: 11px; cursor: pointer;
+      border-radius: 5px; padding: 1px 5px; font-size: 10px; cursor: pointer; line-height: 1.4;
     }
     .mini-btn:hover { border-color: var(--saber-gold-bright); color: var(--saber-gold-bright); }
     .mini-btn.gold {
-      background: linear-gradient(135deg, #d4a038, #f0c96d); color: #0c1428;
-      border-color: transparent; font-weight: 700;
+      background: linear-gradient(135deg, #d4a038, #f0c96d); color: #0b1224;
+      border-color: transparent; font-weight: 800;
     }
 
     .cal-weekdays {
-      display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px;
-      margin-bottom: 3px; text-align: center;
-      font-size: 10px; font-weight: 700; color: var(--saber-muted);
+      display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px;
+      margin-bottom: 2px; text-align: center;
+      font-size: 9.5px; font-weight: 700; color: var(--saber-muted);
     }
     .cal-weekdays span:nth-child(6), .cal-weekdays span:nth-child(7) { color: rgba(232, 190, 90, 0.78); }
 
-    .cal-grid {
-      display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px;
-    }
+    .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
     .cal-cell {
-      position: relative;
-      min-height: 36px; border-radius: 7px; padding: 3px 3px 2px;
-      background: rgba(17, 29, 58, 0.55);
-      border: 1px solid rgba(96, 165, 250, 0.08);
-      display: flex; flex-direction: column; align-items: center; justify-content: flex-start;
-      cursor: pointer; transition: all .12s; overflow: hidden;
+      position: relative; height: 26px; border-radius: 5px;
+      background: rgba(17, 29, 58, 0.52);
+      border: 1px solid rgba(96, 165, 250, 0.07);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      cursor: pointer; transition: all .1s; overflow: hidden;
     }
-    .cal-cell:hover { border-color: rgba(232, 190, 90, 0.55); background: rgba(30, 52, 102, 0.65); }
-    .cal-cell.other { opacity: .34; }
+    .cal-cell:hover { border-color: rgba(232, 190, 90, 0.6); background: rgba(30, 52, 102, 0.68); }
+    .cal-cell.other { opacity: .3; }
+    .cal-cell.has-ev {
+      background: rgba(37, 99, 235, 0.28);
+      border-color: rgba(232, 190, 90, 0.42);
+    }
+    .cal-cell.has-overdue {
+      background: rgba(239, 68, 68, 0.28);
+      border-color: rgba(251, 113, 133, 0.6);
+    }
     .cal-cell.today {
-      border-color: var(--saber-gold);
-      background: linear-gradient(180deg, rgba(37, 99, 235, 0.36), rgba(232, 190, 90, 0.14));
-      box-shadow: 0 0 0 1px rgba(248, 222, 147, 0.28);
+      border-color: var(--saber-gold-bright);
+      background: linear-gradient(180deg, rgba(37, 99, 235, 0.48), rgba(232, 190, 90, 0.18));
     }
     .cal-cell.selected {
-      border-color: var(--saber-gold-bright);
-      background: rgba(37, 99, 235, 0.45);
-      box-shadow: 0 0 10px rgba(232, 190, 90, 0.25);
+      border-color: #fff;
+      box-shadow: 0 0 0 1px var(--saber-gold-bright);
     }
-    .cal-day-num {
-      font-size: 11.5px; font-weight: 700; line-height: 1.15;
-      font-variant-numeric: tabular-nums;
-    }
+    .cal-day-num { font-size: 11px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
     .cal-cell.today .cal-day-num { color: var(--saber-gold-bright); }
-    .cal-ev-tag {
-      width: 100%; margin-top: 2px;
-      font-size: 8.5px; line-height: 1.2; font-weight: 700;
-      padding: 1px 2px; border-radius: 3px; text-align: center;
-      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-      background: rgba(37, 99, 235, 0.42); color: #e0f2fe;
-    }
-    .cal-ev-tag.overdue { background: rgba(239, 68, 68, 0.45); color: #fee2e2; }
-    .cal-ev-tag.soon { background: rgba(232, 190, 90, 0.28); color: var(--saber-gold-bright); }
-    .cal-ev-tag.note { background: rgba(245, 158, 11, 0.28); color: #fde68a; }
     .cal-dots { display: flex; gap: 2px; margin-top: 2px; }
     .cal-dot { width: 4px; height: 4px; border-radius: 50%; background: var(--saber-gold-bright); }
     .cal-dot.red { background: #fb7185; }
     .cal-dot.blue { background: #60a5fa; }
 
-    /* Agenda Body */
+    /* Compact Agenda List */
     .body {
-      flex: 1; overflow-y: auto; padding: 8px 10px;
-      display: flex; flex-direction: column; gap: 6px;
+      flex: 1; overflow-y: auto; padding: 5px 7px 6px;
+      display: flex; flex-direction: column; gap: 4px;
       user-select: text;
     }
-    .body::-webkit-scrollbar { width: 5px; }
+    .body::-webkit-scrollbar { width: 4px; }
     .body::-webkit-scrollbar-thumb { background: rgba(232, 190, 90, 0.28); border-radius: 999px; }
 
     .agenda-head {
-      display: flex; align-items: center; justify-content: space-between; gap: 6px;
-      font-size: 11px; color: var(--saber-gold); font-weight: 700;
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 10px; color: var(--saber-gold); font-weight: 700;
     }
     .quick-add {
-      display: none; flex-direction: column; gap: 5px;
-      padding: 7px 8px; border-radius: 8px;
-      background: rgba(16, 28, 58, 0.92);
-      border: 1px solid var(--saber-gold-line);
+      display: none; flex-direction: column; gap: 4px;
+      padding: 5px 6px; border-radius: 6px;
+      background: rgba(16, 28, 58, 0.94); border: 1px solid var(--saber-gold-line);
     }
     .quick-add.open { display: flex; }
     .quick-add input {
-      width: 100%; padding: 5px 7px; border-radius: 6px;
+      width: 100%; padding: 3px 6px; border-radius: 5px;
       border: 1px solid rgba(96, 165, 250, 0.25); background: #0a1224;
-      color: var(--saber-ivory); font-size: 11.5px; outline: none;
+      color: var(--saber-ivory); font-size: 11px; outline: none;
     }
-    .quick-add input:focus { border-color: var(--saber-gold); }
-    .qa-row { display: flex; gap: 5px; align-items: center; font-size: 11px; }
+    .qa-row { display: flex; gap: 4px; align-items: center; font-size: 10px; }
 
-    .ev-card {
-      background: linear-gradient(135deg, rgba(21, 36, 74, 0.72), rgba(14, 24, 50, 0.78));
-      border: 1px solid rgba(96, 165, 250, 0.16);
-      border-left: 3px solid var(--saber-gold);
-      border-radius: 8px; padding: 6px 8px;
-      display: flex; flex-direction: column; gap: 3px;
+    .ev-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 5px;
+      padding: 4px 6px; border-radius: 6px;
+      background: rgba(20, 35, 72, 0.72);
+      border: 1px solid rgba(96, 165, 250, 0.14);
+      border-left: 2.5px solid var(--saber-gold);
+      font-size: 11px;
     }
-    .ev-card.overdue { border-left-color: #ef4444; background: rgba(127, 29, 29, 0.25); }
-    .ev-card.critical { border-left-color: #fb7185; }
-    .ev-card.soon { border-left-color: var(--saber-gold-bright); }
-    .ev-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-    .ev-check { display: flex; align-items: center; gap: 6px; min-width: 0; cursor: pointer; }
-    .ev-check input { accent-color: var(--saber-gold); margin: 0; cursor: pointer; }
-    .ev-title { font-size: 12px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .ev-sub { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 10.5px; color: var(--saber-muted); }
+    .ev-row.overdue { border-left-color: #ef4444; background: rgba(127, 29, 29, 0.28); }
+    .ev-row.critical { border-left-color: #fb7185; }
+    .ev-left { display: flex; align-items: center; gap: 5px; min-width: 0; flex: 1; }
+    .ev-left input { width: 12px; height: 12px; accent-color: var(--saber-gold); margin: 0; cursor: pointer; flex-shrink: 0; }
+    .ev-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ev-right { display: flex; align-items: center; gap: 4px; flex-shrink: 0; font-size: 10px; }
+    .ev-dt { font-family: monospace; color: var(--saber-muted); }
 
     /* Single Note Mode */
     .hero-ddl {
-      border-radius: 9px; padding: 8px 10px;
-      background: linear-gradient(135deg, rgba(30, 58, 138, 0.45), rgba(15, 23, 42, 0.65));
-      border: 1px solid var(--saber-gold-line);
-      display: flex; align-items: center; justify-content: space-between; gap: 8px;
-    }
-    .hero-cd { font-size: 16px; font-weight: 800; color: var(--saber-gold-bright); }
-    .ms-mini {
+      border-radius: 7px; padding: 6px 8px;
+      background: rgba(30, 58, 138, 0.4); border: 1px solid var(--saber-gold-line);
       display: flex; align-items: center; justify-content: space-between; gap: 6px;
-      padding: 5px 8px; border-radius: 7px; background: rgba(21, 36, 74, 0.55);
-      border: 1px solid rgba(96, 165, 250, 0.12); font-size: 11.5px;
     }
-    .ms-mini.done { opacity: .48; text-decoration: line-through; }
     .memo-area {
-      width: 100%; flex: 1; min-height: 92px; resize: none;
+      width: 100%; flex: 1; min-height: 76px; resize: none;
       background: rgba(8, 14, 30, 0.72); border: 1px solid rgba(232, 190, 90, 0.22);
-      border-radius: 8px; padding: 8px 9px; color: var(--saber-ivory);
-      font-family: inherit; font-size: 12px; line-height: 1.55; outline: none;
+      border-radius: 7px; padding: 6px 7px; color: var(--saber-ivory);
+      font-family: inherit; font-size: 11.5px; line-height: 1.5; outline: none;
     }
-    .memo-area:focus { border-color: var(--saber-gold); }
-    .todo-item {
-      display: flex; align-items: flex-start; gap: 6px; padding: 2px 0;
-      font-size: 11.5px; line-height: 1.4; cursor: pointer;
-    }
-    .todo-item input { margin-top: 2px; accent-color: var(--saber-gold); }
-    .todo-item.done span { text-decoration: line-through; opacity: .5; }
-
-    .footer {
-      height: 26px; flex-shrink: 0;
-      display: flex; align-items: center; justify-content: space-between; gap: 6px;
-      padding: 0 10px; font-size: 10px; color: var(--saber-muted);
-      border-top: 1px solid rgba(232, 190, 90, 0.16);
-      background: rgba(7, 12, 26, 0.8);
-    }
-    .saber-motto { color: rgba(232, 190, 90, 0.75); letter-spacing: 0.6px; font-weight: 600; }
   </style>
 </head>
 <body>
   <div class="shell" id="shell">
-    <div class="header" id="dragHeader" title="拖动移动 · 双击折叠/展开">
+    <div class="header" id="dragHeader" title="拖动移动 · 双击折叠成迷你条">
       <div class="h-left">
         <span class="crest" aria-hidden="true">
-          <!-- Minimalist Saber Excalibur / Royal Crown Crest -->
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 2v17" />
             <path d="M12 2l2.2 3.2L12 7.2 9.8 5.2 12 2z" fill="currentColor" stroke="none" />
-            <path d="M7 15h10" />
-            <path d="M9.5 19h5" />
-            <path d="M5 10l3 2M19 10l-3 2" opacity="0.7" />
+            <path d="M7 15h10M9.5 19h5" />
           </svg>
         </span>
-        <span class="h-title" id="hTitle">SABER · 排期日历</span>
+        <span class="h-clock" id="hClock"><span id="liveHM">--:--</span><span class="h-clock-s" id="liveS">:--</span></span>
+        <span class="h-date-mini" id="liveMiniDate"></span>
         <span class="h-badge" id="hBadge" style="display:none;"></span>
       </div>
       <div class="h-btns">
-        <button class="icon-btn" id="layerBtn" title="切换层级：置顶 / 贴桌面底层 / 普通">📌</button>
-        <button class="icon-btn" id="opacityBtn" title="调节透明度">◐</button>
+        <button class="icon-btn" id="layerBtn" title="置顶 / 贴桌面底层 / 普通">📌</button>
+        <button class="icon-btn" id="opacityBtn" title="透明度">◐</button>
         <button class="icon-btn" id="collapseBtn" title="折叠 / 展开">▾</button>
         <button class="icon-btn" id="lockBtn" title="锁定位置">🔓</button>
-        <button class="icon-btn" id="openMainBtn" title="打开完整排期面板">↗</button>
-        <button class="icon-btn" id="closeBtn" title="收起桌面日历">✕</button>
+        <button class="icon-btn" id="openMainBtn" title="主面板">↗</button>
+        <button class="icon-btn" id="closeBtn" title="收起">✕</button>
       </div>
     </div>
 
     <div class="opacity-pop" id="opacityPop">
-      <span>透明度</span>
+      <span>透明</span>
       <input type="range" id="opacitySlider" min="45" max="100" value="96" />
       <span id="opacityVal">96%</span>
     </div>
 
-    <div id="clockSection"></div>
     <div id="calendarSection"></div>
     <div class="body" id="body"></div>
-    <div class="footer" id="footer"></div>
   </div>
 
   <script>
@@ -332,28 +246,19 @@
 
     let widget = window.LiteAir.widget || {
       widgetId: "sticky-ddl-board",
-      alwaysOnTop: true,
-      desktopLayer: false,
-      opacity: 0.96,
-      collapsed: false,
-      locked: false,
+      alwaysOnTop: true, desktopLayer: false, opacity: 0.96, collapsed: false, locked: false,
       payload: { mode: "board" }
     };
     let state = { version: 1, notes: [] };
     const initNow = new Date();
     let viewYear = initNow.getFullYear();
-    let viewMonth = initNow.getMonth(); // 0..11
-    let selectedDateKey = ""; // "" means show all upcoming, "YYYY-MM-DD" means filter that day
+    let viewMonth = initNow.getMonth();
+    let selectedDateKey = "";
     let quickAddOpen = false;
-    let editingMemo = false;
 
-    function esc(s) {
-      return String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c]));
-    }
+    function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c])); }
     function pad2(n) { return String(n).padStart(2, "0"); }
-    function dateKeyFromDate(d) {
-      return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
-    }
+    function dateKeyFromDate(d) { return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; }
     function computeDueMs(dueDate, dueTime, isAoe) {
       if (!dueDate) return 0;
       const [y, m, d] = dueDate.split("-").map(Number);
@@ -363,28 +268,27 @@
         ? Date.UTC(y, m - 1, d, hh || 0, mm || 0, 0, 0) + 12 * 3600_000
         : new Date(y, m - 1, d, hh || 0, mm || 0, 0, 0).getTime();
     }
+    function fmtMD(ms) {
+      if (!ms) return "";
+      const d = new Date(ms);
+      return `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+    }
     function fmtShortDt(ms) {
       if (!ms) return "";
       const d = new Date(ms);
       return `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
-    }
-    function fmtTimeOnly(ms) {
-      if (!ms) return "";
-      const d = new Date(ms);
-      return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
     }
     function fmtCountdown(dueMs) {
       if (!dueMs) return { text: "未设", tone: "calm" };
       const diff = dueMs - Date.now();
       const abs = Math.abs(diff);
       const mins = Math.floor(abs / 60_000), hrs = Math.floor(mins / 60), days = Math.floor(hrs / 24);
-      if (diff < 0) return { text: days >= 1 ? `逾期${days}天` : `逾期${Math.max(1, hrs)}时`, tone: "overdue" };
-      if (hrs < 48) return { text: hrs >= 1 ? `剩${hrs}时${mins % 60}分` : `剩${Math.max(1, mins)}分`, tone: "critical" };
-      if (days <= 7) return { text: `剩${days}天${hrs % 24}时`, tone: "soon" };
-      return { text: `剩${days}天`, tone: "calm" };
+      if (diff < 0) return { text: days >= 1 ? `逾期${days}天` : `逾期${Math.max(1, hrs)}h`, tone: "overdue" };
+      if (hrs < 48) return { text: hrs >= 1 ? `${hrs}h${mins % 60}m` : `${Math.max(1, mins)}m`, tone: "critical" };
+      if (days <= 7) return { text: `${days}天${hrs % 24}h`, tone: "soon" };
+      return { text: `${days}天`, tone: "calm" };
     }
 
-    // Collect all scheduled events (paper milestones + dated sticky notes) into unified calendar entries
     function collectAllEvents() {
       const events = [];
       for (const n of state.notes) {
@@ -392,35 +296,25 @@
           for (const m of (n.milestones || [])) {
             if (!m.dueDate) continue;
             const dueMs = computeDueMs(m.dueDate, m.dueTime, m.isAoe);
-            const localDateKey = dueMs ? dateKeyFromDate(new Date(dueMs)) : m.dueDate;
+            const dateKey = dueMs ? dateKeyFromDate(new Date(dueMs)) : m.dueDate;
             events.push({
-              kind: "paper",
-              id: `${n.id}::${m.id}`,
-              note: n,
-              ms: m,
+              kind: "paper", note: n, ms: m,
               title: n.venue ? `[${n.venue}] ${n.title}` : n.title,
               shortTag: n.venue || n.title,
-              sub: m.label,
-              dueMs,
-              dateKey: localDateKey,
-              isAoe: Boolean(m.isAoe),
-              done: Boolean(m.done)
+              sub: m.label, dueMs, dateKey, isAoe: Boolean(m.isAoe), done: Boolean(m.done)
             });
           }
         } else if (n.kind === "note") {
           const dueMs = n.remindAt ? new Date(n.remindAt).getTime() : 0;
           const valid = Number.isFinite(dueMs) && dueMs > 0;
           events.push({
-            kind: "note",
-            id: n.id,
-            note: n,
+            kind: "note", note: n,
             title: n.title || "便利贴",
             shortTag: n.title || "便签",
-            sub: (n.memo || "").split("\n")[0] || "自由便利贴",
+            sub: (n.memo || "").split("\n")[0] || "",
             dueMs: valid ? dueMs : 0,
             dateKey: valid ? dateKeyFromDate(new Date(dueMs)) : "",
-            isAoe: false,
-            done: false
+            isAoe: false, done: false
           });
         }
       }
@@ -434,14 +328,14 @@
       return events;
     }
 
-    function updateLiveClockDom() {
+    function updateClock() {
       const now = new Date();
-      const tEl = document.getElementById("liveClockHM");
-      const sEl = document.getElementById("liveClockS");
-      const dEl = document.getElementById("liveClockDate");
-      if (tEl) tEl.textContent = `${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
-      if (sEl) sEl.textContent = `:${pad2(now.getSeconds())}`;
-      if (dEl) dEl.textContent = `${now.getFullYear()}年${now.getMonth() + 1}月${now.getDate()}日 · 星期${WEEKDAYS[now.getDay()]}`;
+      const hm = document.getElementById("liveHM");
+      const s = document.getElementById("liveS");
+      const d = document.getElementById("liveMiniDate");
+      if (hm) hm.textContent = `${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
+      if (s) s.textContent = `:${pad2(now.getSeconds())}`;
+      if (d) d.textContent = `${now.getMonth() + 1}/${now.getDate()} 周${WEEKDAYS[now.getDay()]}`;
     }
 
     async function loadData() {
@@ -462,19 +356,9 @@
 
     function syncChrome() {
       const layerBtn = document.getElementById("layerBtn");
-      if (widget.desktopLayer) {
-        layerBtn.textContent = "🖥";
-        layerBtn.title = "当前：贴桌面底层（点击切换为窗口置顶）";
-        layerBtn.classList.add("on");
-      } else if (widget.alwaysOnTop) {
-        layerBtn.textContent = "📌";
-        layerBtn.title = "当前：始终置顶（点击切换为贴桌面底层）";
-        layerBtn.classList.add("on");
-      } else {
-        layerBtn.textContent = "⬜";
-        layerBtn.title = "当前：普通窗口（点击切换为始终置顶）";
-        layerBtn.classList.remove("on");
-      }
+      if (widget.desktopLayer) { layerBtn.textContent = "🖥"; layerBtn.classList.add("on"); }
+      else if (widget.alwaysOnTop) { layerBtn.textContent = "📌"; layerBtn.classList.add("on"); }
+      else { layerBtn.textContent = "⬜"; layerBtn.classList.remove("on"); }
 
       const lockBtn = document.getElementById("lockBtn");
       lockBtn.textContent = widget.locked ? "🔒" : "🔓";
@@ -484,10 +368,8 @@
       const colBtn = document.getElementById("collapseBtn");
       colBtn.textContent = widget.collapsed ? "▸" : "▾";
       const hideBody = Boolean(widget.collapsed);
-      document.getElementById("clockSection").style.display = hideBody ? "none" : "block";
       document.getElementById("calendarSection").style.display = hideBody ? "none" : "block";
       document.getElementById("body").style.display = hideBody ? "none" : "flex";
-      document.getElementById("footer").style.display = hideBody ? "none" : "flex";
       if (hideBody) document.getElementById("opacityPop").classList.remove("open");
 
       const pct = Math.round((widget.opacity || 0.96) * 100);
@@ -496,14 +378,13 @@
     }
 
     function renderCalendarBoard() {
-      document.getElementById("hTitle").textContent = "SABER · 论文排期日历";
       const allEvents = collectAllEvents();
       const upcoming = allEvents.filter(e => !e.done && e.dueMs > 0);
       const next = upcoming[0] || null;
       const nextCd = next ? fmtCountdown(next.dueMs) : null;
 
       const badge = document.getElementById("hBadge");
-      if (next && nextCd) {
+      if (next && nextCd && widget.collapsed) {
         badge.style.display = "inline-block";
         badge.className = `h-badge ${nextCd.tone}`;
         badge.textContent = `${next.shortTag} ${nextCd.text}`;
@@ -511,23 +392,6 @@
         badge.style.display = "none";
       }
 
-      // 1. Live Clock Hero
-      document.getElementById("clockSection").innerHTML = `
-        <div class="clock-hero">
-          <div>
-            <div class="clock-time"><span id="liveClockHM">--:--</span><span class="clock-sec" id="liveClockS">:--</span></div>
-            <div class="clock-date" id="liveClockDate"></div>
-          </div>
-          <div class="next-box" title="${next ? esc(next.title + " · " + fmtShortDt(next.dueMs)) : "暂无即将截稿的日程"}">
-            <div class="next-k">⚔ 最近截稿</div>
-            <div class="next-v">${next ? esc(next.title) : "暂无排期"}</div>
-            <div class="next-cd ${nextCd ? nextCd.tone : ""}">${next ? `${nextCd.text} · ${fmtShortDt(next.dueMs)}` : "点击下方日期 + 添加"}</div>
-          </div>
-        </div>
-      `;
-      updateLiveClockDom();
-
-      // 2. Build Month Grid (Mon..Sun)
       const byDay = new Map();
       for (const ev of allEvents) {
         if (!ev.dateKey || ev.done) continue;
@@ -536,43 +400,44 @@
       }
 
       const firstOfMonth = new Date(viewYear, viewMonth, 1);
-      const firstDowMon = (firstOfMonth.getDay() + 6) % 7; // 0 = Mon .. 6 = Sun
+      const firstDowMon = (firstOfMonth.getDay() + 6) % 7;
       const startDate = new Date(viewYear, viewMonth, 1 - firstDowMon);
       const todayKey = dateKeyFromDate(new Date());
 
+      // Dynamic 5 or 6 weeks so we don't waste an empty bottom row!
+      const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+      const totalCells = firstDowMon + daysInMonth > 35 ? 42 : 35;
+
       const cells = [];
-      for (let i = 0; i < 42; i++) {
+      for (let i = 0; i < totalCells; i++) {
         const d = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate() + i);
         const key = dateKeyFromDate(d);
         const isOther = d.getMonth() !== viewMonth;
         const isToday = key === todayKey;
         const isSel = key === selectedDateKey;
         const dayEvs = byDay.get(key) || [];
-        let evHtml = "";
-        if (dayEvs.length > 0) {
-          const firstEv = dayEvs[0];
-          const cd = fmtCountdown(firstEv.dueMs);
-          const tagCls = cd.tone === "overdue" ? "overdue" : (cd.tone === "critical" || cd.tone === "soon") ? "soon" : firstEv.kind === "note" ? "note" : "";
-          evHtml = `<div class="cal-ev-tag ${tagCls}" title="${esc(dayEvs.map(e => e.title).join("\n"))}">${esc(firstEv.shortTag)}</div>`;
-          if (dayEvs.length > 1) {
-            evHtml += `<div class="cal-dots">${dayEvs.slice(0, 3).map(e => `<span class="cal-dot ${e.dueMs < Date.now() ? "red" : e.kind === "paper" ? "" : "blue"}"></span>`).join("")}</div>`;
-          }
-        }
-        cells.push(`<div class="cal-cell ${isOther ? "other" : ""} ${isToday ? "today" : ""} ${isSel ? "selected" : ""}" data-cal-day="${key}">
+        const hasOverdue = dayEvs.some(e => e.dueMs > 0 && e.dueMs < Date.now());
+        const tip = dayEvs.length
+          ? `${key}\n` + dayEvs.map(e => `• ${e.title}${e.dueMs ? ` (${fmtShortDt(e.dueMs)})` : ""}`).join("\n")
+          : key;
+        const dots = dayEvs.length
+          ? `<div class="cal-dots">${dayEvs.slice(0, 3).map(e => `<span class="cal-dot ${e.dueMs < Date.now() ? "red" : e.kind === "paper" ? "" : "blue"}"></span>`).join("")}</div>`
+          : "";
+        cells.push(`<div class="cal-cell ${isOther ? "other" : ""} ${dayEvs.length ? (hasOverdue ? "has-overdue" : "has-ev") : ""} ${isToday ? "today" : ""} ${isSel ? "selected" : ""}" data-cal-day="${key}" title="${esc(tip)}">
           <span class="cal-day-num">${d.getDate()}</span>
-          ${evHtml}
+          ${dots}
         </div>`);
       }
 
       document.getElementById("calendarSection").innerHTML = `
         <div class="cal-wrap">
           <div class="cal-nav">
-            <div class="cal-month"><span class="yr">${viewYear}年</span><span>${viewMonth + 1}月</span></div>
+            <div class="cal-month"><span class="yr">${viewYear}</span>${viewMonth + 1}月</div>
             <div class="nav-group">
-              <button class="mini-btn" id="prevMonthBtn" title="上个月">‹</button>
-              <button class="mini-btn" id="todayBtn">今天</button>
-              <button class="mini-btn" id="nextMonthBtn" title="下个月">›</button>
-              <button class="mini-btn gold" id="toggleQuickAddBtn" title="快速记一条DDL或提醒">+ 速记</button>
+              <button class="mini-btn" id="prevMonthBtn">‹</button>
+              <button class="mini-btn" id="todayBtn">今</button>
+              <button class="mini-btn" id="nextMonthBtn">›</button>
+              <button class="mini-btn gold" id="toggleQuickAddBtn">+速记</button>
             </div>
           </div>
           <div class="cal-weekdays">${CAL_HEADERS.map(w => `<span>${w}</span>`).join("")}</div>
@@ -580,123 +445,66 @@
         </div>
       `;
 
-      // 3. Agenda list below calendar
-      const shownEvents = selectedDateKey
+      const shown = selectedDateKey
         ? allEvents.filter(e => e.dateKey === selectedDateKey)
         : allEvents.filter(e => !e.done);
-
       const defaultQaDate = selectedDateKey || todayKey;
-      const agendaLabel = selectedDateKey
-        ? `${selectedDateKey} 日程 (${shownEvents.length})`
-        : `全部待办排期 (${shownEvents.length})`;
 
       const body = document.getElementById("body");
       body.innerHTML = `
         <div class="agenda-head">
-          <span>✦ ${agendaLabel}</span>
-          ${selectedDateKey ? `<button class="mini-btn" id="clearDayFilterBtn">显示全部</button>` : ""}
+          <span>✦ ${selectedDateKey ? selectedDateKey.slice(5) : "近期排期"} (${shown.length})</span>
+          ${selectedDateKey ? `<button class="mini-btn" id="clearDayFilterBtn">全部</button>` : ""}
         </div>
 
         <div class="quick-add ${quickAddOpen ? "open" : ""}" id="quickAddBox">
-          <input id="qaTitle" placeholder="论文/日程名，如：ACL 摘要截稿 / 组会汇报" />
+          <input id="qaTitle" placeholder="日程/论文名，如：ACL截稿" />
           <div class="qa-row">
-            <input type="date" id="qaDate" value="${esc(defaultQaDate)}" style="flex:1.2;" />
+            <input type="date" id="qaDate" value="${esc(defaultQaDate)}" style="flex:1.25;" />
             <input type="time" id="qaTime" value="23:59" style="flex:0.85;" />
-            <label style="display:inline-flex;align-items:center;gap:3px;color:var(--saber-gold-bright);white-space:nowrap;cursor:pointer;">
-              <input type="checkbox" id="qaAoe" style="width:auto;accent-color:var(--saber-gold);" /> AoE
+            <label style="display:inline-flex;align-items:center;gap:2px;color:var(--saber-gold-bright);cursor:pointer;">
+              <input type="checkbox" id="qaAoe" style="width:auto;accent-color:var(--saber-gold);" />AoE
             </label>
-            <button class="mini-btn gold" id="qaSaveBtn">保存</button>
+            <button class="mini-btn gold" id="qaSaveBtn">存</button>
           </div>
         </div>
 
-        ${shownEvents.length ? shownEvents.map(ev => {
+        ${shown.length ? shown.map(ev => {
           const cd = ev.dueMs ? fmtCountdown(ev.dueMs) : null;
           if (ev.kind === "paper") {
-            return `<div class="ev-card ${ev.done ? "" : (cd?.tone || "")}" style="${ev.done ? "opacity:.48;" : ""}">
-              <div class="ev-top">
-                <label class="ev-check">
-                  <input type="checkbox" data-done-ms="${ev.note.id}::${ev.ms.id}" ${ev.done ? "checked" : ""} />
-                  <span class="ev-title" style="${ev.done ? "text-decoration:line-through;" : ""}">${esc(ev.title)}</span>
-                </label>
-                ${cd && !ev.done ? `<span class="h-badge ${cd.tone}">${cd.text}</span>` : `<span class="h-badge">已完成</span>`}
-              </div>
-              <div class="ev-sub">
-                <span>${esc(ev.sub)}</span>
-                <span style="font-family:monospace;">${fmtShortDt(ev.dueMs)}${ev.isAoe ? " AoE" : ""}</span>
+            return `<div class="ev-row ${ev.done ? "" : (cd?.tone || "")}" style="${ev.done ? "opacity:.45;" : ""}" title="${esc(ev.title + " · " + ev.sub + (ev.dueMs ? " · " + fmtShortDt(ev.dueMs) : ""))}">
+              <label class="ev-left" style="cursor:pointer;">
+                <input type="checkbox" data-done-ms="${ev.note.id}::${ev.ms.id}" ${ev.done ? "checked" : ""} />
+                <span class="ev-name" style="${ev.done ? "text-decoration:line-through;" : ""}">${esc(ev.title)}</span>
+              </label>
+              <div class="ev-right">
+                <span class="ev-dt">${fmtMD(ev.dueMs)}</span>
+                ${cd && !ev.done ? `<span class="h-badge ${cd.tone}">${cd.text}</span>` : ""}
               </div>
             </div>`;
           } else {
-            const lines = String(ev.note.memo || "").split("\n");
-            const todoHtml = lines.map((line, idx) => {
-              const m = line.match(/^\s*-\s*\[([ xX])\]\s*(.*)$/);
-              if (m) {
-                const done = m[1].toLowerCase() === "x";
-                return `<label class="todo-item ${done ? "done" : ""}">
-                  <input type="checkbox" data-board-todo="${ev.note.id}::${idx}" ${done ? "checked" : ""} />
-                  <span>${esc(m[2])}</span>
-                </label>`;
-              }
-              return line.trim() ? `<div style="font-size:11px;color:#cbd5e1;">${esc(line)}</div>` : "";
-            }).join("");
-            return `<div class="ev-card ${cd ? cd.tone : ""}">
-              <div class="ev-top">
-                <span class="ev-title">📌 ${esc(ev.title)}</span>
+            return `<div class="ev-row ${cd ? cd.tone : ""}" title="${esc(ev.title + "\n" + (ev.note.memo || ""))}">
+              <div class="ev-left">
+                <span class="ev-name">📌 ${esc(ev.title)}</span>
+              </div>
+              <div class="ev-right">
+                ${ev.dueMs ? `<span class="ev-dt">${fmtMD(ev.dueMs)}</span>` : ""}
                 ${cd ? `<span class="h-badge ${cd.tone}">${cd.text}</span>` : ""}
               </div>
-              ${ev.dueMs ? `<div class="ev-sub"><span>🔔 定时提醒</span><span style="font-family:monospace;">${fmtShortDt(ev.dueMs)}</span></div>` : ""}
-              ${todoHtml}
             </div>`;
           }
-        }).join("") : `<div style="text-align:center;padding:18px 8px;font-size:11.5px;color:var(--saber-muted);">
-          ${selectedDateKey ? `${selectedDateKey} 暂无排期，点「+ 速记」添加` : "暂无待办排期，点击「+ 速记」快速记录论文截稿"}
-        </div>`}
+        }).join("") : `<div style="text-align:center;padding:10px 4px;font-size:10.5px;color:var(--saber-muted);">暂无排期 · 双击日期速记</div>`}
       `;
 
-      document.getElementById("footer").innerHTML = `
-        <span class="saber-motto">EXCALIBUR · 骑士王排期日历</span>
-        <span>双击顶栏折叠</span>
-      `;
-
-      // Wire calendar & agenda events
-      document.getElementById("prevMonthBtn").onclick = () => {
-        viewMonth--;
-        if (viewMonth < 0) { viewMonth = 11; viewYear--; }
-        render();
-      };
-      document.getElementById("nextMonthBtn").onclick = () => {
-        viewMonth++;
-        if (viewMonth > 11) { viewMonth = 0; viewYear++; }
-        render();
-      };
-      document.getElementById("todayBtn").onclick = () => {
-        const now = new Date();
-        viewYear = now.getFullYear();
-        viewMonth = now.getMonth();
-        selectedDateKey = "";
-        render();
-      };
-      document.getElementById("toggleQuickAddBtn").onclick = () => {
-        quickAddOpen = !quickAddOpen;
-        render();
-        if (quickAddOpen) document.getElementById("qaTitle")?.focus();
-      };
-      document.getElementById("clearDayFilterBtn")?.addEventListener("click", () => {
-        selectedDateKey = "";
-        render();
-      });
+      document.getElementById("prevMonthBtn").onclick = () => { viewMonth--; if (viewMonth < 0) { viewMonth = 11; viewYear--; } render(); };
+      document.getElementById("nextMonthBtn").onclick = () => { viewMonth++; if (viewMonth > 11) { viewMonth = 0; viewYear++; } render(); };
+      document.getElementById("todayBtn").onclick = () => { const n = new Date(); viewYear = n.getFullYear(); viewMonth = n.getMonth(); selectedDateKey = ""; render(); };
+      document.getElementById("toggleQuickAddBtn").onclick = () => { quickAddOpen = !quickAddOpen; render(); if (quickAddOpen) document.getElementById("qaTitle")?.focus(); };
+      document.getElementById("clearDayFilterBtn")?.addEventListener("click", () => { selectedDateKey = ""; render(); });
 
       document.querySelectorAll("[data-cal-day]").forEach(cell => {
-        cell.onclick = () => {
-          const k = cell.dataset.calDay;
-          selectedDateKey = selectedDateKey === k ? "" : k;
-          render();
-        };
-        cell.ondblclick = () => {
-          selectedDateKey = cell.dataset.calDay;
-          quickAddOpen = true;
-          render();
-          document.getElementById("qaTitle")?.focus();
-        };
+        cell.onclick = () => { const k = cell.dataset.calDay; selectedDateKey = selectedDateKey === k ? "" : k; render(); };
+        cell.ondblclick = () => { selectedDateKey = cell.dataset.calDay; quickAddOpen = true; render(); document.getElementById("qaTitle")?.focus(); };
       });
 
       document.getElementById("qaSaveBtn")?.addEventListener("click", async () => {
@@ -704,54 +512,28 @@
         const dueDate = document.getElementById("qaDate")?.value;
         const dueTime = document.getElementById("qaTime")?.value || "23:59";
         const isAoe = Boolean(document.getElementById("qaAoe")?.checked);
-        if (!title || !dueDate) {
-          window.LiteAir.ui.toast("请输入日程名称和日期");
-          return;
-        }
-        const nid = `paper_${Date.now().toString(36)}`;
-        const mid = `ms_${Date.now().toString(36)}`;
+        if (!title || !dueDate) { window.LiteAir.ui.toast("请填写名称和日期"); return; }
+        const nid = `paper_${Date.now().toString(36)}`, mid = `ms_${Date.now().toString(36)}`;
         const dueMs = computeDueMs(dueDate, dueTime, isAoe);
         state.notes.unshift({
-          id: nid,
-          kind: "paper",
-          title,
-          venue: "",
-          stage: "writing",
-          color: "blue",
-          memo: "",
-          milestones: [{
-            id: mid,
-            label: "截稿 DDL",
-            dueDate,
-            dueTime,
-            isAoe,
-            done: false,
-            remindOffsets: ["3d", "1d", "2h"],
-            playSound: true
-          }],
-          createdAt: Date.now(),
-          updatedAt: Date.now()
+          id: nid, kind: "paper", title, venue: "", stage: "writing", color: "blue", memo: "",
+          milestones: [{ id: mid, label: "截稿 DDL", dueDate, dueTime, isAoe, done: false, remindOffsets: ["3d", "1d", "2h"], playSound: true }],
+          createdAt: Date.now(), updatedAt: Date.now()
         });
         quickAddOpen = false;
         await saveData();
-        // Register 3d / 1d / 2h background reminders immediately
         const now = Date.now();
         for (const [k, before, lbl, prio] of [["3d", 3*86400_000, "提前3天", "normal"], ["1d", 86400_000, "提前1天", "urgent"], ["2h", 7200_000, "提前2小时", "critical"]]) {
           const fireMs = dueMs - before;
           if (fireMs > now - 3600_000) {
             await window.LiteAir.reminders.upsert({
-              id: `${nid}::${mid}::${k}`,
-              noteId: nid,
-              title,
+              id: `${nid}::${mid}::${k}`, noteId: nid, title,
               body: `截稿 DDL · ${lbl} (${fmtShortDt(dueMs)}${isAoe ? " AoE" : ""})`,
-              dueAtMs: dueMs,
-              fireAtMs: fireMs,
-              priority: prio,
-              playSound: true
+              dueAtMs: dueMs, fireAtMs: fireMs, priority: prio, playSound: true
             }).catch(() => {});
           }
         }
-        window.LiteAir.ui.toast(`已添加到 ${dueDate} 并开启提醒`);
+        window.LiteAir.ui.toast(`已添加到 ${dueDate}`);
       });
 
       body.querySelectorAll("[data-done-ms]").forEach(cb => {
@@ -760,99 +542,60 @@
           const n = state.notes.find(x => x.id === nid);
           const m = n?.milestones?.find(x => x.id === mid);
           if (!m) return;
-          m.done = cb.checked;
-          n.updatedAt = Date.now();
+          m.done = cb.checked; n.updatedAt = Date.now();
           await saveData();
-        };
-      });
-      body.querySelectorAll("[data-board-todo]").forEach(cb => {
-        cb.onchange = async () => {
-          const [nid, idxStr] = cb.dataset.boardTodo.split("::");
-          const n = state.notes.find(x => x.id === nid);
-          if (!n) return;
-          const idx = Number(idxStr);
-          const ls = String(n.memo || "").split("\n");
-          if (ls[idx] !== undefined) {
-            ls[idx] = ls[idx].replace(/\[([ xX])\]/, cb.checked ? "[x]" : "[ ]");
-            n.memo = ls.join("\n");
-            n.updatedAt = Date.now();
-            await saveData();
-          }
         };
       });
     }
 
     function renderSingleNote(noteId) {
-      document.getElementById("clockSection").innerHTML = "";
       document.getElementById("calendarSection").innerHTML = "";
       const note = state.notes.find(n => n.id === noteId);
       const body = document.getElementById("body");
       const badge = document.getElementById("hBadge");
       if (!note) {
-        document.getElementById("hTitle").textContent = "便签已删除";
         badge.style.display = "none";
-        body.innerHTML = `<div style="text-align:center;padding:24px;font-size:12px;color:var(--saber-muted);">该便签已被删除</div>`;
+        body.innerHTML = `<div style="text-align:center;padding:18px;font-size:11px;color:var(--saber-muted);">该便签已删除</div>`;
         return;
       }
-      document.getElementById("hTitle").textContent = note.title || "SABER 便签";
+      document.getElementById("liveMiniDate").textContent = note.title || "便签";
 
       if (note.kind === "paper") {
         const upcoming = (note.milestones || []).filter(m => !m.done && m.dueDate)
           .sort((a, b) => computeDueMs(a.dueDate, a.dueTime, a.isAoe) - computeDueMs(b.dueDate, b.dueTime, b.isAoe));
         const next = upcoming[0];
         const nextCd = next ? fmtCountdown(computeDueMs(next.dueDate, next.dueTime, next.isAoe)) : null;
-        if (nextCd) {
-          badge.style.display = "inline-block";
-          badge.className = `h-badge ${nextCd.tone}`;
-          badge.textContent = nextCd.text;
-        } else badge.style.display = "none";
+        badge.style.display = nextCd ? "inline-block" : "none";
+        if (nextCd) { badge.className = `h-badge ${nextCd.tone}`; badge.textContent = nextCd.text; }
 
         body.innerHTML = `
-          ${next ? `<div class="hero-ddl">
-            <div style="min-width:0;">
-              <div style="font-size:10.5px;color:var(--saber-gold);">${esc(note.venue || "下一截稿")} · ${esc(next.label)}</div>
-              <div style="font-size:11px;font-family:monospace;margin-top:2px;">本地 ${fmtShortDt(computeDueMs(next.dueDate, next.dueTime, next.isAoe))}${next.isAoe ? " (AoE)" : ""}</div>
-            </div>
-            <div class="hero-cd">${nextCd.text}</div>
-          </div>` : ""}
           ${(note.milestones || []).map(m => {
             const dueMs = computeDueMs(m.dueDate, m.dueTime, m.isAoe);
-            const cd = m.done ? { text: "已完成" } : fmtCountdown(dueMs);
-            return `<label class="ms-mini ${m.done ? "done" : ""}" style="cursor:pointer;">
-              <span style="display:flex;align-items:center;gap:6px;min-width:0;">
-                <input type="checkbox" data-single-ms="${m.id}" ${m.done ? "checked" : ""} style="accent-color:var(--saber-gold);" />
-                <span>${esc(m.label)}</span>
-              </span>
-              <span style="font-family:monospace;font-size:10.5px;color:var(--saber-gold-bright);">${cd.text}</span>
-            </label>`;
+            const cd = m.done ? { text: "✓", tone: "" } : fmtCountdown(dueMs);
+            return `<div class="ev-row ${m.done ? "" : cd.tone}" style="${m.done ? "opacity:.48;" : ""}">
+              <label class="ev-left" style="cursor:pointer;">
+                <input type="checkbox" data-single-ms="${m.id}" ${m.done ? "checked" : ""} />
+                <span class="ev-name">${esc(m.label)}</span>
+              </label>
+              <span class="ev-dt">${m.done ? "完成" : cd.text}</span>
+            </div>`;
           }).join("")}
-          <textarea class="memo-area" id="inlineMemo" placeholder="记录实验进度 / 审稿意见...">${esc(note.memo || "")}</textarea>
+          <textarea class="memo-area" id="inlineMemo" placeholder="备注 / 待办...">${esc(note.memo || "")}</textarea>
         `;
         body.querySelectorAll("[data-single-ms]").forEach(cb => {
           cb.onchange = async () => {
             const m = note.milestones.find(x => x.id === cb.dataset.singleMs);
             if (!m) return;
-            m.done = cb.checked;
-            note.updatedAt = Date.now();
+            m.done = cb.checked; note.updatedAt = Date.now();
             await saveData();
           };
         });
       } else {
         const dueMs = note.remindAt ? new Date(note.remindAt).getTime() : 0;
         const cd = dueMs > 0 ? fmtCountdown(dueMs) : null;
-        if (cd) {
-          badge.style.display = "inline-block";
-          badge.className = `h-badge ${cd.tone}`;
-          badge.textContent = cd.text;
-        } else badge.style.display = "none";
-
-        body.innerHTML = `
-          ${dueMs > 0 ? `<div class="hero-ddl">
-            <div><div style="font-size:10px;color:var(--saber-gold);">🔔 定时提醒</div><div style="font-size:11px;font-family:monospace;">${fmtShortDt(dueMs)}</div></div>
-            <div class="hero-cd">${cd.text}</div>
-          </div>` : ""}
-          <textarea class="memo-area" id="inlineMemo" placeholder="随手记点什么（- [ ] 待办）...">${esc(note.memo || "")}</textarea>
-        `;
+        badge.style.display = cd ? "inline-block" : "none";
+        if (cd) { badge.className = `h-badge ${cd.tone}`; badge.textContent = cd.text; }
+        body.innerHTML = `<textarea class="memo-area" id="inlineMemo" placeholder="随手记...">${esc(note.memo || "")}</textarea>`;
       }
 
       const memoEl = document.getElementById("inlineMemo");
@@ -861,23 +604,21 @@
         memoEl.oninput = () => {
           clearTimeout(timer);
           timer = setTimeout(async () => {
-            note.memo = memoEl.value;
-            note.updatedAt = Date.now();
+            note.memo = memoEl.value; note.updatedAt = Date.now();
             await window.LiteAir.storage.set(STORAGE_KEY, JSON.stringify(state));
           }, 450);
         };
       }
-      document.getElementById("footer").innerHTML = `<span class="saber-motto">SABER · 便签</span><span>自动保存</span>`;
     }
 
     function render() {
       syncChrome();
+      updateClock();
       const mode = widget.payload?.mode || "board";
       if (mode === "note" && widget.payload?.noteId) renderSingleNote(widget.payload.noteId);
       else renderCalendarBoard();
     }
 
-    // Header drag & collapse
     const header = document.getElementById("dragHeader");
     header.addEventListener("mousedown", (e) => {
       if (e.target.closest("button") || widget.locked || e.button !== 0) return;
@@ -886,7 +627,7 @@
     header.addEventListener("dblclick", async (e) => {
       if (e.target.closest("button")) return;
       widget = await window.LiteAir.widgets.update(widget.widgetId, { collapsed: !widget.collapsed });
-      syncChrome();
+      render();
     });
 
     document.getElementById("layerBtn").onclick = async () => {
@@ -896,7 +637,7 @@
       else patch = { alwaysOnTop: true, desktopLayer: false };
       widget = await window.LiteAir.widgets.update(widget.widgetId, patch);
       syncChrome();
-      window.LiteAir.ui.toast(widget.desktopLayer ? "已贴桌面底层（不挡窗口）" : widget.alwaysOnTop ? "已始终置顶" : "已设为普通层级");
+      window.LiteAir.ui.toast(widget.desktopLayer ? "已贴桌面底层" : widget.alwaysOnTop ? "已始终置顶" : "普通层级");
     };
     document.getElementById("opacityBtn").onclick = () => document.getElementById("opacityPop").classList.toggle("open");
     document.getElementById("opacitySlider").oninput = async (e) => {
@@ -906,12 +647,11 @@
     };
     document.getElementById("collapseBtn").onclick = async () => {
       widget = await window.LiteAir.widgets.update(widget.widgetId, { collapsed: !widget.collapsed });
-      syncChrome();
+      render();
     };
     document.getElementById("lockBtn").onclick = async () => {
       widget = await window.LiteAir.widgets.update(widget.widgetId, { locked: !widget.locked });
       syncChrome();
-      window.LiteAir.ui.toast(widget.locked ? "已锁定位置" : "已解锁拖动");
     };
     document.getElementById("openMainBtn").onclick = () => window.LiteAir.widgets.openMainPlugin(widget.payload?.noteId || "");
     document.getElementById("closeBtn").onclick = () => window.LiteAir.widgets.close(widget.widgetId);
@@ -920,19 +660,13 @@
       if (document.activeElement?.id === "inlineMemo" || document.activeElement?.id === "qaTitle") return;
       loadData();
     });
-    window.LiteAir.events.onWidgetUpdated((next) => { widget = next; syncChrome(); });
+    window.LiteAir.events.onWidgetUpdated((next) => { widget = next; render(); });
 
-    // Live 1-second clock tick + 30-second countdown refresh
-    setInterval(updateLiveClockDom, 1000);
+    setInterval(updateClock, 1000);
     setInterval(() => {
       if (document.activeElement?.id === "inlineMemo" || document.activeElement?.id === "qaTitle") return;
       render();
     }, 30_000);
-
-    // Ensure board widget has enough comfortable size for the Saber calendar on first upgrade
-    if ((widget.payload?.mode || "board") === "board" && !widget.collapsed && (widget.width < 380 || widget.height < 520)) {
-      window.LiteAir.widgets.update(widget.widgetId, { width: 400, height: 550 }).catch(() => {});
-    }
 
     loadData();
   </script>
