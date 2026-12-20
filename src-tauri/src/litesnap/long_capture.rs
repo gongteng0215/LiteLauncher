@@ -391,8 +391,8 @@ mod win {
         },
     };
 
-    const GUIDE_CLASS: PCWSTR = w!("LiteLauncherLongCaptureGuide");
-    const SCRIM_CLASS: PCWSTR = w!("LiteLauncherLongCaptureScrim");
+    const GUIDE_CLASS: PCWSTR = w!("LiteLauncherAirLongCaptureGuide");
+    const SCRIM_CLASS: PCWSTR = w!("LiteLauncherAirLongCaptureScrim");
     static REGISTER_GUIDE: Once = Once::new();
 
     fn monitor_full_rect_at(x: i32, y: i32) -> (i32, i32, i32, i32) {

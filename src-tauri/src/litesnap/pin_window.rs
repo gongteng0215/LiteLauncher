@@ -157,7 +157,7 @@ mod win {
         },
     };
 
-    const PIN_CLASS: PCWSTR = w!("LiteLauncherPinWindow");
+    const PIN_CLASS: PCWSTR = w!("LiteLauncherAirPinWindow");
     static REGISTER_ONCE: Once = Once::new();
 
     struct PinWindowData {

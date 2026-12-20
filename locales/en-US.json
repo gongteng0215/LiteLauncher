@@ -1,11 +1,11 @@
 {
   "app": {
-    "name": "LiteLauncher",
-    "tooltip": "LiteLauncher — Click to toggle"
+    "name": "LiteLauncher Air",
+    "tooltip": "LiteLauncher Air — Click to toggle"
   },
   "tray": {
     "show": "Show Launcher",
-    "quit": "Quit LiteLauncher"
+    "quit": "Quit LiteLauncher Air"
   },
   "search": {
     "placeholder": "Search apps, files, windows, math, or g query...",

@@ -1,12 +1,12 @@
 [package]
-name = "litelauncher"
+name = "litelauncher-air"
 version = "2.0.0-alpha.1"
-description = "LiteLauncher lightweight Windows desktop launcher"
+description = "LiteLauncher Air lightweight Windows desktop launcher"
 authors = ["LiteLauncher"]
 edition = "2021"
 
 [lib]
-name = "litelauncher_lib"
+name = "litelauncher_air_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
