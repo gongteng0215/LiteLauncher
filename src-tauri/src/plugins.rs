@@ -299,8 +299,9 @@ impl PluginManager {
             .unwrap_or(&info.manifest.entry);
         let entry_rel = sanitize_relative_path(entry_raw)?;
         let entry_path = Path::new(&info.dir).join(&entry_rel);
-        let html = std::fs::read_to_string(&entry_path)
+        let raw_html = std::fs::read_to_string(&entry_path)
             .map_err(|e| format!("Failed to read plugin entry {}: {}", entry_rel, e))?;
+        let html = inline_plugin_assets(Path::new(&info.dir), raw_html);
         Ok(PluginBundle {
             manifest: info.manifest,
             html,
@@ -1096,6 +1097,54 @@ fn validate_manifest(m: &PluginManifest) -> Result<(), String> {
         sanitize_relative_path(f)?;
     }
     Ok(())
+}
+
+fn inline_plugin_assets(plugin_dir: &Path, html: String) -> String {
+    if !html.contains("{{ASSET:") {
+        return html;
+    }
+    use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
+    let mut out = String::with_capacity(html.len() + 1024);
+    let mut rest = html.as_str();
+    while let Some(start) = rest.find("{{ASSET:") {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 8..];
+        let Some(end) = after.find("}}") else {
+            out.push_str("{{ASSET:");
+            rest = after;
+            break;
+        };
+        let rel = after[..end].trim();
+        rest = &after[end + 2..];
+        if let Ok(safe_rel) = sanitize_relative_path(rel) {
+            let full = plugin_dir.join(&safe_rel);
+            if let Ok(bytes) = std::fs::read(&full) {
+                let mime = match full
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .map(|e| e.to_ascii_lowercase())
+                    .as_deref()
+                {
+                    Some("png") => "image/png",
+                    Some("jpg") | Some("jpeg") => "image/jpeg",
+                    Some("webp") => "image/webp",
+                    Some("gif") => "image/gif",
+                    Some("svg") => "image/svg+xml",
+                    _ => "application/octet-stream",
+                };
+                out.push_str("data:");
+                out.push_str(mime);
+                out.push_str(";base64,");
+                out.push_str(&BASE64.encode(&bytes));
+                continue;
+            }
+        }
+        out.push_str("{{ASSET:");
+        out.push_str(rel);
+        out.push_str("}}");
+    }
+    out.push_str(rest);
+    out
 }
 
 fn sanitize_relative_path(raw: &str) -> Result<String, String> {

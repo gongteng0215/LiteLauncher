@@ -5,148 +5,223 @@
   <style>
     * { box-sizing: border-box; }
     :root {
-      --saber-bg: #0b1224;
-      --saber-blue: #2563eb;
-      --saber-gold: #e8be5a;
-      --saber-gold-bright: #f8de93;
-      --saber-gold-line: rgba(232, 190, 90, 0.34);
-      --saber-ivory: #f4f7ff;
-      --saber-muted: #8ea4cc;
+      /* Default: Saber (Royal Blue + Excalibur Gold) */
+      --t-bg: #0b1224;
+      --t-bg-top: #0f1b3b;
+      --t-bg-bot: #091022;
+      --t-glow-a: rgba(37, 99, 235, 0.36);
+      --t-glow-b: rgba(232, 190, 90, 0.14);
+      --t-head-l: rgba(20, 36, 76, 0.96);
+      --t-head-r: rgba(13, 24, 52, 0.94);
+      --t-primary: #2563eb;
+      --t-accent: #e8be5a;
+      --t-accent-bright: #f8de93;
+      --t-line: rgba(232, 190, 90, 0.36);
+      --t-line-soft: rgba(232, 190, 90, 0.18);
+      --t-cell-bg: rgba(17, 29, 58, 0.56);
+      --t-cell-ev: rgba(37, 99, 235, 0.3);
+      --t-row-bg: rgba(20, 35, 72, 0.72);
+      --t-fg: #f4f7ff;
+      --t-muted: #93a7cb;
+      --t-btn-text: #0b1224;
     }
+    body[data-persona="haruhi"] {
+      /* Suzumiya Haruhi (SOS Brigade Crimson + Golden Headband Yellow) */
+      --t-bg: #180d1e;
+      --t-bg-top: #2b132b;
+      --t-bg-bot: #140a18;
+      --t-glow-a: rgba(225, 29, 72, 0.32);
+      --t-glow-b: rgba(250, 204, 21, 0.16);
+      --t-head-l: rgba(62, 18, 42, 0.96);
+      --t-head-r: rgba(34, 14, 38, 0.94);
+      --t-primary: #e11d48;
+      --t-accent: #facc15;
+      --t-accent-bright: #fef08a;
+      --t-line: rgba(250, 204, 21, 0.38);
+      --t-line-soft: rgba(250, 204, 21, 0.18);
+      --t-cell-bg: rgba(44, 18, 44, 0.56);
+      --t-cell-ev: rgba(225, 29, 72, 0.3);
+      --t-row-bg: rgba(54, 20, 48, 0.72);
+      --t-fg: #fff7fb;
+      --t-muted: #d6a9c4;
+      --t-btn-text: #1c0c19;
+    }
+
     html, body {
       margin: 0; padding: 0; height: 100%; overflow: hidden;
       font-family: "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
-      color: var(--saber-ivory);
-      background: var(--saber-bg);
+      color: var(--t-fg);
+      background: var(--t-bg);
       user-select: none;
     }
     .shell {
       position: relative; height: 100%; display: flex; flex-direction: column;
-      border: 1px solid var(--saber-gold-line);
-      border-radius: 10px;
+      border: 1px solid var(--t-line);
+      border-radius: 11px;
       overflow: hidden;
       background:
-        radial-gradient(120% 55% at 15% 0%, rgba(37, 99, 235, 0.34) 0%, transparent 62%),
-        linear-gradient(180deg, #0d1733 0%, #091022 100%);
+        radial-gradient(115% 52% at 15% 0%, var(--t-glow-a) 0%, transparent 62%),
+        radial-gradient(90% 45% at 92% 4%, var(--t-glow-b) 0%, transparent 56%),
+        linear-gradient(180deg, var(--t-bg-top) 0%, var(--t-bg-bot) 100%);
     }
     .shell::before {
       content: ""; position: absolute; top: 0; left: 12px; right: 12px; height: 1.5px;
-      background: linear-gradient(90deg, transparent, var(--saber-gold), var(--saber-gold-bright), var(--saber-gold), transparent);
-      z-index: 5; pointer-events: none;
+      background: linear-gradient(90deg, transparent, var(--t-accent), var(--t-accent-bright), var(--t-accent), transparent);
+      z-index: 6; pointer-events: none;
     }
+    /* Soft atmospheric character aura in bottom-right corner */
+    .char-watermark {
+      position: absolute; right: -16px; bottom: -14px; width: 132px; height: 132px;
+      background-size: cover; background-position: center top;
+      opacity: 0.13; pointer-events: none; z-index: 0;
+      -webkit-mask-image: radial-gradient(circle at 65% 65%, rgba(0,0,0,1) 18%, rgba(0,0,0,0) 74%);
+      mask-image: radial-gradient(circle at 65% 65%, rgba(0,0,0,1) 18%, rgba(0,0,0,0) 74%);
+    }
+    .header, .hero-strip, #calendarSection, .body, .opacity-pop { position: relative; z-index: 2; }
 
-    /* Ultra-compact 32px header with live clock + nearest DDL */
+    /* Compact 30px top drag bar */
     .header {
-      height: 32px; flex-shrink: 0;
+      height: 30px; flex-shrink: 0;
       display: flex; align-items: center; justify-content: space-between; gap: 4px;
-      padding: 0 5px 0 8px;
-      background: linear-gradient(90deg, rgba(20, 36, 76, 0.96), rgba(13, 24, 52, 0.94));
-      border-bottom: 1px solid rgba(232, 190, 90, 0.2);
+      padding: 0 5px 0 6px;
+      background: linear-gradient(90deg, var(--t-head-l), var(--t-head-r));
+      border-bottom: 1px solid var(--t-line-soft);
       cursor: move;
     }
     .header.locked { cursor: default; }
     .h-left { display: flex; align-items: center; gap: 5px; min-width: 0; flex: 1; }
-    .crest {
-      width: 14px; height: 14px; flex-shrink: 0;
-      display: inline-flex; align-items: center; justify-content: center;
-      color: var(--saber-gold-bright);
+    .persona-switch {
+      display: inline-flex; align-items: center; gap: 4px;
+      border: 1px solid var(--t-line);
+      background: rgba(0, 0, 0, 0.28);
+      color: var(--t-accent-bright);
+      border-radius: 999px; padding: 1px 7px 1px 3px;
+      font-size: 10px; font-weight: 800; cursor: pointer; flex-shrink: 0;
+      transition: all .14s;
     }
-    .h-clock {
-      font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums;
-      color: var(--saber-gold-bright); letter-spacing: 0.4px; flex-shrink: 0;
+    .persona-switch:hover { background: rgba(255, 255, 255, 0.12); border-color: var(--t-accent-bright); }
+    .persona-mini-ava {
+      width: 16px; height: 16px; border-radius: 50%; object-fit: cover; object-position: center top;
+      border: 1px solid var(--t-accent-bright);
     }
-    .h-clock-s { font-size: 10px; opacity: .75; font-weight: 700; }
-    .h-date-mini {
-      font-size: 10px; color: #b7c8e8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    .mini-collapsed-clock {
+      display: none; font-size: 12px; font-weight: 800; color: var(--t-accent-bright);
+      font-variant-numeric: tabular-nums; flex-shrink: 0;
     }
     .h-badge {
       font-size: 9.5px; font-weight: 700; padding: 1px 5px; border-radius: 999px;
-      background: rgba(37, 99, 235, 0.35); border: 1px solid rgba(96, 165, 250, 0.4);
-      color: #dbeafe; flex-shrink: 0; max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      background: rgba(255, 255, 255, 0.12); border: 1px solid var(--t-line);
+      color: var(--t-fg); flex-shrink: 0; max-width: 100px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     }
-    .h-badge.overdue { background: rgba(239,68,68,.3); border-color: rgba(251,113,133,.55); color: #fecaca; }
-    .h-badge.critical { background: rgba(244,63,94,.28); border-color: rgba(251,113,133,.5); color: #fecdd3; }
-    .h-badge.soon { background: rgba(232,190,90,.22); border-color: rgba(248,222,147,.5); color: var(--saber-gold-bright); }
+    .h-badge.overdue { background: rgba(239,68,68,.32); border-color: rgba(251,113,133,.6); color: #fecaca; }
+    .h-badge.critical { background: rgba(244,63,94,.28); border-color: rgba(251,113,133,.55); color: #fecdd3; }
+    .h-badge.soon { background: rgba(250,204,21,.22); border-color: var(--t-accent-bright); color: var(--t-accent-bright); }
 
     .h-btns { display: flex; align-items: center; gap: 1px; flex-shrink: 0; }
     .icon-btn {
-      border: 0; background: transparent; color: var(--saber-muted);
+      border: 0; background: transparent; color: var(--t-muted);
       width: 20px; height: 20px; border-radius: 5px;
       display: inline-flex; align-items: center; justify-content: center;
       font-size: 11px; cursor: pointer; padding: 0;
     }
-    .icon-btn:hover { background: rgba(232,190,90,.16); color: var(--saber-gold-bright); }
-    .icon-btn.on { color: var(--saber-gold-bright); background: rgba(37,99,235,.28); }
+    .icon-btn:hover { background: rgba(255,255,255,.12); color: var(--t-accent-bright); }
+    .icon-btn.on { color: var(--t-accent-bright); background: rgba(255,255,255,.1); }
 
     .opacity-pop {
       display: none; align-items: center; gap: 6px;
-      padding: 4px 9px; background: rgba(7, 12, 26, 0.88);
-      border-bottom: 1px solid rgba(232,190,90,.18); font-size: 10px; color: var(--saber-muted);
+      padding: 4px 9px; background: rgba(7, 10, 20, 0.88);
+      border-bottom: 1px solid var(--t-line-soft); font-size: 10px; color: var(--t-muted);
     }
     .opacity-pop.open { display: flex; }
-    .opacity-pop input[type="range"] { flex: 1; accent-color: var(--saber-gold); }
+    .opacity-pop input[type="range"] { flex: 1; accent-color: var(--t-accent); }
+
+    /* Compact 62px Character Portrait + Live Clock Strip */
+    .hero-strip {
+      display: flex; align-items: center; gap: 9px;
+      padding: 6px 8px;
+      background: linear-gradient(135deg, rgba(255,255,255,.04), rgba(0,0,0,.18));
+      border-bottom: 1px solid var(--t-line-soft);
+      flex-shrink: 0;
+    }
+    .char-frame {
+      width: 52px; height: 52px; border-radius: 10px; flex-shrink: 0;
+      padding: 1.5px;
+      background: linear-gradient(135deg, var(--t-accent-bright), var(--t-primary));
+      box-shadow: 0 3px 12px rgba(0, 0, 0, 0.4), 0 0 10px var(--t-glow-b);
+      cursor: pointer; transition: transform .15s;
+    }
+    .char-frame:hover { transform: scale(1.04); }
+    .char-frame img {
+      display: block; width: 100%; height: 100%; border-radius: 8.5px;
+      object-fit: cover; object-position: center top;
+    }
+    .hero-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+    .hero-top { display: flex; align-items: baseline; justify-content: space-between; gap: 4px; }
+    .clock-big {
+      font-size: 20px; font-weight: 800; line-height: 1;
+      font-variant-numeric: tabular-nums; letter-spacing: 0.5px;
+      background: linear-gradient(180deg, #ffffff 10%, var(--t-accent-bright) 95%);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    }
+    .clock-big-s { font-size: 11px; font-weight: 700; opacity: .82; }
+    .hero-date { font-size: 10px; color: var(--t-muted); white-space: nowrap; }
+    .hero-sub {
+      font-size: 10.5px; color: var(--t-fg); opacity: .9;
+      display: flex; align-items: center; justify-content: space-between; gap: 4px;
+      margin-top: 2px;
+    }
+    .hero-next-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--t-accent-bright); font-weight: 600; }
 
     /* Compact Calendar */
     .cal-wrap {
       padding: 5px 7px 5px; flex-shrink: 0;
-      border-bottom: 1px solid rgba(232, 190, 90, 0.16);
+      border-bottom: 1px solid var(--t-line-soft);
     }
-    .cal-nav {
-      display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px;
-    }
+    .cal-nav { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
     .cal-month { font-size: 11.5px; font-weight: 800; letter-spacing: 0.3px; }
-    .cal-month .yr { color: var(--saber-gold); margin-right: 3px; }
+    .cal-month .yr { color: var(--t-accent); margin-right: 3px; }
     .nav-group { display: flex; align-items: center; gap: 3px; }
     .mini-btn {
-      border: 1px solid rgba(232, 190, 90, 0.26);
-      background: rgba(21, 35, 69, 0.72); color: var(--saber-ivory);
+      border: 1px solid var(--t-line);
+      background: rgba(0, 0, 0, 0.26); color: var(--t-fg);
       border-radius: 5px; padding: 1px 5px; font-size: 10px; cursor: pointer; line-height: 1.4;
     }
-    .mini-btn:hover { border-color: var(--saber-gold-bright); color: var(--saber-gold-bright); }
-    .mini-btn.gold {
-      background: linear-gradient(135deg, #d4a038, #f0c96d); color: #0b1224;
-      border-color: transparent; font-weight: 800;
+    .mini-btn:hover { border-color: var(--t-accent-bright); color: var(--t-accent-bright); }
+    .mini-btn.accent {
+      background: linear-gradient(135deg, var(--t-accent), var(--t-accent-bright));
+      color: var(--t-btn-text); border-color: transparent; font-weight: 800;
     }
 
     .cal-weekdays {
       display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px;
       margin-bottom: 2px; text-align: center;
-      font-size: 9.5px; font-weight: 700; color: var(--saber-muted);
+      font-size: 9.5px; font-weight: 700; color: var(--t-muted);
     }
-    .cal-weekdays span:nth-child(6), .cal-weekdays span:nth-child(7) { color: rgba(232, 190, 90, 0.78); }
+    .cal-weekdays span:nth-child(6), .cal-weekdays span:nth-child(7) { color: var(--t-accent); }
 
     .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
     .cal-cell {
-      position: relative; height: 26px; border-radius: 5px;
-      background: rgba(17, 29, 58, 0.52);
-      border: 1px solid rgba(96, 165, 250, 0.07);
+      position: relative; height: 25px; border-radius: 5px;
+      background: var(--t-cell-bg);
+      border: 1px solid rgba(255, 255, 255, 0.06);
       display: flex; flex-direction: column; align-items: center; justify-content: center;
       cursor: pointer; transition: all .1s; overflow: hidden;
     }
-    .cal-cell:hover { border-color: rgba(232, 190, 90, 0.6); background: rgba(30, 52, 102, 0.68); }
-    .cal-cell.other { opacity: .3; }
-    .cal-cell.has-ev {
-      background: rgba(37, 99, 235, 0.28);
-      border-color: rgba(232, 190, 90, 0.42);
-    }
-    .cal-cell.has-overdue {
-      background: rgba(239, 68, 68, 0.28);
-      border-color: rgba(251, 113, 133, 0.6);
-    }
+    .cal-cell:hover { border-color: var(--t-accent-bright); background: var(--t-cell-ev); }
+    .cal-cell.other { opacity: .28; }
+    .cal-cell.has-ev { background: var(--t-cell-ev); border-color: var(--t-line); }
+    .cal-cell.has-overdue { background: rgba(239, 68, 68, 0.32); border-color: rgba(251, 113, 133, 0.65); }
     .cal-cell.today {
-      border-color: var(--saber-gold-bright);
-      background: linear-gradient(180deg, rgba(37, 99, 235, 0.48), rgba(232, 190, 90, 0.18));
+      border-color: var(--t-accent-bright);
+      background: linear-gradient(180deg, var(--t-glow-a), var(--t-glow-b));
     }
-    .cal-cell.selected {
-      border-color: #fff;
-      box-shadow: 0 0 0 1px var(--saber-gold-bright);
-    }
+    .cal-cell.selected { border-color: #fff; box-shadow: 0 0 0 1px var(--t-accent-bright); }
     .cal-day-num { font-size: 11px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
-    .cal-cell.today .cal-day-num { color: var(--saber-gold-bright); }
+    .cal-cell.today .cal-day-num { color: var(--t-accent-bright); }
     .cal-dots { display: flex; gap: 2px; margin-top: 2px; }
-    .cal-dot { width: 4px; height: 4px; border-radius: 50%; background: var(--saber-gold-bright); }
+    .cal-dot { width: 4px; height: 4px; border-radius: 50%; background: var(--t-accent-bright); }
     .cal-dot.red { background: #fb7185; }
-    .cal-dot.blue { background: #60a5fa; }
+    .cal-dot.alt { background: #60a5fa; }
 
     /* Compact Agenda List */
     .body {
@@ -155,68 +230,60 @@
       user-select: text;
     }
     .body::-webkit-scrollbar { width: 4px; }
-    .body::-webkit-scrollbar-thumb { background: rgba(232, 190, 90, 0.28); border-radius: 999px; }
+    .body::-webkit-scrollbar-thumb { background: var(--t-line); border-radius: 999px; }
 
     .agenda-head {
       display: flex; align-items: center; justify-content: space-between;
-      font-size: 10px; color: var(--saber-gold); font-weight: 700;
+      font-size: 10px; color: var(--t-accent); font-weight: 700;
     }
     .quick-add {
       display: none; flex-direction: column; gap: 4px;
       padding: 5px 6px; border-radius: 6px;
-      background: rgba(16, 28, 58, 0.94); border: 1px solid var(--saber-gold-line);
+      background: rgba(0, 0, 0, 0.45); border: 1px solid var(--t-line);
     }
     .quick-add.open { display: flex; }
     .quick-add input {
       width: 100%; padding: 3px 6px; border-radius: 5px;
-      border: 1px solid rgba(96, 165, 250, 0.25); background: #0a1224;
-      color: var(--saber-ivory); font-size: 11px; outline: none;
+      border: 1px solid var(--t-line-soft); background: rgba(0, 0, 0, 0.45);
+      color: var(--t-fg); font-size: 11px; outline: none;
     }
     .qa-row { display: flex; gap: 4px; align-items: center; font-size: 10px; }
 
     .ev-row {
       display: flex; align-items: center; justify-content: space-between; gap: 5px;
       padding: 4px 6px; border-radius: 6px;
-      background: rgba(20, 35, 72, 0.72);
-      border: 1px solid rgba(96, 165, 250, 0.14);
-      border-left: 2.5px solid var(--saber-gold);
+      background: var(--t-row-bg);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      border-left: 2.5px solid var(--t-accent);
       font-size: 11px;
     }
-    .ev-row.overdue { border-left-color: #ef4444; background: rgba(127, 29, 29, 0.28); }
+    .ev-row.overdue { border-left-color: #ef4444; background: rgba(127, 29, 29, 0.34); }
     .ev-row.critical { border-left-color: #fb7185; }
     .ev-left { display: flex; align-items: center; gap: 5px; min-width: 0; flex: 1; }
-    .ev-left input { width: 12px; height: 12px; accent-color: var(--saber-gold); margin: 0; cursor: pointer; flex-shrink: 0; }
+    .ev-left input { width: 12px; height: 12px; accent-color: var(--t-accent); margin: 0; cursor: pointer; flex-shrink: 0; }
     .ev-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .ev-right { display: flex; align-items: center; gap: 4px; flex-shrink: 0; font-size: 10px; }
-    .ev-dt { font-family: monospace; color: var(--saber-muted); }
+    .ev-dt { font-family: monospace; color: var(--t-muted); }
 
-    /* Single Note Mode */
-    .hero-ddl {
-      border-radius: 7px; padding: 6px 8px;
-      background: rgba(30, 58, 138, 0.4); border: 1px solid var(--saber-gold-line);
-      display: flex; align-items: center; justify-content: space-between; gap: 6px;
-    }
     .memo-area {
       width: 100%; flex: 1; min-height: 76px; resize: none;
-      background: rgba(8, 14, 30, 0.72); border: 1px solid rgba(232, 190, 90, 0.22);
-      border-radius: 7px; padding: 6px 7px; color: var(--saber-ivory);
+      background: rgba(0, 0, 0, 0.35); border: 1px solid var(--t-line-soft);
+      border-radius: 7px; padding: 6px 7px; color: var(--t-fg);
       font-family: inherit; font-size: 11.5px; line-height: 1.5; outline: none;
     }
   </style>
 </head>
-<body>
+<body data-persona="saber">
   <div class="shell" id="shell">
+    <div class="char-watermark" id="charWatermark"></div>
+
     <div class="header" id="dragHeader" title="拖动移动 · 双击折叠成迷你条">
       <div class="h-left">
-        <span class="crest" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 2v17" />
-            <path d="M12 2l2.2 3.2L12 7.2 9.8 5.2 12 2z" fill="currentColor" stroke="none" />
-            <path d="M7 15h10M9.5 19h5" />
-          </svg>
-        </span>
-        <span class="h-clock" id="hClock"><span id="liveHM">--:--</span><span class="h-clock-s" id="liveS">:--</span></span>
-        <span class="h-date-mini" id="liveMiniDate"></span>
+        <button class="persona-switch" id="personaBtn" title="点击切换主题：Saber ↔ 凉宫春日">
+          <img class="persona-mini-ava" id="miniAva" alt="" />
+          <span id="personaLabel">Saber</span>
+        </button>
+        <span class="mini-collapsed-clock" id="collapsedClock">--:--</span>
         <span class="h-badge" id="hBadge" style="display:none;"></span>
       </div>
       <div class="h-btns">
@@ -235,6 +302,19 @@
       <span id="opacityVal">96%</span>
     </div>
 
+    <div class="hero-strip" id="heroStrip">
+      <div class="char-frame" id="charFrame" title="点击切换 Saber / 凉宫春日">
+        <img id="heroAva" alt="character" />
+      </div>
+      <div class="hero-info">
+        <div class="hero-top">
+          <span class="clock-big"><span id="liveHM">--:--</span><span class="clock-big-s" id="liveS">:--</span></span>
+          <span class="hero-date" id="liveDate"></span>
+        </div>
+        <div class="hero-sub" id="heroSub"></div>
+      </div>
+    </div>
+
     <div id="calendarSection"></div>
     <div class="body" id="body"></div>
   </div>
@@ -244,12 +324,27 @@
     const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
     const CAL_HEADERS = ["一", "二", "三", "四", "五", "六", "日"];
 
+    const PERSONAS = {
+      saber: {
+        id: "saber",
+        short: "⚔ Saber",
+        img: "{{ASSET:saber.jpg}}",
+        idleLine: "吾王剑锋所指，DDL 尽数斩断！"
+      },
+      haruhi: {
+        id: "haruhi",
+        short: "🎀 春日",
+        img: "{{ASSET:haruhi.jpg}}",
+        idleLine: "SOS团指令：论文全部按时拿下！"
+      }
+    };
+
     let widget = window.LiteAir.widget || {
       widgetId: "sticky-ddl-board",
       alwaysOnTop: true, desktopLayer: false, opacity: 0.96, collapsed: false, locked: false,
       payload: { mode: "board" }
     };
-    let state = { version: 1, notes: [] };
+    let state = { version: 1, notes: [], settings: { persona: "saber" } };
     const initNow = new Date();
     let viewYear = initNow.getFullYear();
     let viewMonth = initNow.getMonth();
@@ -268,16 +363,8 @@
         ? Date.UTC(y, m - 1, d, hh || 0, mm || 0, 0, 0) + 12 * 3600_000
         : new Date(y, m - 1, d, hh || 0, mm || 0, 0, 0).getTime();
     }
-    function fmtMD(ms) {
-      if (!ms) return "";
-      const d = new Date(ms);
-      return `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
-    }
-    function fmtShortDt(ms) {
-      if (!ms) return "";
-      const d = new Date(ms);
-      return `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
-    }
+    function fmtMD(ms) { if (!ms) return ""; const d = new Date(ms); return `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; }
+    function fmtShortDt(ms) { if (!ms) return ""; const d = new Date(ms); return `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`; }
     function fmtCountdown(dueMs) {
       if (!dueMs) return { text: "未设", tone: "calm" };
       const diff = dueMs - Date.now();
@@ -289,9 +376,31 @@
       return { text: `${days}天`, tone: "calm" };
     }
 
+    function currentPersona() {
+      const id = state?.settings?.persona === "haruhi" ? "haruhi" : "saber";
+      return PERSONAS[id];
+    }
+
+    function applyPersonaVisuals() {
+      const p = currentPersona();
+      document.body.setAttribute("data-persona", p.id);
+      document.getElementById("personaLabel").textContent = p.short;
+      document.getElementById("miniAva").src = p.img;
+      document.getElementById("heroAva").src = p.img;
+      document.getElementById("charWatermark").style.backgroundImage = `url("${p.img}")`;
+    }
+
+    async function switchPersona() {
+      if (!state.settings) state.settings = {};
+      state.settings.persona = state.settings.persona === "haruhi" ? "saber" : "haruhi";
+      applyPersonaVisuals();
+      await saveData();
+      window.LiteAir.ui.toast(state.settings.persona === "haruhi" ? "🎀 已切换为凉宫春日 (SOS团)" : "⚔ 已切换为 Saber (骑士王)");
+    }
+
     function collectAllEvents() {
       const events = [];
-      for (const n of state.notes) {
+      for (const n of (state.notes || [])) {
         if (n.kind === "paper") {
           for (const m of (n.milestones || [])) {
             if (!m.dueDate) continue;
@@ -330,12 +439,15 @@
 
     function updateClock() {
       const now = new Date();
+      const hmStr = `${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
       const hm = document.getElementById("liveHM");
       const s = document.getElementById("liveS");
-      const d = document.getElementById("liveMiniDate");
-      if (hm) hm.textContent = `${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
+      const d = document.getElementById("liveDate");
+      const cc = document.getElementById("collapsedClock");
+      if (hm) hm.textContent = hmStr;
       if (s) s.textContent = `:${pad2(now.getSeconds())}`;
-      if (d) d.textContent = `${now.getMonth() + 1}/${now.getDate()} 周${WEEKDAYS[now.getDay()]}`;
+      if (d) d.textContent = `${now.getMonth() + 1}月${now.getDate()}日 周${WEEKDAYS[now.getDay()]}`;
+      if (cc) cc.textContent = hmStr;
     }
 
     async function loadData() {
@@ -344,6 +456,7 @@
         if (raw) {
           const parsed = JSON.parse(raw);
           if (parsed && Array.isArray(parsed.notes)) state = parsed;
+          if (!state.settings) state.settings = { persona: "saber" };
         }
       } catch (_) {}
       render();
@@ -368,6 +481,8 @@
       const colBtn = document.getElementById("collapseBtn");
       colBtn.textContent = widget.collapsed ? "▸" : "▾";
       const hideBody = Boolean(widget.collapsed);
+      document.getElementById("collapsedClock").style.display = hideBody ? "inline" : "none";
+      document.getElementById("heroStrip").style.display = hideBody ? "none" : "flex";
       document.getElementById("calendarSection").style.display = hideBody ? "none" : "block";
       document.getElementById("body").style.display = hideBody ? "none" : "flex";
       if (hideBody) document.getElementById("opacityPop").classList.remove("open");
@@ -378,6 +493,7 @@
     }
 
     function renderCalendarBoard() {
+      const p = currentPersona();
       const allEvents = collectAllEvents();
       const upcoming = allEvents.filter(e => !e.done && e.dueMs > 0);
       const next = upcoming[0] || null;
@@ -392,6 +508,10 @@
         badge.style.display = "none";
       }
 
+      document.getElementById("heroSub").innerHTML = next && nextCd
+        ? `<span class="hero-next-name" title="${esc(next.title)}">最近：${esc(next.title)}</span><span class="h-badge ${nextCd.tone}">${nextCd.text}</span>`
+        : `<span style="color:var(--t-muted);font-size:10px;">${esc(p.idleLine)}</span>`;
+
       const byDay = new Map();
       for (const ev of allEvents) {
         if (!ev.dateKey || ev.done) continue;
@@ -403,8 +523,6 @@
       const firstDowMon = (firstOfMonth.getDay() + 6) % 7;
       const startDate = new Date(viewYear, viewMonth, 1 - firstDowMon);
       const todayKey = dateKeyFromDate(new Date());
-
-      // Dynamic 5 or 6 weeks so we don't waste an empty bottom row!
       const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
       const totalCells = firstDowMon + daysInMonth > 35 ? 42 : 35;
 
@@ -421,7 +539,7 @@
           ? `${key}\n` + dayEvs.map(e => `• ${e.title}${e.dueMs ? ` (${fmtShortDt(e.dueMs)})` : ""}`).join("\n")
           : key;
         const dots = dayEvs.length
-          ? `<div class="cal-dots">${dayEvs.slice(0, 3).map(e => `<span class="cal-dot ${e.dueMs < Date.now() ? "red" : e.kind === "paper" ? "" : "blue"}"></span>`).join("")}</div>`
+          ? `<div class="cal-dots">${dayEvs.slice(0, 3).map(e => `<span class="cal-dot ${e.dueMs < Date.now() ? "red" : e.kind === "paper" ? "" : "alt"}"></span>`).join("")}</div>`
           : "";
         cells.push(`<div class="cal-cell ${isOther ? "other" : ""} ${dayEvs.length ? (hasOverdue ? "has-overdue" : "has-ev") : ""} ${isToday ? "today" : ""} ${isSel ? "selected" : ""}" data-cal-day="${key}" title="${esc(tip)}">
           <span class="cal-day-num">${d.getDate()}</span>
@@ -437,7 +555,7 @@
               <button class="mini-btn" id="prevMonthBtn">‹</button>
               <button class="mini-btn" id="todayBtn">今</button>
               <button class="mini-btn" id="nextMonthBtn">›</button>
-              <button class="mini-btn gold" id="toggleQuickAddBtn">+速记</button>
+              <button class="mini-btn accent" id="toggleQuickAddBtn">+速记</button>
             </div>
           </div>
           <div class="cal-weekdays">${CAL_HEADERS.map(w => `<span>${w}</span>`).join("")}</div>
@@ -462,10 +580,10 @@
           <div class="qa-row">
             <input type="date" id="qaDate" value="${esc(defaultQaDate)}" style="flex:1.25;" />
             <input type="time" id="qaTime" value="23:59" style="flex:0.85;" />
-            <label style="display:inline-flex;align-items:center;gap:2px;color:var(--saber-gold-bright);cursor:pointer;">
-              <input type="checkbox" id="qaAoe" style="width:auto;accent-color:var(--saber-gold);" />AoE
+            <label style="display:inline-flex;align-items:center;gap:2px;color:var(--t-accent-bright);cursor:pointer;">
+              <input type="checkbox" id="qaAoe" style="width:auto;accent-color:var(--t-accent);" />AoE
             </label>
-            <button class="mini-btn gold" id="qaSaveBtn">存</button>
+            <button class="mini-btn accent" id="qaSaveBtn">存</button>
           </div>
         </div>
 
@@ -484,16 +602,14 @@
             </div>`;
           } else {
             return `<div class="ev-row ${cd ? cd.tone : ""}" title="${esc(ev.title + "\n" + (ev.note.memo || ""))}">
-              <div class="ev-left">
-                <span class="ev-name">📌 ${esc(ev.title)}</span>
-              </div>
+              <div class="ev-left"><span class="ev-name">📌 ${esc(ev.title)}</span></div>
               <div class="ev-right">
                 ${ev.dueMs ? `<span class="ev-dt">${fmtMD(ev.dueMs)}</span>` : ""}
                 ${cd ? `<span class="h-badge ${cd.tone}">${cd.text}</span>` : ""}
               </div>
             </div>`;
           }
-        }).join("") : `<div style="text-align:center;padding:10px 4px;font-size:10.5px;color:var(--saber-muted);">暂无排期 · 双击日期速记</div>`}
+        }).join("") : `<div style="text-align:center;padding:8px 4px;font-size:10.5px;color:var(--t-muted);">暂无排期 · 双击日期速记</div>`}
       `;
 
       document.getElementById("prevMonthBtn").onclick = () => { viewMonth--; if (viewMonth < 0) { viewMonth = 11; viewYear--; } render(); };
@@ -555,10 +671,10 @@
       const badge = document.getElementById("hBadge");
       if (!note) {
         badge.style.display = "none";
-        body.innerHTML = `<div style="text-align:center;padding:18px;font-size:11px;color:var(--saber-muted);">该便签已删除</div>`;
+        body.innerHTML = `<div style="text-align:center;padding:18px;font-size:11px;color:var(--t-muted);">该便签已删除</div>`;
         return;
       }
-      document.getElementById("liveMiniDate").textContent = note.title || "便签";
+      document.getElementById("heroSub").innerHTML = `<span class="hero-next-name">${esc(note.title || "便利贴")}</span>`;
 
       if (note.kind === "paper") {
         const upcoming = (note.milestones || []).filter(m => !m.done && m.dueDate)
@@ -612,6 +728,7 @@
     }
 
     function render() {
+      applyPersonaVisuals();
       syncChrome();
       updateClock();
       const mode = widget.payload?.mode || "board";
@@ -629,6 +746,9 @@
       widget = await window.LiteAir.widgets.update(widget.widgetId, { collapsed: !widget.collapsed });
       render();
     });
+
+    document.getElementById("personaBtn").onclick = switchPersona;
+    document.getElementById("charFrame").onclick = switchPersona;
 
     document.getElementById("layerBtn").onclick = async () => {
       let patch;

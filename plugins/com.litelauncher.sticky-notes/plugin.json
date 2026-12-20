@@ -2,14 +2,14 @@
   "apiVersion": "1.1",
   "id": "com.litelauncher.sticky-notes",
   "name": {
-    "zh-CN": "Saber 论文排期日历",
-    "en-US": "Saber Paper Calendar & Sticky"
+    "zh-CN": "二次元排期日历 (Saber / 春日)",
+    "en-US": "Anime Paper Calendar (Saber / Haruhi)"
   },
   "description": {
-    "zh-CN": "Saber 骑士王蓝金风格桌面排期日历与便利贴：实时时钟、月历直观标注截稿日期、AoE 时区换算、日期速记、桌面置顶/底层挂件与后台强提醒",
-    "en-US": "Saber royal blue & gold desktop paper schedule calendar with live clock, AoE deadlines, quick date notes & background popup reminders"
+    "zh-CN": "支持 Saber 骑士王 & 凉宫春日 SOS团 双主题一键切换的袖珍桌面排期日历：含角色立绘、实时时钟、AoE 倒计时与后台弹窗提醒",
+    "en-US": "Compact desktop paper calendar with switchable Saber & Haruhi themes, anime portraits, live clock, AoE deadlines & background alerts"
   },
-  "version": "1.1.1",
+  "version": "1.2.0",
   "author": "LiteLauncher",
   "category": "productivity",
   "keywords": [
@@ -22,21 +22,27 @@
     "schedule",
     "reminder",
     "todo",
+    "calendar",
+    "saber",
+    "haruhi",
     "bianlitie",
     "bianqian",
     "lunwen",
     "paiqi",
     "tixing",
+    "rili",
     "便利贴",
     "便签",
+    "日历",
     "论文",
     "排期",
     "截稿",
     "提醒",
-    "倒计时"
+    "倒计时",
+    "凉宫春日"
   ],
   "icon": "sticky",
   "entry": "index.html",
-  "files": ["index.html", "sticky.html"],
+  "files": ["index.html", "sticky.html", "saber.jpg", "haruhi.jpg"],
   "permissions": ["storage", "clipboard.write", "reminders", "window.float", "system.export"]
 }
