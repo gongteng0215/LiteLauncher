@@ -2,14 +2,14 @@
   "apiVersion": "1.1",
   "id": "com.litelauncher.sticky-notes",
   "name": {
-    "zh-CN": "二次元排期日历 (Saber / 春日)",
-    "en-US": "Anime Paper Calendar (Saber / Haruhi)"
+    "zh-CN": "日历",
+    "en-US": "Calendar"
   },
   "description": {
-    "zh-CN": "Saber / 凉宫春日趴在悬浮框顶边的四季昼夜排期日历：春夏秋冬粒子、早午晚深夜光影、4种自动情绪表情（元气/认真/催稿/困倦）、农历放假与后台强提醒",
-    "en-US": "Seasonal & day/night animated floating calendar with perched Saber/Haruhi mascots, 4 dynamic mood expressions, lunar holidays & reminders"
+    "zh-CN": "桌面悬浮日历（Saber / 凉宫春日）：农历节气与法定放假、四季昼夜氛围、4种动态表情、排期倒计时与到点提醒",
+    "en-US": "Floating desktop calendar (Saber / Haruhi) with lunar holidays, 4-season & day/night atmosphere, dynamic mood expressions & reminders"
   },
-  "version": "1.6.6",
+  "version": "1.7.0",
   "author": "LiteLauncher",
   "category": "productivity",
   "keywords": [
