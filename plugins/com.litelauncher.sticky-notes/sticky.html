@@ -5,43 +5,42 @@
   <style>
     * { box-sizing: border-box; }
     :root {
-      /* Default: Saber (Royal Blue + Excalibur Gold) */
-      --t-bg: #0b1224;
-      --t-bg-top: #0f1b3b;
+      /* Saber: Royal Navy Blue + Excalibur Imperial Gold */
+      --t-bg-top: #101c3d;
       --t-bg-bot: #091022;
-      --t-glow-a: rgba(37, 99, 235, 0.36);
-      --t-glow-b: rgba(232, 190, 90, 0.14);
+      --t-glow-a: rgba(37, 99, 235, 0.4);
+      --t-glow-b: rgba(232, 190, 90, 0.16);
       --t-head-l: rgba(20, 36, 76, 0.96);
       --t-head-r: rgba(13, 24, 52, 0.94);
       --t-primary: #2563eb;
       --t-accent: #e8be5a;
       --t-accent-bright: #f8de93;
-      --t-line: rgba(232, 190, 90, 0.36);
+      --t-line: rgba(232, 190, 90, 0.42);
       --t-line-soft: rgba(232, 190, 90, 0.18);
-      --t-cell-bg: rgba(17, 29, 58, 0.56);
-      --t-cell-ev: rgba(37, 99, 235, 0.3);
-      --t-row-bg: rgba(20, 35, 72, 0.72);
+      --t-cell-bg: rgba(17, 29, 58, 0.58);
+      --t-cell-ev: rgba(37, 99, 235, 0.34);
+      --t-row-bg: rgba(20, 35, 72, 0.74);
       --t-fg: #f4f7ff;
       --t-muted: #93a7cb;
       --t-btn-text: #0b1224;
+      --shell-opacity: 0.96;
     }
     body[data-persona="haruhi"] {
-      /* Suzumiya Haruhi (SOS Brigade Crimson + Golden Headband Yellow) */
-      --t-bg: #180d1e;
-      --t-bg-top: #2b132b;
-      --t-bg-bot: #140a18;
-      --t-glow-a: rgba(225, 29, 72, 0.32);
-      --t-glow-b: rgba(250, 204, 21, 0.16);
+      /* Suzumiya Haruhi: SOS Brigade Crimson + Headband Gold */
+      --t-bg-top: #2c132d;
+      --t-bg-bot: #150a19;
+      --t-glow-a: rgba(225, 29, 72, 0.36);
+      --t-glow-b: rgba(250, 204, 21, 0.18);
       --t-head-l: rgba(62, 18, 42, 0.96);
       --t-head-r: rgba(34, 14, 38, 0.94);
       --t-primary: #e11d48;
       --t-accent: #facc15;
       --t-accent-bright: #fef08a;
-      --t-line: rgba(250, 204, 21, 0.38);
-      --t-line-soft: rgba(250, 204, 21, 0.18);
-      --t-cell-bg: rgba(44, 18, 44, 0.56);
-      --t-cell-ev: rgba(225, 29, 72, 0.3);
-      --t-row-bg: rgba(54, 20, 48, 0.72);
+      --t-line: rgba(250, 204, 21, 0.44);
+      --t-line-soft: rgba(250, 204, 21, 0.2);
+      --t-cell-bg: rgba(44, 18, 44, 0.58);
+      --t-cell-ev: rgba(225, 29, 72, 0.34);
+      --t-row-bg: rgba(54, 20, 48, 0.74);
       --t-fg: #fff7fb;
       --t-muted: #d6a9c4;
       --t-btn-text: #1c0c19;
@@ -51,25 +50,139 @@
       margin: 0; padding: 0; height: 100%; overflow: hidden;
       font-family: "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
       color: var(--t-fg);
-      background: var(--t-bg);
+      background: transparent !important;
       user-select: none;
     }
-    .shell {
-      position: relative; height: 100%; display: flex; flex-direction: column;
+
+    .stage {
+      height: 100%; width: 100%;
+      padding: 5px;
+      display: flex; flex-direction: column; justify-content: flex-end;
+      background: transparent;
+    }
+
+    /* ==================== Minimalist Resting Dock Pill ==================== */
+    .dock-pill {
+      position: relative;
+      height: 54px; width: 100%;
+      border-radius: 14px;
       border: 1px solid var(--t-line);
-      border-radius: 11px;
+      background:
+        radial-gradient(120% 140% at 12% 50%, var(--t-glow-a) 0%, transparent 58%),
+        radial-gradient(90% 120% at 92% 50%, var(--t-glow-b) 0%, transparent 56%),
+        linear-gradient(135deg, var(--t-bg-top) 0%, var(--t-bg-bot) 100%);
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.46), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+      display: flex; align-items: center; gap: 9px;
+      padding: 0 10px 0 8px;
+      opacity: var(--shell-opacity);
+      cursor: pointer;
       overflow: hidden;
+      transform-origin: center bottom;
+      animation: dockIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+      transition: border-color .18s, box-shadow .18s, transform .18s;
+    }
+    .dock-pill:hover {
+      border-color: var(--t-accent-bright);
+      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.55), 0 0 14px var(--t-glow-b);
+    }
+    .dock-pill::before {
+      content: ""; position: absolute; top: 0; left: 16px; right: 16px; height: 1.5px;
+      background: linear-gradient(90deg, transparent, var(--t-accent), var(--t-accent-bright), var(--t-accent), transparent);
+      pointer-events: none;
+    }
+    .dock-ava-wrap {
+      position: relative; width: 38px; height: 38px; border-radius: 10px; flex-shrink: 0;
+      padding: 1.5px;
+      background: linear-gradient(135deg, var(--t-accent-bright), var(--t-primary));
+      box-shadow: 0 0 10px var(--t-glow-b);
+      transition: transform .2s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .dock-ava-wrap:hover { transform: scale(1.07); }
+    .dock-ava-wrap img {
+      display: block; width: 100%; height: 100%; border-radius: 8.5px;
+      object-fit: cover; object-position: center top;
+    }
+    .dock-mid { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 2px; }
+    .dock-row-1 { display: flex; align-items: baseline; gap: 6px; }
+    .dock-clock {
+      font-size: 17px; font-weight: 800; line-height: 1;
+      font-variant-numeric: tabular-nums; letter-spacing: 0.4px;
+      background: linear-gradient(180deg, #ffffff 10%, var(--t-accent-bright) 95%);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    }
+    .dock-clock-s { font-size: 10px; opacity: .82; }
+    .dock-date { font-size: 10px; color: var(--t-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .dock-row-2 { display: flex; align-items: center; gap: 5px; font-size: 10.5px; min-width: 0; }
+    .dock-next-txt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--t-accent-bright); font-weight: 600; }
+    .dock-hint {
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+      flex-shrink: 0; color: var(--t-accent-bright); opacity: .78;
+    }
+    .dock-chevron { font-size: 10px; animation: floatUp 1.8s ease-in-out infinite; }
+
+    /* ==================== Expanded Full Calendar Card ==================== */
+    .shell {
+      position: relative; height: 100%; width: 100%;
+      display: flex; flex-direction: column;
+      border: 1px solid var(--t-line);
+      border-radius: 13px;
+      overflow: hidden;
+      opacity: var(--shell-opacity);
       background:
         radial-gradient(115% 52% at 15% 0%, var(--t-glow-a) 0%, transparent 62%),
         radial-gradient(90% 45% at 92% 4%, var(--t-glow-b) 0%, transparent 56%),
         linear-gradient(180deg, var(--t-bg-top) 0%, var(--t-bg-bot) 100%);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+      transform-origin: center bottom;
+      will-change: transform, opacity;
+    }
+    .shell.anim-in {
+      animation: cardRiseIn 270ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+    .shell.anim-out {
+      animation: cardFoldOut 175ms cubic-bezier(0.4, 0, 1, 1) forwards;
+      pointer-events: none;
     }
     .shell::before {
-      content: ""; position: absolute; top: 0; left: 12px; right: 12px; height: 1.5px;
+      content: ""; position: absolute; top: 0; left: 12px; right: 12px; height: 1.8px;
       background: linear-gradient(90deg, transparent, var(--t-accent), var(--t-accent-bright), var(--t-accent), transparent);
       z-index: 6; pointer-events: none;
     }
-    /* Soft atmospheric character aura in bottom-right corner */
+    .shell.anim-in::after {
+      content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 5;
+      background: linear-gradient(115deg, transparent 35%, rgba(255, 245, 200, 0.14) 50%, transparent 65%);
+      animation: bladeSweep 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    @keyframes dockIn {
+      from { opacity: 0; transform: translateY(6px) scale(0.96); }
+      to { opacity: var(--shell-opacity); transform: translateY(0) scale(1); }
+    }
+    @keyframes cardRiseIn {
+      0% { opacity: 0; transform: translateY(22px) scale(0.95); }
+      100% { opacity: var(--shell-opacity); transform: translateY(0) scale(1); }
+    }
+    @keyframes cardFoldOut {
+      0% { opacity: var(--shell-opacity); transform: translateY(0) scale(1); }
+      100% { opacity: 0; transform: translateY(18px) scale(0.95); }
+    }
+    @keyframes bladeSweep {
+      0% { transform: translateX(-110%); opacity: 1; }
+      100% { transform: translateX(110%); opacity: 0; }
+    }
+    @keyframes staggerUp {
+      from { opacity: 0; transform: translateY(7px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes floatUp {
+      0%, 100% { transform: translateY(1px); opacity: .55; }
+      50% { transform: translateY(-2px); opacity: 1; }
+    }
+
+    .shell.anim-in .hero-strip { animation: staggerUp 240ms 30ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+    .shell.anim-in #calendarSection { animation: staggerUp 270ms 60ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+    .shell.anim-in .body { animation: staggerUp 300ms 95ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+
     .char-watermark {
       position: absolute; right: -16px; bottom: -14px; width: 132px; height: 132px;
       background-size: cover; background-position: center top;
@@ -99,19 +212,15 @@
       font-size: 10px; font-weight: 800; cursor: pointer; flex-shrink: 0;
       transition: all .14s;
     }
-    .persona-switch:hover { background: rgba(255, 255, 255, 0.12); border-color: var(--t-accent-bright); }
+    .persona-switch:hover { background: rgba(255, 255, 255, 0.14); border-color: var(--t-accent-bright); }
     .persona-mini-ava {
       width: 16px; height: 16px; border-radius: 50%; object-fit: cover; object-position: center top;
       border: 1px solid var(--t-accent-bright);
     }
-    .mini-collapsed-clock {
-      display: none; font-size: 12px; font-weight: 800; color: var(--t-accent-bright);
-      font-variant-numeric: tabular-nums; flex-shrink: 0;
-    }
     .h-badge {
       font-size: 9.5px; font-weight: 700; padding: 1px 5px; border-radius: 999px;
       background: rgba(255, 255, 255, 0.12); border: 1px solid var(--t-line);
-      color: var(--t-fg); flex-shrink: 0; max-width: 100px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      color: var(--t-fg); flex-shrink: 0; max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     }
     .h-badge.overdue { background: rgba(239,68,68,.32); border-color: rgba(251,113,133,.6); color: #fecaca; }
     .h-badge.critical { background: rgba(244,63,94,.28); border-color: rgba(251,113,133,.55); color: #fecdd3; }
@@ -122,10 +231,10 @@
       border: 0; background: transparent; color: var(--t-muted);
       width: 20px; height: 20px; border-radius: 5px;
       display: inline-flex; align-items: center; justify-content: center;
-      font-size: 11px; cursor: pointer; padding: 0;
+      font-size: 11px; cursor: pointer; padding: 0; transition: all .12s;
     }
-    .icon-btn:hover { background: rgba(255,255,255,.12); color: var(--t-accent-bright); }
-    .icon-btn.on { color: var(--t-accent-bright); background: rgba(255,255,255,.1); }
+    .icon-btn:hover { background: rgba(255,255,255,.14); color: var(--t-accent-bright); }
+    .icon-btn.on { color: var(--t-accent-bright); background: rgba(255,255,255,.12); }
 
     .opacity-pop {
       display: none; align-items: center; gap: 6px;
@@ -135,7 +244,7 @@
     .opacity-pop.open { display: flex; }
     .opacity-pop input[type="range"] { flex: 1; accent-color: var(--t-accent); }
 
-    /* Compact 62px Character Portrait + Live Clock Strip */
+    /* Character Portrait + Live Clock Strip */
     .hero-strip {
       display: flex; align-items: center; gap: 9px;
       padding: 6px 8px;
@@ -144,13 +253,13 @@
       flex-shrink: 0;
     }
     .char-frame {
-      width: 52px; height: 52px; border-radius: 10px; flex-shrink: 0;
+      width: 50px; height: 50px; border-radius: 10px; flex-shrink: 0;
       padding: 1.5px;
       background: linear-gradient(135deg, var(--t-accent-bright), var(--t-primary));
       box-shadow: 0 3px 12px rgba(0, 0, 0, 0.4), 0 0 10px var(--t-glow-b);
       cursor: pointer; transition: transform .15s;
     }
-    .char-frame:hover { transform: scale(1.04); }
+    .char-frame:hover { transform: scale(1.05); }
     .char-frame img {
       display: block; width: 100%; height: 100%; border-radius: 8.5px;
       object-fit: cover; object-position: center top;
@@ -166,17 +275,14 @@
     .clock-big-s { font-size: 11px; font-weight: 700; opacity: .82; }
     .hero-date { font-size: 10px; color: var(--t-muted); white-space: nowrap; }
     .hero-sub {
-      font-size: 10.5px; color: var(--t-fg); opacity: .9;
+      font-size: 10.5px; color: var(--t-fg); opacity: .92;
       display: flex; align-items: center; justify-content: space-between; gap: 4px;
       margin-top: 2px;
     }
     .hero-next-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--t-accent-bright); font-weight: 600; }
 
     /* Compact Calendar */
-    .cal-wrap {
-      padding: 5px 7px 5px; flex-shrink: 0;
-      border-bottom: 1px solid var(--t-line-soft);
-    }
+    .cal-wrap { padding: 5px 7px 5px; flex-shrink: 0; border-bottom: 1px solid var(--t-line-soft); }
     .cal-nav { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
     .cal-month { font-size: 11.5px; font-weight: 800; letter-spacing: 0.3px; }
     .cal-month .yr { color: var(--t-accent); margin-right: 3px; }
@@ -205,9 +311,9 @@
       background: var(--t-cell-bg);
       border: 1px solid rgba(255, 255, 255, 0.06);
       display: flex; flex-direction: column; align-items: center; justify-content: center;
-      cursor: pointer; transition: all .1s; overflow: hidden;
+      cursor: pointer; transition: all .12s; overflow: hidden;
     }
-    .cal-cell:hover { border-color: var(--t-accent-bright); background: var(--t-cell-ev); }
+    .cal-cell:hover { border-color: var(--t-accent-bright); background: var(--t-cell-ev); transform: translateY(-1px); }
     .cal-cell.other { opacity: .28; }
     .cal-cell.has-ev { background: var(--t-cell-ev); border-color: var(--t-line); }
     .cal-cell.has-overdue { background: rgba(239, 68, 68, 0.32); border-color: rgba(251, 113, 133, 0.65); }
@@ -220,8 +326,7 @@
     .cal-cell.today .cal-day-num { color: var(--t-accent-bright); }
     .cal-lunar {
       font-size: 8px; line-height: 1.1; margin-top: 1px; color: var(--t-muted);
-      max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-      opacity: .88;
+      max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: .88;
     }
     .cal-lunar.fest { color: var(--t-accent-bright); font-weight: 700; opacity: 1; }
     .cal-hol {
@@ -254,7 +359,7 @@
     .quick-add {
       display: none; flex-direction: column; gap: 4px;
       padding: 5px 6px; border-radius: 6px;
-      background: rgba(0, 0, 0, 0.45); border: 1px solid var(--t-line);
+      background: rgba(0, 0, 0, 0.48); border: 1px solid var(--t-line);
     }
     .quick-add.open { display: flex; }
     .quick-add input {
@@ -289,53 +394,73 @@
   </style>
 </head>
 <body data-persona="saber">
-  <div class="shell" id="shell">
-    <div class="char-watermark" id="charWatermark"></div>
-
-    <div class="header" id="dragHeader" title="拖动移动 · 双击折叠成迷你条">
-      <div class="h-left">
-        <button class="persona-switch" id="personaBtn" title="点击切换主题：Saber ↔ 凉宫春日">
-          <img class="persona-mini-ava" id="miniAva" alt="" />
-          <span id="personaLabel">Saber</span>
-        </button>
-        <span class="mini-collapsed-clock" id="collapsedClock">--:--</span>
-        <span class="h-badge" id="hBadge" style="display:none;"></span>
+  <div class="stage" id="stage">
+    <!-- Minimalist Resting Dock Pill (visible when collapsed) -->
+    <div class="dock-pill" id="dockPill" style="display:none;" title="鼠标悬停展开完整日历 · 拖动调整位置">
+      <div class="dock-ava-wrap" id="dockAvaWrap" title="点击切换 Saber / 凉宫春日">
+        <img id="dockAva" alt="character" />
       </div>
-      <div class="h-btns">
-        <button class="icon-btn" id="layerBtn" title="置顶 / 贴桌面底层 / 普通">📌</button>
-        <button class="icon-btn" id="opacityBtn" title="透明度">◐</button>
-        <button class="icon-btn" id="collapseBtn" title="折叠 / 展开">▾</button>
-        <button class="icon-btn" id="lockBtn" title="锁定位置">🔓</button>
-        <button class="icon-btn" id="openMainBtn" title="主面板">↗</button>
-        <button class="icon-btn" id="closeBtn" title="收起">✕</button>
-      </div>
-    </div>
-
-    <div class="opacity-pop" id="opacityPop">
-      <span>透明</span>
-      <input type="range" id="opacitySlider" min="45" max="100" value="96" />
-      <span id="opacityVal">96%</span>
-    </div>
-
-    <div class="hero-strip" id="heroStrip">
-      <div class="char-frame" id="charFrame" title="点击切换 Saber / 凉宫春日">
-        <img id="heroAva" alt="character" />
-      </div>
-      <div class="hero-info">
-        <div class="hero-top">
-          <span class="clock-big"><span id="liveHM">--:--</span><span class="clock-big-s" id="liveS">:--</span></span>
-          <span class="hero-date" id="liveDate"></span>
+      <div class="dock-mid">
+        <div class="dock-row-1">
+          <span class="dock-clock"><span id="dockHM">--:--</span><span class="dock-clock-s" id="dockS">:--</span></span>
+          <span class="dock-date" id="dockDate"></span>
         </div>
-        <div class="hero-sub" id="heroSub"></div>
+        <div class="dock-row-2" id="dockNext"></div>
+      </div>
+      <div class="dock-hint">
+        <span class="dock-chevron">▲</span>
       </div>
     </div>
 
-    <div id="calendarSection"></div>
-    <div class="body" id="body"></div>
+    <!-- Full Expanded Calendar Shell (visible on hover or when pinned open) -->
+    <div class="shell" id="shell">
+      <div class="char-watermark" id="charWatermark"></div>
+
+      <div class="header" id="dragHeader" title="拖动移动 · 双击收起">
+        <div class="h-left">
+          <button class="persona-switch" id="personaBtn" title="点击切换主题：Saber ↔ 凉宫春日">
+            <img class="persona-mini-ava" id="miniAva" alt="" />
+            <span id="personaLabel">Saber</span>
+          </button>
+          <span class="h-badge" id="hBadge" style="display:none;"></span>
+        </div>
+        <div class="h-btns">
+          <button class="icon-btn" id="autoHoverBtn" title="切换模式：✨ 鼠标悬停展开 / 🧷 常驻展开">✨</button>
+          <button class="icon-btn" id="snapBrBtn" title="一键贴靠桌面右下角">↘</button>
+          <button class="icon-btn" id="layerBtn" title="置顶 / 贴桌面底层 / 普通">📌</button>
+          <button class="icon-btn" id="opacityBtn" title="透明度">◐</button>
+          <button class="icon-btn" id="openMainBtn" title="主面板">↗</button>
+          <button class="icon-btn" id="closeBtn" title="关闭挂件">✕</button>
+        </div>
+      </div>
+
+      <div class="opacity-pop" id="opacityPop">
+        <span>透明</span>
+        <input type="range" id="opacitySlider" min="45" max="100" value="96" />
+        <span id="opacityVal">96%</span>
+      </div>
+
+      <div class="hero-strip" id="heroStrip">
+        <div class="char-frame" id="charFrame" title="点击切换 Saber / 凉宫春日">
+          <img id="heroAva" alt="character" />
+        </div>
+        <div class="hero-info">
+          <div class="hero-top">
+            <span class="clock-big"><span id="liveHM">--:--</span><span class="clock-big-s" id="liveS">:--</span></span>
+            <span class="hero-date" id="liveDate"></span>
+          </div>
+          <div class="hero-sub" id="heroSub"></div>
+        </div>
+      </div>
+
+      <div id="calendarSection"></div>
+      <div class="body" id="body"></div>
+    </div>
   </div>
 
   <script>
     const STORAGE_KEY = "sticky_ddl_v1";
+    const COLLAPSED_H = 66;
     const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
     const CAL_HEADERS = ["一", "二", "三", "四", "五", "六", "日"];
 
@@ -354,9 +479,7 @@
     const TERM_NAMES = ["小寒","大寒","立春","雨水","惊蛰","春分","清明","谷雨","立夏","小满","芒种","夏至","小暑","大暑","立秋","处暑","白露","秋分","寒露","霜降","立冬","小雪","大雪","冬至"];
     const TERM_C21 = [5.4055,20.12,3.87,18.73,5.63,20.646,4.81,20.1,5.52,21.04,5.678,21.37,7.108,22.83,7.5,23.13,7.646,23.042,8.318,23.438,7.438,22.36,7.18,21.94];
     function getSolarTerm(y, m, d) {
-      const idx1 = m * 2, idx2 = m * 2 + 1;
-      const y2 = y % 100;
-      const leap = Math.floor((y2 - 1) / 4);
+      const idx1 = m * 2, idx2 = m * 2 + 1, y2 = y % 100;
       const calc = (idx) => Math.floor(y2 * 0.2422 + TERM_C21[idx]) - (idx < 2 ? Math.floor((y2 - 1) / 4) : Math.floor(y2 / 4));
       if (d === calc(idx1)) return TERM_NAMES[idx1];
       if (d === calc(idx2)) return TERM_NAMES[idx2];
@@ -367,26 +490,16 @@
       const addRange = (y, m, d1, d2, tag) => {
         for (let d = d1; d <= d2; d++) map[`${y}-${String(m).padStart(2,"0")}-${String(d).padStart(2,"0")}`] = tag;
       };
-      // 2025
       addRange(2025,1,1,1,"休"); addRange(2025,1,28,31,"休"); addRange(2025,2,1,4,"休"); map["2025-01-26"]="班"; map["2025-02-08"]="班";
       addRange(2025,4,4,6,"休"); addRange(2025,5,1,5,"休"); map["2025-04-27"]="班"; addRange(2025,5,31,31,"休"); addRange(2025,6,1,2,"休");
       addRange(2025,10,1,8,"休"); map["2025-09-28"]="班"; map["2025-10-11"]="班";
-      // 2026 (Official State Council)
       addRange(2026,1,1,3,"休"); map["2026-01-04"]="班";
       addRange(2026,2,15,23,"休"); map["2026-02-14"]="班"; map["2026-02-28"]="班";
-      addRange(2026,4,4,6,"休");
-      addRange(2026,5,1,5,"休"); map["2026-05-09"]="班";
-      addRange(2026,6,19,21,"休");
-      addRange(2026,9,25,27,"休");
+      addRange(2026,4,4,6,"休"); addRange(2026,5,1,5,"休"); map["2026-05-09"]="班";
+      addRange(2026,6,19,21,"休"); addRange(2026,9,25,27,"休");
       addRange(2026,10,1,7,"休"); map["2026-09-20"]="班"; map["2026-10-10"]="班";
-      // 2027 (Statutory calendar schedule)
-      addRange(2027,1,1,3,"休");
-      addRange(2027,2,6,12,"休");
-      addRange(2027,4,3,5,"休");
-      addRange(2027,5,1,5,"休");
-      addRange(2027,6,9,11,"休");
-      addRange(2027,9,15,17,"休");
-      addRange(2027,10,1,7,"休");
+      addRange(2027,1,1,3,"休"); addRange(2027,2,6,12,"休"); addRange(2027,4,3,5,"休");
+      addRange(2027,5,1,5,"休"); addRange(2027,6,9,11,"休"); addRange(2027,9,15,17,"休"); addRange(2027,10,1,7,"休");
       return map;
     })();
     const cnDayCache = new Map();
@@ -407,20 +520,17 @@
       const { month: lm, day: ld } = parseLunarRaw(d);
       const tom = parseLunarRaw(new Date(y, m, day + 1));
       const isEve = tom.month === "正月" && tom.day === 1;
-      const mdKey = key.slice(5);
       const lFest = isEve ? "除夕" : (LUNAR_FEST[`${lm}-${ld}`] || "");
-      const sFest = SOLAR_FEST[mdKey] || "";
+      const sFest = SOLAR_FEST[key.slice(5)] || "";
       const term = getSolarTerm(y, m, day);
       const festival = lFest || sFest || term || "";
       const dayText = LUNAR_DAYS[ld] || String(ld);
-      const shortLabel = festival || (ld === 1 ? lm : dayText);
-      const holidayTag = CN_HOLIDAYS[key] || "";
       const info = {
         lunarFull: `${lm}${dayText}`,
         festival,
-        shortLabel,
+        shortLabel: festival || (ld === 1 ? lm : dayText),
         isFestival: Boolean(festival),
-        holidayTag
+        holidayTag: CN_HOLIDAYS[key] || ""
       };
       cnDayCache.set(key, info);
       return info;
@@ -443,15 +553,22 @@
 
     let widget = window.LiteAir.widget || {
       widgetId: "sticky-ddl-board",
-      alwaysOnTop: true, desktopLayer: false, opacity: 0.96, collapsed: false, locked: false,
-      payload: { mode: "board" }
+      alwaysOnTop: true, desktopLayer: false, opacity: 0.96, collapsed: true, locked: false,
+      payload: { mode: "board", collapsedHeight: COLLAPSED_H }
     };
-    let state = { version: 1, notes: [], settings: { persona: "saber" } };
+    let state = { version: 1, notes: [], settings: { persona: "saber", autoHover: true } };
     const initNow = new Date();
     let viewYear = initNow.getFullYear();
     let viewMonth = initNow.getMonth();
     let selectedDateKey = "";
     let quickAddOpen = false;
+    let hoverOpenTimer = null;
+    let hoverCloseTimer = null;
+    let isAnimatingState = false;
+    let isPointerInside = false;
+
+    function isBoardMode() { return (widget.payload?.mode || "board") === "board"; }
+    function isAutoHoverEnabled() { return isBoardMode() && state?.settings?.autoHover !== false; }
 
     function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c])); }
     function pad2(n) { return String(n).padStart(2, "0"); }
@@ -479,8 +596,7 @@
     }
 
     function currentPersona() {
-      const id = state?.settings?.persona === "haruhi" ? "haruhi" : "saber";
-      return PERSONAS[id];
+      return PERSONAS[state?.settings?.persona === "haruhi" ? "haruhi" : "saber"];
     }
 
     function applyPersonaVisuals() {
@@ -489,10 +605,12 @@
       document.getElementById("personaLabel").textContent = p.short;
       document.getElementById("miniAva").src = p.img;
       document.getElementById("heroAva").src = p.img;
+      document.getElementById("dockAva").src = p.img;
       document.getElementById("charWatermark").style.backgroundImage = `url("${p.img}")`;
     }
 
-    async function switchPersona() {
+    async function switchPersona(e) {
+      if (e) e.stopPropagation();
       if (!state.settings) state.settings = {};
       state.settings.persona = state.settings.persona === "haruhi" ? "saber" : "haruhi";
       applyPersonaVisuals();
@@ -542,17 +660,103 @@
     function updateClock() {
       const now = new Date();
       const hmStr = `${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
-      const hm = document.getElementById("liveHM");
-      const s = document.getElementById("liveS");
-      const d = document.getElementById("liveDate");
-      const cc = document.getElementById("collapsedClock");
-      if (hm) hm.textContent = hmStr;
-      if (s) s.textContent = `:${pad2(now.getSeconds())}`;
-      if (d) {
-        const cn = getCnDayInfo(now);
-        d.textContent = `${now.getMonth() + 1}/${now.getDate()} 周${WEEKDAYS[now.getDay()]} · ${cn.festival || cn.lunarFull}`;
+      const secStr = `:${pad2(now.getSeconds())}`;
+      const cn = getCnDayInfo(now);
+      const dateStr = `${now.getMonth() + 1}/${now.getDate()} 周${WEEKDAYS[now.getDay()]} · ${cn.festival || cn.lunarFull}`;
+
+      const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+      set("liveHM", hmStr); set("liveS", secStr); set("liveDate", dateStr);
+      set("dockHM", hmStr); set("dockS", secStr); set("dockDate", dateStr);
+    }
+
+    // ==================== Smooth Hover-to-Expand & Fold-Down Choreography ====================
+    async function expandWithAnimation() {
+      if (!widget.collapsed || isAnimatingState) return;
+      isAnimatingState = true;
+      clearTimeout(hoverCloseTimer);
+      try {
+        // 1. Expand OS window upward from exact bottom-right anchor
+        widget = await window.LiteAir.widgets.update(widget.widgetId, {
+          collapsed: false,
+          anchorBottom: true,
+          collapsedHeight: COLLAPSED_H
+        });
+        // 2. Swap dock -> shell with spring rise-up animation
+        const dock = document.getElementById("dockPill");
+        const shell = document.getElementById("shell");
+        dock.style.display = "none";
+        shell.style.display = "flex";
+        shell.classList.remove("anim-out", "anim-in");
+        void shell.offsetWidth; // trigger reflow for crisp restart
+        shell.classList.add("anim-in");
+        render();
+      } finally {
+        setTimeout(() => { isAnimatingState = false; }, 120);
       }
-      if (cc) cc.textContent = hmStr;
+    }
+
+    async function collapseWithAnimation() {
+      if (widget.collapsed || isAnimatingState) return;
+      if (quickAddOpen || document.getElementById("opacityPop").classList.contains("open")) return;
+      isAnimatingState = true;
+      clearTimeout(hoverOpenTimer);
+      const shell = document.getElementById("shell");
+      shell.classList.remove("anim-in");
+      shell.classList.add("anim-out");
+      setTimeout(async () => {
+        try {
+          if (isPointerInside && isAutoHoverEnabled()) {
+            // User moved back in during fade-out: recover smoothly!
+            shell.classList.remove("anim-out");
+            shell.classList.add("anim-in");
+            return;
+          }
+          widget = await window.LiteAir.widgets.update(widget.widgetId, {
+            collapsed: true,
+            anchorBottom: true,
+            collapsedHeight: COLLAPSED_H
+          });
+          shell.classList.remove("anim-out");
+          syncVisibility();
+        } finally {
+          isAnimatingState = false;
+        }
+      }, 175);
+    }
+
+    function syncVisibility() {
+      const dock = document.getElementById("dockPill");
+      const shell = document.getElementById("shell");
+      if (widget.collapsed) {
+        shell.style.display = "none";
+        dock.style.display = "flex";
+        document.getElementById("opacityPop").classList.remove("open");
+      } else {
+        dock.style.display = "none";
+        shell.style.display = "flex";
+      }
+    }
+
+    function syncChrome() {
+      document.documentElement.style.setProperty("--shell-opacity", String(widget.opacity || 0.96));
+      const layerBtn = document.getElementById("layerBtn");
+      if (widget.desktopLayer) { layerBtn.textContent = "🖥"; layerBtn.classList.add("on"); }
+      else if (widget.alwaysOnTop) { layerBtn.textContent = "📌"; layerBtn.classList.add("on"); }
+      else { layerBtn.textContent = "⬜"; layerBtn.classList.remove("on"); }
+
+      const ahBtn = document.getElementById("autoHoverBtn");
+      const ah = isAutoHoverEnabled();
+      ahBtn.textContent = ah ? "✨" : "🧷";
+      ahBtn.title = ah
+        ? "当前：简约悬停展开模式（鼠标移开自动收起，点击改为常驻展开）"
+        : "当前：常驻展开模式（点击改为鼠标悬停自动展开）";
+      ahBtn.classList.toggle("on", ah);
+
+      const pct = Math.round((widget.opacity || 0.96) * 100);
+      document.getElementById("opacitySlider").value = String(pct);
+      document.getElementById("opacityVal").textContent = `${pct}%`;
+
+      syncVisibility();
     }
 
     async function loadData() {
@@ -561,7 +765,8 @@
         if (raw) {
           const parsed = JSON.parse(raw);
           if (parsed && Array.isArray(parsed.notes)) state = parsed;
-          if (!state.settings) state.settings = { persona: "saber" };
+          if (!state.settings) state.settings = { persona: "saber", autoHover: true };
+          if (state.settings.autoHover === undefined) state.settings.autoHover = true;
         }
       } catch (_) {}
       render();
@@ -572,31 +777,6 @@
       render();
     }
 
-    function syncChrome() {
-      const layerBtn = document.getElementById("layerBtn");
-      if (widget.desktopLayer) { layerBtn.textContent = "🖥"; layerBtn.classList.add("on"); }
-      else if (widget.alwaysOnTop) { layerBtn.textContent = "📌"; layerBtn.classList.add("on"); }
-      else { layerBtn.textContent = "⬜"; layerBtn.classList.remove("on"); }
-
-      const lockBtn = document.getElementById("lockBtn");
-      lockBtn.textContent = widget.locked ? "🔒" : "🔓";
-      lockBtn.classList.toggle("on", Boolean(widget.locked));
-      document.getElementById("dragHeader").classList.toggle("locked", Boolean(widget.locked));
-
-      const colBtn = document.getElementById("collapseBtn");
-      colBtn.textContent = widget.collapsed ? "▸" : "▾";
-      const hideBody = Boolean(widget.collapsed);
-      document.getElementById("collapsedClock").style.display = hideBody ? "inline" : "none";
-      document.getElementById("heroStrip").style.display = hideBody ? "none" : "flex";
-      document.getElementById("calendarSection").style.display = hideBody ? "none" : "block";
-      document.getElementById("body").style.display = hideBody ? "none" : "flex";
-      if (hideBody) document.getElementById("opacityPop").classList.remove("open");
-
-      const pct = Math.round((widget.opacity || 0.96) * 100);
-      document.getElementById("opacitySlider").value = String(pct);
-      document.getElementById("opacityVal").textContent = `${pct}%`;
-    }
-
     function renderCalendarBoard() {
       const p = currentPersona();
       const allEvents = collectAllEvents();
@@ -604,15 +784,11 @@
       const next = upcoming[0] || null;
       const nextCd = next ? fmtCountdown(next.dueMs) : null;
 
-      const badge = document.getElementById("hBadge");
-      if (next && nextCd && widget.collapsed) {
-        badge.style.display = "inline-block";
-        badge.className = `h-badge ${nextCd.tone}`;
-        badge.textContent = `${next.shortTag} ${nextCd.text}`;
-      } else {
-        badge.style.display = "none";
-      }
-
+      // Update both Dock Pill and Expanded Hero next-DDL summary
+      const summaryHtml = next && nextCd
+        ? `<span class="dock-next-txt" title="${esc(next.title)}">最近：${esc(next.title)}</span><span class="h-badge ${nextCd.tone}">${nextCd.text}</span>`
+        : `<span style="color:var(--t-muted);font-size:10px;">${esc(p.idleLine)}</span>`;
+      document.getElementById("dockNext").innerHTML = summaryHtml;
       document.getElementById("heroSub").innerHTML = next && nextCd
         ? `<span class="hero-next-name" title="${esc(next.title)}">最近：${esc(next.title)}</span><span class="h-badge ${nextCd.tone}">${nextCd.text}</span>`
         : `<span style="color:var(--t-muted);font-size:10px;">${esc(p.idleLine)}</span>`;
@@ -734,24 +910,14 @@
         quickAddOpen = !quickAddOpen;
         render();
         if (quickAddOpen) {
-          const inp = document.getElementById("qaTitle");
-          inp?.focus();
+          document.getElementById("qaTitle")?.focus();
           document.getElementById("body").scrollTop = 0;
         }
       };
-      document.getElementById("qaCancelBtn")?.addEventListener("click", () => {
-        quickAddOpen = false;
-        render();
-      });
+      document.getElementById("qaCancelBtn")?.addEventListener("click", () => { quickAddOpen = false; render(); });
       document.getElementById("qaTitle")?.addEventListener("keydown", (e) => {
-        if (e.key === "Escape") {
-          e.preventDefault();
-          quickAddOpen = false;
-          render();
-        } else if (e.key === "Enter") {
-          e.preventDefault();
-          document.getElementById("qaSaveBtn")?.click();
-        }
+        if (e.key === "Escape") { e.preventDefault(); quickAddOpen = false; render(); }
+        else if (e.key === "Enter") { e.preventDefault(); document.getElementById("qaSaveBtn")?.click(); }
       });
       document.getElementById("clearDayFilterBtn")?.addEventListener("click", () => { selectedDateKey = ""; render(); });
 
@@ -811,22 +977,14 @@
       document.getElementById("calendarSection").innerHTML = "";
       const note = state.notes.find(n => n.id === noteId);
       const body = document.getElementById("body");
-      const badge = document.getElementById("hBadge");
       if (!note) {
-        badge.style.display = "none";
         body.innerHTML = `<div style="text-align:center;padding:18px;font-size:11px;color:var(--t-muted);">该便签已删除</div>`;
         return;
       }
       document.getElementById("heroSub").innerHTML = `<span class="hero-next-name">${esc(note.title || "便利贴")}</span>`;
+      document.getElementById("dockNext").innerHTML = `<span class="dock-next-txt">${esc(note.title || "便利贴")}</span>`;
 
       if (note.kind === "paper") {
-        const upcoming = (note.milestones || []).filter(m => !m.done && m.dueDate)
-          .sort((a, b) => computeDueMs(a.dueDate, a.dueTime, a.isAoe) - computeDueMs(b.dueDate, b.dueTime, b.isAoe));
-        const next = upcoming[0];
-        const nextCd = next ? fmtCountdown(computeDueMs(next.dueDate, next.dueTime, next.isAoe)) : null;
-        badge.style.display = nextCd ? "inline-block" : "none";
-        if (nextCd) { badge.className = `h-badge ${nextCd.tone}`; badge.textContent = nextCd.text; }
-
         body.innerHTML = `
           ${(note.milestones || []).map(m => {
             const dueMs = computeDueMs(m.dueDate, m.dueTime, m.isAoe);
@@ -850,10 +1008,6 @@
           };
         });
       } else {
-        const dueMs = note.remindAt ? new Date(note.remindAt).getTime() : 0;
-        const cd = dueMs > 0 ? fmtCountdown(dueMs) : null;
-        badge.style.display = cd ? "inline-block" : "none";
-        if (cd) { badge.className = `h-badge ${cd.tone}`; badge.textContent = cd.text; }
         body.innerHTML = `<textarea class="memo-area" id="inlineMemo" placeholder="随手记...">${esc(note.memo || "")}</textarea>`;
       }
 
@@ -874,24 +1028,73 @@
       applyPersonaVisuals();
       syncChrome();
       updateClock();
-      const mode = widget.payload?.mode || "board";
-      if (mode === "note" && widget.payload?.noteId) renderSingleNote(widget.payload.noteId);
+      if (!isBoardMode() && widget.payload?.noteId) renderSingleNote(widget.payload.noteId);
       else renderCalendarBoard();
     }
 
+    // ==================== Mouse Hover Enter / Leave Listeners ====================
+    document.addEventListener("mouseenter", () => {
+      isPointerInside = true;
+      clearTimeout(hoverCloseTimer);
+      if (isAutoHoverEnabled() && widget.collapsed) {
+        clearTimeout(hoverOpenTimer);
+        hoverOpenTimer = setTimeout(() => {
+          if (isPointerInside) expandWithAnimation();
+        }, 65);
+      }
+    });
+
+    document.addEventListener("mouseleave", () => {
+      isPointerInside = false;
+      clearTimeout(hoverOpenTimer);
+      if (isAutoHoverEnabled() && !widget.collapsed) {
+        clearTimeout(hoverCloseTimer);
+        hoverCloseTimer = setTimeout(() => {
+          if (!isPointerInside) collapseWithAnimation();
+        }, 380);
+      }
+    });
+
+    // Drag & click behavior on minimalist dock pill
+    const dockPill = document.getElementById("dockPill");
+    dockPill.addEventListener("mousedown", (e) => {
+      if (e.target.closest("#dockAvaWrap") || widget.locked || e.button !== 0) return;
+      if (e.detail === 1) window.LiteAir.window.startDragging();
+    });
+    dockPill.addEventListener("click", (e) => {
+      if (e.target.closest("#dockAvaWrap")) return;
+      if (widget.collapsed) expandWithAnimation();
+    });
+    document.getElementById("dockAvaWrap").onclick = switchPersona;
+
+    // Drag & double-click collapse on expanded header
     const header = document.getElementById("dragHeader");
     header.addEventListener("mousedown", (e) => {
       if (e.target.closest("button") || widget.locked || e.button !== 0) return;
       if (e.detail === 1) window.LiteAir.window.startDragging();
     });
-    header.addEventListener("dblclick", async (e) => {
+    header.addEventListener("dblclick", (e) => {
       if (e.target.closest("button")) return;
-      widget = await window.LiteAir.widgets.update(widget.widgetId, { collapsed: !widget.collapsed });
-      render();
+      collapseWithAnimation();
     });
 
     document.getElementById("personaBtn").onclick = switchPersona;
     document.getElementById("charFrame").onclick = switchPersona;
+
+    document.getElementById("autoHoverBtn").onclick = async () => {
+      if (!state.settings) state.settings = {};
+      state.settings.autoHover = !isAutoHoverEnabled();
+      await saveData();
+      window.LiteAir.ui.toast(state.settings.autoHover ? "✨ 已开启简约悬停展开" : "🧷 已切换为常驻展开");
+    };
+
+    document.getElementById("snapBrBtn").onclick = async () => {
+      widget = await window.LiteAir.widgets.update(widget.widgetId, {
+        snapBottomRight: true,
+        collapsedHeight: COLLAPSED_H
+      });
+      window.LiteAir.ui.toast("↘ 已贴靠桌面右下角");
+    };
 
     document.getElementById("layerBtn").onclick = async () => {
       let patch;
@@ -906,15 +1109,8 @@
     document.getElementById("opacitySlider").oninput = async (e) => {
       const val = Number(e.target.value);
       document.getElementById("opacityVal").textContent = `${val}%`;
+      document.documentElement.style.setProperty("--shell-opacity", String(val / 100));
       widget = await window.LiteAir.widgets.update(widget.widgetId, { opacity: val / 100 });
-    };
-    document.getElementById("collapseBtn").onclick = async () => {
-      widget = await window.LiteAir.widgets.update(widget.widgetId, { collapsed: !widget.collapsed });
-      render();
-    };
-    document.getElementById("lockBtn").onclick = async () => {
-      widget = await window.LiteAir.widgets.update(widget.widgetId, { locked: !widget.locked });
-      syncChrome();
     };
     document.getElementById("openMainBtn").onclick = () => window.LiteAir.widgets.openMainPlugin(widget.payload?.noteId || "");
     document.getElementById("closeBtn").onclick = () => window.LiteAir.widgets.close(widget.widgetId);
@@ -922,7 +1118,7 @@
     // Smooth mouse-wheel month switching over calendar area
     let lastWheelAt = 0;
     document.getElementById("calendarSection").addEventListener("wheel", (e) => {
-      if ((widget.payload?.mode || "board") !== "board") return;
+      if (!isBoardMode()) return;
       if (Math.abs(e.deltaY) < 4 && Math.abs(e.deltaX) < 4) return;
       e.preventDefault();
       const now = Date.now();
@@ -947,7 +1143,10 @@
       if (document.activeElement?.id === "inlineMemo" || document.activeElement?.id === "qaTitle") return;
       loadData();
     });
-    window.LiteAir.events.onWidgetUpdated((next) => { widget = next; render(); });
+    window.LiteAir.events.onWidgetUpdated((next) => {
+      widget = next;
+      syncChrome();
+    });
 
     setInterval(updateClock, 1000);
     setInterval(() => {
@@ -955,7 +1154,22 @@
       render();
     }, 30_000);
 
-    loadData();
+    // One-time migrate existing board widget into bottom-right minimalist hover dock
+    (async () => {
+      if (isBoardMode() && !widget.payload?.dockedBrV14) {
+        try {
+          widget = await window.LiteAir.widgets.update(widget.widgetId, {
+            width: 306,
+            height: 432,
+            collapsed: true,
+            snapBottomRight: true,
+            collapsedHeight: COLLAPSED_H,
+            payload: { ...(widget.payload || {}), mode: "board", collapsedHeight: COLLAPSED_H, dockedBrV14: true }
+          });
+        } catch (_) {}
+      }
+      loadData();
+    })();
   </script>
 </body>
 </html>

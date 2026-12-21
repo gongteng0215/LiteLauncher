@@ -34,6 +34,10 @@ export default function PluginWidgetApp() {
   const iframeRef = useRef<HTMLIFrameElement>(null);
 
   useEffect(() => {
+    document.documentElement.style.background = "transparent";
+    document.body.style.background = "transparent";
+    const rootEl = document.getElementById("root");
+    if (rootEl) rootEl.style.background = "transparent";
     if (!widgetId) {
       setError("Missing widgetId");
       return;
@@ -165,14 +169,14 @@ export default function PluginWidgetApp() {
   }
 
   return (
-    <div className="relative h-screen w-screen overflow-hidden bg-[var(--bg)]">
+    <div className="relative h-screen w-screen overflow-hidden bg-transparent">
       {ctx ? (
         <iframe
           ref={iframeRef}
           title={ctx.widget.title}
           sandbox="allow-scripts allow-forms"
           srcDoc={srcDoc}
-          className="block h-full w-full border-0 bg-[var(--bg)]"
+          className="block h-full w-full border-0 bg-transparent"
         />
       ) : (
         <div className="flex h-full items-center justify-center text-xs text-[var(--fg-muted)]">

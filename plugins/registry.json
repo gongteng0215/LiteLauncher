@@ -28,10 +28,10 @@
         "en-US": "Anime Paper Calendar (Saber / Haruhi)"
       },
       "description": {
-        "zh-CN": "Saber 骑士王 & 凉宫春日双主题桌面排期日历：含角色立绘、农历/二十四节气/法定放假调休（休/班）、滚轮切月、AoE 倒计时与后台弹窗提醒",
-        "en-US": "Compact desktop paper calendar with Saber & Haruhi themes, Chinese lunar/festivals/holidays, wheel navigation, AoE deadlines & reminders"
+        "zh-CN": "右下角简约悬停动画排期日历（Saber / 凉宫春日双主题）：平时缩成极简时钟胶囊，鼠标悬停丝滑上浮展开完整农历/放假月历与论文倒计时",
+        "en-US": "Bottom-right minimalist hover-expand animated calendar (Saber / Haruhi) with lunar dates, holidays, wheel navigation & paper reminders"
       },
-      "version": "1.3.0",
+      "version": "1.4.0",
       "author": "LiteLauncher",
       "category": "productivity",
       "keywords": ["sticky", "note", "notes", "ddl", "deadline", "paper", "schedule", "reminder", "todo", "calendar", "saber", "haruhi", "bianlitie", "lunwen", "paiqi", "tixing", "rili", "便利贴", "便签", "日历", "论文", "排期", "截稿", "提醒", "倒计时", "凉宫春日"],
