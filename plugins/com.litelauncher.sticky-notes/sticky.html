@@ -1765,25 +1765,22 @@
     document.getElementById("openMainBtn").onclick = () => window.LiteAir.widgets.openMainPlugin(widget.payload?.noteId || "");
     document.getElementById("closeBtn").onclick = () => window.LiteAir.widgets.close(widget.widgetId);
 
-    // Smooth mouse-wheel month switching
+    // Smooth mouse-wheel month switching (only on the day grid; never hijack wheel while picking year/month/date)
     let lastWheelAt = 0;
     document.getElementById("calendarSection").addEventListener("wheel", (e) => {
       if (!isBoardMode()) return;
+      if (calViewMode !== "days") return;
+      if (e.target.closest("input, select, .ym-panel, .ym-foot, .cal-nav")) return;
+      if (document.activeElement && document.activeElement.matches("input, select")) return;
       if (Math.abs(e.deltaY) < 4 && Math.abs(e.deltaX) < 4) return;
       e.preventDefault();
       const now = Date.now();
       if (now - lastWheelAt < 140) return;
       lastWheelAt = now;
       const dir = (Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX) > 0 ? 1 : -1;
-      if (calViewMode === "years") {
-        yearPageStart += dir * 12;
-      } else if (calViewMode === "months") {
-        viewYear += dir;
-      } else {
-        viewMonth += dir;
-        if (viewMonth < 0) { viewMonth = 11; viewYear--; }
-        else if (viewMonth > 11) { viewMonth = 0; viewYear++; }
-      }
+      viewMonth += dir;
+      if (viewMonth < 0) { viewMonth = 11; viewYear--; }
+      else if (viewMonth > 11) { viewMonth = 0; viewYear++; }
       render();
     }, { passive: false });
 

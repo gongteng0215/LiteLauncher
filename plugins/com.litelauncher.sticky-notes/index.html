@@ -1072,7 +1072,9 @@
       document.getElementById("calPrevBtn")?.addEventListener("click", () => { viewMonth--; if (viewMonth < 0) { viewMonth = 11; viewYear--; } render(); });
       document.getElementById("calNextBtn")?.addEventListener("click", () => { viewMonth++; if (viewMonth > 11) { viewMonth = 0; viewYear++; } render(); });
       document.getElementById("calTodayBtn")?.addEventListener("click", () => { const n = new Date(); viewYear = n.getFullYear(); viewMonth = n.getMonth(); selectedDateKey = ""; render(); });
-      root.querySelector(".cal-panel")?.addEventListener("wheel", (e) => {
+      root.querySelector(".month-grid")?.addEventListener("wheel", (e) => {
+        if (e.target.closest("input, select, .cal-bar")) return;
+        if (document.activeElement && document.activeElement.matches("input, select")) return;
         if (Math.abs(e.deltaY) < 4 && Math.abs(e.deltaX) < 4) return;
         e.preventDefault();
         const now = Date.now();
