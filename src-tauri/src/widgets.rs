@@ -96,18 +96,13 @@ fn apply_win32_style(win: &WebviewWindow, desktop_layer: bool, always_on_top: bo
 fn apply_win32_style(_win: &WebviewWindow, _desktop_layer: bool, _always_on_top: bool) {}
 
 /// Atomically moves and resizes a widget window in a single Win32 `SetWindowPos` call
-/// so bottom-anchored expand/collapse has zero two-step jump flicker.
+/// using physical virtual-desktop coordinates `(px_x, px_y)` and physical size `(px_w, px_h)`.
 #[cfg(windows)]
-fn set_bounds_atomic(win: &WebviewWindow, x: i32, y: i32, width: i32, height: i32) {
+fn set_bounds_physical(win: &WebviewWindow, px_x: i32, px_y: i32, px_w: i32, px_h: i32) {
     use windows::Win32::{
         Foundation::HWND,
         UI::WindowsAndMessaging::{SetWindowPos, SWP_NOACTIVATE, SWP_NOZORDER},
     };
-    let scale = win.scale_factor().unwrap_or(1.0);
-    let px_x = (x as f64 * scale).round() as i32;
-    let px_y = (y as f64 * scale).round() as i32;
-    let px_w = (width as f64 * scale).round().max(1.0) as i32;
-    let px_h = (height as f64 * scale).round().max(1.0) as i32;
     if let Ok(hwnd_raw) = win.hwnd() {
         unsafe {
             let _ = SetWindowPos(
@@ -115,8 +110,8 @@ fn set_bounds_atomic(win: &WebviewWindow, x: i32, y: i32, width: i32, height: i3
                 None,
                 px_x,
                 px_y,
-                px_w,
-                px_h,
+                px_w.max(1),
+                px_h.max(1),
                 SWP_NOZORDER | SWP_NOACTIVATE,
             );
         }
@@ -124,36 +119,100 @@ fn set_bounds_atomic(win: &WebviewWindow, x: i32, y: i32, width: i32, height: i3
 }
 
 #[cfg(not(windows))]
-fn set_bounds_atomic(win: &WebviewWindow, x: i32, y: i32, width: i32, height: i32) {
-    let _ = win.set_position(tauri::LogicalPosition::new(x as f64, y as f64));
-    let _ = win.set_size(tauri::LogicalSize::new(width as f64, height as f64));
+fn set_bounds_physical(win: &WebviewWindow, px_x: i32, px_y: i32, px_w: i32, px_h: i32) {
+    let _ = win.set_position(tauri::PhysicalPosition::new(px_x, px_y));
+    let _ = win.set_size(tauri::PhysicalSize::new(px_w.max(1) as u32, px_h.max(1) as u32));
 }
 
-fn work_area_logical(app: &AppHandle) -> (i32, i32, i32, i32) {
-    if let Ok(Some(mon)) = app.primary_monitor() {
-        let scale = mon.scale_factor();
+#[derive(Clone, Copy)]
+struct MonitorMetrics {
+    wa_x: i32,
+    wa_y: i32,
+    wa_w: i32,
+    wa_h: i32,
+    scale: f64,
+}
+
+impl MonitorMetrics {
+    fn from_tauri(mon: &tauri::Monitor) -> Self {
         let wa = mon.work_area();
-        return (
-            (wa.position.x as f64 / scale).round() as i32,
-            (wa.position.y as f64 / scale).round() as i32,
-            (wa.size.width as f64 / scale).round() as i32,
-            (wa.size.height as f64 / scale).round() as i32,
-        );
+        Self {
+            wa_x: wa.position.x,
+            wa_y: wa.position.y,
+            wa_w: wa.size.width as i32,
+            wa_h: wa.size.height as i32,
+            scale: mon.scale_factor().max(0.5),
+        }
     }
-    (0, 0, 1440, 860)
+
+    fn contains_point(&self, px_x: i32, px_y: i32) -> bool {
+        px_x >= self.wa_x - 32
+            && px_x < self.wa_x + self.wa_w + 32
+            && px_y >= self.wa_y - 32
+            && px_y < self.wa_y + self.wa_h + 120
+    }
 }
 
-/// Default position: docked cleanly in the bottom-right corner above the Windows taskbar.
-fn compute_bottom_right_position(
-    app: &AppHandle,
-    width: i32,
-    eff_height: i32,
+fn primary_monitor_metrics(app: &AppHandle) -> MonitorMetrics {
+    if let Ok(Some(mon)) = app.primary_monitor() {
+        return MonitorMetrics::from_tauri(&mon);
+    }
+    MonitorMetrics {
+        wa_x: 0,
+        wa_y: 0,
+        wa_w: 1920,
+        wa_h: 1040,
+        scale: 1.0,
+    }
+}
+
+fn monitor_metrics_for_window(app: &AppHandle, win: &WebviewWindow) -> MonitorMetrics {
+    if let Ok(Some(mon)) = win.current_monitor() {
+        return MonitorMetrics::from_tauri(&mon);
+    }
+    if let Ok(pos) = win.outer_position() {
+        if let Some(m) = monitor_metrics_for_point(app, pos.x, pos.y) {
+            return m;
+        }
+    }
+    primary_monitor_metrics(app)
+}
+
+fn monitor_metrics_for_point(app: &AppHandle, px_x: i32, px_y: i32) -> Option<MonitorMetrics> {
+    let monitors = app.available_monitors().ok()?;
+    for mon in &monitors {
+        let pos = mon.position();
+        let sz = mon.size();
+        if px_x >= pos.x
+            && px_x < pos.x + sz.width as i32
+            && px_y >= pos.y
+            && px_y < pos.y + sz.height as i32
+        {
+            return Some(MonitorMetrics::from_tauri(mon));
+        }
+    }
+    for mon in &monitors {
+        let m = MonitorMetrics::from_tauri(mon);
+        if m.contains_point(px_x, px_y) {
+            return Some(m);
+        }
+    }
+    None
+}
+
+/// Default position in physical virtual-desktop pixels: bottom-right corner of the given monitor.
+fn compute_bottom_right_physical(
+    mon: MonitorMetrics,
+    logical_w: i32,
+    logical_h: i32,
     existing_count: usize,
 ) -> (i32, i32) {
-    let (wa_x, wa_y, wa_w, wa_h) = work_area_logical(app);
-    let offset = (existing_count as i32 % 5) * 22;
-    let x = (wa_x + wa_w - width - 14 - offset).max(wa_x + 12);
-    let y = (wa_y + wa_h - eff_height - 14 - offset).max(wa_y + 12);
+    let px_w = (logical_w as f64 * mon.scale).round() as i32;
+    let px_h = (logical_h as f64 * mon.scale).round() as i32;
+    let margin = (14.0 * mon.scale).round() as i32;
+    let offset = ((existing_count as i32 % 5) as f64 * 22.0 * mon.scale).round() as i32;
+    let x = (mon.wa_x + mon.wa_w - px_w - margin - offset).max(mon.wa_x + 8);
+    let y = (mon.wa_y + mon.wa_h - px_h - margin - offset).max(mon.wa_y + 8);
     (x, y)
 }
 
@@ -210,7 +269,9 @@ pub fn open_widget(
         height
     };
 
-    let (default_x, default_y) = compute_bottom_right_position(app, width, eff_height, existing_count);
+    let primary = primary_monitor_metrics(app);
+    let (default_x, default_y) =
+        compute_bottom_right_physical(primary, width, eff_height, existing_count);
     let x = params
         .get("x")
         .and_then(|v| v.as_i64())
@@ -287,11 +348,22 @@ pub fn spawn_or_show_widget_window(
         rec.height
     };
 
+    let (mon, target_x, target_y) = match monitor_metrics_for_point(app, rec.x, rec.y) {
+        Some(m) => (m, rec.x, rec.y),
+        None => {
+            let p = primary_monitor_metrics(app);
+            let (bx, by) = compute_bottom_right_physical(p, rec.width, eff_height, 0);
+            (p, bx, by)
+        }
+    };
+    let px_w = (rec.width as f64 * mon.scale).round() as i32;
+    let px_h = (eff_height as f64 * mon.scale).round() as i32;
+
     if let Some(win) = app.get_webview_window(&label) {
         let _ = win.set_title(&rec.title);
         let _ = win.set_always_on_top(rec.always_on_top && !rec.desktop_layer);
         let _ = win.set_resizable(!rec.collapsed && !rec.locked);
-        set_bounds_atomic(&win, rec.x, rec.y, rec.width, eff_height);
+        set_bounds_physical(&win, target_x, target_y, px_w, px_h);
         apply_win32_style(&win, rec.desktop_layer, rec.always_on_top);
         let _ = win.unminimize();
         let _ = win.show();
@@ -306,7 +378,6 @@ pub fn spawn_or_show_widget_window(
         .title(&rec.title)
         .inner_size(rec.width as f64, eff_height as f64)
         .min_inner_size(220.0, 36.0)
-        .position(rec.x as f64, rec.y as f64)
         .resizable(!rec.collapsed && !rec.locked)
         .decorations(false)
         .transparent(true)
@@ -314,10 +385,17 @@ pub fn spawn_or_show_widget_window(
         .always_on_top(rec.always_on_top && !rec.desktop_layer)
         .skip_taskbar(true)
         .focused(false)
-        .visible(true);
+        .visible(false);
 
     let win = builder.build().map_err(|e| e.to_string())?;
+    set_bounds_physical(&win, target_x, target_y, px_w, px_h);
+    // Re-apply after initial placement in case the target monitor has a different DPI scale.
+    let actual_mon = monitor_metrics_for_window(app, &win);
+    let actual_w = (rec.width as f64 * actual_mon.scale).round() as i32;
+    let actual_h = (eff_height as f64 * actual_mon.scale).round() as i32;
+    set_bounds_physical(&win, target_x, target_y, actual_w, actual_h);
     apply_win32_style(&win, rec.desktop_layer, rec.always_on_top);
+    let _ = win.show();
     Ok(())
 }
 
@@ -395,34 +473,40 @@ pub fn update_widget(
         .unwrap_or(true);
 
     let label = widget_window_label(&rec.widget_id);
+    let active_win = app.get_webview_window(&label);
+    let mon = active_win
+        .as_ref()
+        .map(|w| monitor_metrics_for_window(app, w))
+        .or_else(|| monitor_metrics_for_point(app, rec.x, rec.y))
+        .unwrap_or_else(|| primary_monitor_metrics(app));
+    let next_px_w = (rec.width as f64 * mon.scale).round() as i32;
+    let next_px_h = (next_eff_h as f64 * mon.scale).round() as i32;
+
     if snap_br {
-        let (bx, by) = compute_bottom_right_position(app, rec.width, next_eff_h, 0);
+        let (bx, by) = compute_bottom_right_physical(mon, rec.width, next_eff_h, 0);
         rec.x = bx;
         rec.y = by;
     } else if anchor_bottom && next_eff_h != prev_eff_h {
-        let (wa_x, wa_y, wa_w, wa_h) = work_area_logical(app);
-        let (cur_x, cur_y, cur_h) = if let Some(win) = app.get_webview_window(&label) {
-            let scale = win.scale_factor().unwrap_or(1.0);
+        let (cur_x, cur_y, cur_px_h) = if let Some(ref win) = active_win {
             let pos = win
                 .outer_position()
-                .map(|p| {
-                    (
-                        (p.x as f64 / scale).round() as i32,
-                        (p.y as f64 / scale).round() as i32,
-                    )
-                })
+                .map(|p| (p.x, p.y))
                 .unwrap_or((rec.x, rec.y));
             let h = win
                 .inner_size()
-                .map(|s| (s.height as f64 / scale).round() as i32)
-                .unwrap_or(prev_eff_h);
+                .map(|s| s.height as i32)
+                .unwrap_or_else(|_| (prev_eff_h as f64 * mon.scale).round() as i32);
             (pos.0, pos.1, h)
         } else {
-            (rec.x, rec.y, prev_eff_h)
+            (rec.x, rec.y, (prev_eff_h as f64 * mon.scale).round() as i32)
         };
-        let bottom = cur_y + cur_h;
-        let new_y = (bottom - next_eff_h).clamp(wa_y + 8, (wa_y + wa_h - next_eff_h - 6).max(wa_y + 8));
-        let new_x = cur_x.clamp(wa_x + 4, (wa_x + wa_w - rec.width - 4).max(wa_x + 4));
+        let pad_x = (4.0 * mon.scale).round() as i32;
+        let pad_y = (6.0 * mon.scale).round() as i32;
+        let bottom = cur_y + cur_px_h;
+        let new_y = (bottom - next_px_h)
+            .clamp(mon.wa_y + pad_y, (mon.wa_y + mon.wa_h - next_px_h - pad_y).max(mon.wa_y + pad_y));
+        let new_x = cur_x
+            .clamp(mon.wa_x + pad_x, (mon.wa_x + mon.wa_w - next_px_w - pad_x).max(mon.wa_x + pad_x));
         rec.x = new_x;
         rec.y = new_y;
     } else {
@@ -436,12 +520,17 @@ pub fn update_widget(
 
     db.widget_upsert(&rec).map_err(|e| e.to_string())?;
 
-    if let Some(win) = app.get_webview_window(&label) {
+    if let Some(win) = active_win {
         let _ = win.set_title(&rec.title);
         let _ = win.set_always_on_top(rec.always_on_top && !rec.desktop_layer);
         let _ = win.set_resizable(!rec.collapsed && !rec.locked);
-        if snap_br || next_eff_h != prev_eff_h || patch.get("width").is_some() || patch.get("x").is_some() || patch.get("y").is_some() {
-            set_bounds_atomic(&win, rec.x, rec.y, rec.width, next_eff_h);
+        if snap_br
+            || next_eff_h != prev_eff_h
+            || patch.get("width").is_some()
+            || patch.get("x").is_some()
+            || patch.get("y").is_some()
+        {
+            set_bounds_physical(&win, rec.x, rec.y, next_px_w, next_px_h);
         }
         apply_win32_style(&win, rec.desktop_layer, rec.always_on_top);
     }
@@ -489,10 +578,7 @@ pub fn persist_window_bounds(db: &Database, win: &WebviewWindow) {
     };
     let scale = win.scale_factor().unwrap_or(1.0);
     let pos = match win.outer_position() {
-        Ok(p) => (
-            (p.x as f64 / scale).round() as i32,
-            (p.y as f64 / scale).round() as i32,
-        ),
+        Ok(p) => (p.x, p.y),
         Err(_) => (rec.x, rec.y),
     };
     let size = match win.inner_size() {
