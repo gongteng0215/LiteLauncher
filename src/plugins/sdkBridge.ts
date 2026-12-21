@@ -85,7 +85,7 @@ export function buildSandboxedHtml(
 <style id="liteair-host-theme">
 :root { ${cssVars} }
 * { scrollbar-width: thin; }
-html, body { background: var(--bg); color: var(--fg); }
+html, body { background: ${options?.widget ? "transparent" : "var(--bg)"}; color: var(--fg); }
 </style>
 <script>
 (function() {

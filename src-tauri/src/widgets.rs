@@ -1,8 +1,9 @@
-//! Persistent floating desktop widget host for LiteLauncher Air plugins (SDK v1.1).
+//! Persistent floating desktop widget host for LiteLauncher Air plugins (SDK v1.1+).
 //!
 //! Allows plugins with the `window.float` permission to detach sticky notes or mini dashboards
-//! onto the Windows desktop, with native opacity, always-on-top / desktop-bottom layering,
-//! collapse/expand, and automatic restoration on startup.
+//! onto the Windows desktop, with transparent rounded chrome, bottom-right docking,
+//! atomic bottom-anchored expand/collapse, always-on-top / desktop-bottom layering,
+//! and automatic restoration on startup.
 
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
@@ -13,6 +14,7 @@ use crate::{
 };
 
 pub const WIDGET_LABEL_PREFIX: &str = "widget-";
+pub const DEFAULT_COLLAPSED_HEIGHT: i32 = 66;
 
 pub fn widget_window_label(widget_id: &str) -> String {
     let mut slug = String::with_capacity(widget_id.len().min(48));
@@ -37,13 +39,14 @@ pub fn is_widget_label(label: &str) -> bool {
 }
 
 #[cfg(windows)]
-fn apply_win32_style(win: &WebviewWindow, opacity: f64, desktop_layer: bool, always_on_top: bool) {
+fn apply_win32_style(win: &WebviewWindow, desktop_layer: bool, always_on_top: bool) {
+    use std::mem::size_of;
     use windows::Win32::{
-        Foundation::{COLORREF, HWND},
+        Foundation::HWND,
+        Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_TRANSITIONS_FORCEDISABLED},
         UI::WindowsAndMessaging::{
-            GetWindowLongW, SetLayeredWindowAttributes, SetWindowLongW, SetWindowPos,
-            GWL_EXSTYLE, HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOPMOST, LWA_ALPHA, SWP_NOACTIVATE,
-            SWP_NOMOVE, SWP_NOSIZE, WS_EX_LAYERED,
+            SetWindowPos, HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE,
+            SWP_NOSIZE,
         },
     };
     let Ok(hwnd_raw) = win.hwnd() else {
@@ -51,17 +54,14 @@ fn apply_win32_style(win: &WebviewWindow, opacity: f64, desktop_layer: bool, alw
     };
     let hwnd = HWND(hwnd_raw.0);
     unsafe {
-        let ex = GetWindowLongW(hwnd, GWL_EXSTYLE);
-        let clamped = opacity.clamp(0.35, 1.0);
-        if clamped < 0.995 {
-            if (ex & WS_EX_LAYERED.0 as i32) == 0 {
-                SetWindowLongW(hwnd, GWL_EXSTYLE, ex | WS_EX_LAYERED.0 as i32);
-            }
-            let alpha = (clamped * 255.0).round().clamp(90.0, 255.0) as u8;
-            let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), alpha, LWA_ALPHA);
-        } else if (ex & WS_EX_LAYERED.0 as i32) != 0 {
-            let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA);
-        }
+        // Disable Windows 11 DWM resize/show fade transitions so CSS hover animations feel crisp.
+        let disable: i32 = 1;
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_TRANSITIONS_FORCEDISABLED,
+            &disable as *const i32 as *const _,
+            size_of::<i32>() as u32,
+        );
 
         let z_insert = if desktop_layer {
             HWND_BOTTOM
@@ -83,21 +83,76 @@ fn apply_win32_style(win: &WebviewWindow, opacity: f64, desktop_layer: bool, alw
 }
 
 #[cfg(not(windows))]
-fn apply_win32_style(_win: &WebviewWindow, _opacity: f64, _desktop_layer: bool, _always_on_top: bool) {}
+fn apply_win32_style(_win: &WebviewWindow, _desktop_layer: bool, _always_on_top: bool) {}
 
-fn compute_default_position(app: &AppHandle, width: i32, existing_count: usize) -> (i32, i32) {
+/// Atomically moves and resizes a widget window in a single Win32 `SetWindowPos` call
+/// so bottom-anchored expand/collapse has zero two-step jump flicker.
+#[cfg(windows)]
+fn set_bounds_atomic(win: &WebviewWindow, x: i32, y: i32, width: i32, height: i32) {
+    use windows::Win32::{
+        Foundation::HWND,
+        UI::WindowsAndMessaging::{SetWindowPos, SWP_NOACTIVATE, SWP_NOZORDER},
+    };
+    let scale = win.scale_factor().unwrap_or(1.0);
+    let px_x = (x as f64 * scale).round() as i32;
+    let px_y = (y as f64 * scale).round() as i32;
+    let px_w = (width as f64 * scale).round().max(1.0) as i32;
+    let px_h = (height as f64 * scale).round().max(1.0) as i32;
+    if let Ok(hwnd_raw) = win.hwnd() {
+        unsafe {
+            let _ = SetWindowPos(
+                HWND(hwnd_raw.0),
+                None,
+                px_x,
+                px_y,
+                px_w,
+                px_h,
+                SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn set_bounds_atomic(win: &WebviewWindow, x: i32, y: i32, width: i32, height: i32) {
+    let _ = win.set_position(tauri::LogicalPosition::new(x as f64, y as f64));
+    let _ = win.set_size(tauri::LogicalSize::new(width as f64, height as f64));
+}
+
+fn work_area_logical(app: &AppHandle) -> (i32, i32, i32, i32) {
     if let Ok(Some(mon)) = app.primary_monitor() {
         let scale = mon.scale_factor();
         let wa = mon.work_area();
-        let wa_x = (wa.position.x as f64 / scale).round() as i32;
-        let wa_y = (wa.position.y as f64 / scale).round() as i32;
-        let wa_w = (wa.size.width as f64 / scale).round() as i32;
-        let offset = (existing_count as i32 % 6) * 28;
-        let x = (wa_x + wa_w - width - 24 - offset).max(wa_x + 24);
-        let y = wa_y + 42 + offset;
-        return (x, y);
+        return (
+            (wa.position.x as f64 / scale).round() as i32,
+            (wa.position.y as f64 / scale).round() as i32,
+            (wa.size.width as f64 / scale).round() as i32,
+            (wa.size.height as f64 / scale).round() as i32,
+        );
     }
-    (960, 80)
+    (0, 0, 1440, 860)
+}
+
+/// Default position: docked cleanly in the bottom-right corner above the Windows taskbar.
+fn compute_bottom_right_position(
+    app: &AppHandle,
+    width: i32,
+    eff_height: i32,
+    existing_count: usize,
+) -> (i32, i32) {
+    let (wa_x, wa_y, wa_w, wa_h) = work_area_logical(app);
+    let offset = (existing_count as i32 % 5) * 22;
+    let x = (wa_x + wa_w - width - 14 - offset).max(wa_x + 12);
+    let y = (wa_y + wa_h - eff_height - 14 - offset).max(wa_y + 12);
+    (x, y)
+}
+
+fn collapsed_height_from_payload(payload_json: &str) -> i32 {
+    serde_json::from_str::<Value>(payload_json)
+        .ok()
+        .and_then(|v| v.get("collapsedHeight").and_then(|h| h.as_i64()))
+        .map(|h| h.clamp(36, 120) as i32)
+        .unwrap_or(DEFAULT_COLLAPSED_HEIGHT)
 }
 
 pub fn open_widget(
@@ -122,15 +177,30 @@ pub fn open_widget(
         .and_then(|v| v.as_i64())
         .map(|v| v.clamp(220, 880) as i32)
         .or_else(|| existing.as_ref().map(|e| e.width))
-        .unwrap_or(278);
+        .unwrap_or(308);
     let height = params
         .get("height")
         .and_then(|v| v.as_i64())
         .map(|v| v.clamp(120, 920) as i32)
         .or_else(|| existing.as_ref().map(|e| e.height))
-        .unwrap_or(340);
+        .unwrap_or(434);
+    let collapsed = params
+        .get("collapsed")
+        .and_then(|v| v.as_bool())
+        .or_else(|| existing.as_ref().map(|e| e.collapsed))
+        .unwrap_or(false);
+    let payload_json = params
+        .get("payload")
+        .map(|v| v.to_string())
+        .or_else(|| existing.as_ref().map(|e| e.payload_json.clone()))
+        .unwrap_or_else(|| "{}".to_string());
+    let eff_height = if collapsed {
+        collapsed_height_from_payload(&payload_json)
+    } else {
+        height
+    };
 
-    let (default_x, default_y) = compute_default_position(app, width, existing_count);
+    let (default_x, default_y) = compute_bottom_right_position(app, width, eff_height, existing_count);
     let x = params
         .get("x")
         .and_then(|v| v.as_i64())
@@ -179,21 +249,13 @@ pub fn open_widget(
             .map(|v| v.clamp(0.4, 1.0))
             .or_else(|| existing.as_ref().map(|e| e.opacity))
             .unwrap_or(0.96),
-        collapsed: params
-            .get("collapsed")
-            .and_then(|v| v.as_bool())
-            .or_else(|| existing.as_ref().map(|e| e.collapsed))
-            .unwrap_or(false),
+        collapsed,
         locked: params
             .get("locked")
             .and_then(|v| v.as_bool())
             .or_else(|| existing.as_ref().map(|e| e.locked))
             .unwrap_or(false),
-        payload_json: params
-            .get("payload")
-            .map(|v| v.to_string())
-            .or_else(|| existing.as_ref().map(|e| e.payload_json.clone()))
-            .unwrap_or_else(|| "{}".to_string()),
+        payload_json,
         is_open: true,
         updated_at: 0,
     };
@@ -209,19 +271,20 @@ pub fn spawn_or_show_widget_window(
     rec: &PluginWidgetRecord,
 ) -> Result<(), String> {
     let label = widget_window_label(&rec.widget_id);
-    let eff_height = if rec.collapsed { 34 } else { rec.height };
+    let eff_height = if rec.collapsed {
+        collapsed_height_from_payload(&rec.payload_json)
+    } else {
+        rec.height
+    };
 
     if let Some(win) = app.get_webview_window(&label) {
         let _ = win.set_title(&rec.title);
         let _ = win.set_always_on_top(rec.always_on_top && !rec.desktop_layer);
         let _ = win.set_resizable(!rec.collapsed && !rec.locked);
-        let _ = win.set_size(tauri::LogicalSize::new(rec.width as f64, eff_height as f64));
-        apply_win32_style(&win, rec.opacity, rec.desktop_layer, rec.always_on_top);
+        set_bounds_atomic(&win, rec.x, rec.y, rec.width, eff_height);
+        apply_win32_style(&win, rec.desktop_layer, rec.always_on_top);
         let _ = win.unminimize();
         let _ = win.show();
-        if !rec.desktop_layer {
-            let _ = win.set_focus();
-        }
         return Ok(());
     }
 
@@ -232,18 +295,19 @@ pub fn spawn_or_show_widget_window(
     let builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::App(url.into()))
         .title(&rec.title)
         .inner_size(rec.width as f64, eff_height as f64)
-        .min_inner_size(220.0, 34.0)
+        .min_inner_size(220.0, 36.0)
         .position(rec.x as f64, rec.y as f64)
         .resizable(!rec.collapsed && !rec.locked)
         .decorations(false)
+        .transparent(true)
+        .shadow(false)
         .always_on_top(rec.always_on_top && !rec.desktop_layer)
         .skip_taskbar(true)
-        .shadow(true)
-        .focused(!rec.desktop_layer)
+        .focused(false)
         .visible(true);
 
     let win = builder.build().map_err(|e| e.to_string())?;
-    apply_win32_style(&win, rec.opacity, rec.desktop_layer, rec.always_on_top);
+    apply_win32_style(&win, rec.desktop_layer, rec.always_on_top);
     Ok(())
 }
 
@@ -256,6 +320,14 @@ pub fn update_widget(
     let mut rec = db
         .widget_get(widget_id)
         .ok_or_else(|| format!("Widget not found: {}", widget_id))?;
+
+    let prev_collapsed = rec.collapsed;
+    let prev_collapsed_h = collapsed_height_from_payload(&rec.payload_json);
+    let prev_eff_h = if prev_collapsed {
+        prev_collapsed_h
+    } else {
+        rec.height
+    };
 
     if let Some(v) = patch.get("title").and_then(|v| v.as_str()) {
         rec.title = v.to_string();
@@ -291,16 +363,77 @@ pub fn update_widget(
         rec.payload_json = v.to_string();
     }
 
-    db.widget_upsert(&rec).map_err(|e| e.to_string())?;
+    let collapsed_h = patch
+        .get("collapsedHeight")
+        .and_then(|v| v.as_i64())
+        .map(|h| h.clamp(36, 120) as i32)
+        .unwrap_or_else(|| collapsed_height_from_payload(&rec.payload_json));
+
+    let next_eff_h = if rec.collapsed {
+        collapsed_h
+    } else {
+        rec.height
+    };
+
+    let snap_br = patch
+        .get("snapBottomRight")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let anchor_bottom = patch
+        .get("anchorBottom")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true);
 
     let label = widget_window_label(&rec.widget_id);
+    if snap_br {
+        let (bx, by) = compute_bottom_right_position(app, rec.width, next_eff_h, 0);
+        rec.x = bx;
+        rec.y = by;
+    } else if anchor_bottom && next_eff_h != prev_eff_h {
+        let (wa_x, wa_y, wa_w, wa_h) = work_area_logical(app);
+        let (cur_x, cur_y, cur_h) = if let Some(win) = app.get_webview_window(&label) {
+            let scale = win.scale_factor().unwrap_or(1.0);
+            let pos = win
+                .outer_position()
+                .map(|p| {
+                    (
+                        (p.x as f64 / scale).round() as i32,
+                        (p.y as f64 / scale).round() as i32,
+                    )
+                })
+                .unwrap_or((rec.x, rec.y));
+            let h = win
+                .inner_size()
+                .map(|s| (s.height as f64 / scale).round() as i32)
+                .unwrap_or(prev_eff_h);
+            (pos.0, pos.1, h)
+        } else {
+            (rec.x, rec.y, prev_eff_h)
+        };
+        let bottom = cur_y + cur_h;
+        let new_y = (bottom - next_eff_h).clamp(wa_y + 8, (wa_y + wa_h - next_eff_h - 6).max(wa_y + 8));
+        let new_x = cur_x.clamp(wa_x + 4, (wa_x + wa_w - rec.width - 4).max(wa_x + 4));
+        rec.x = new_x;
+        rec.y = new_y;
+    } else {
+        if let Some(v) = patch.get("x").and_then(|v| v.as_i64()) {
+            rec.x = v as i32;
+        }
+        if let Some(v) = patch.get("y").and_then(|v| v.as_i64()) {
+            rec.y = v as i32;
+        }
+    }
+
+    db.widget_upsert(&rec).map_err(|e| e.to_string())?;
+
     if let Some(win) = app.get_webview_window(&label) {
-        let eff_height = if rec.collapsed { 34 } else { rec.height };
         let _ = win.set_title(&rec.title);
         let _ = win.set_always_on_top(rec.always_on_top && !rec.desktop_layer);
         let _ = win.set_resizable(!rec.collapsed && !rec.locked);
-        let _ = win.set_size(tauri::LogicalSize::new(rec.width as f64, eff_height as f64));
-        apply_win32_style(&win, rec.opacity, rec.desktop_layer, rec.always_on_top);
+        if snap_br || next_eff_h != prev_eff_h || patch.get("width").is_some() || patch.get("x").is_some() || patch.get("y").is_some() {
+            set_bounds_atomic(&win, rec.x, rec.y, rec.width, next_eff_h);
+        }
+        apply_win32_style(&win, rec.desktop_layer, rec.always_on_top);
     }
 
     let _ = app.emit("widgets:updated", &rec);
@@ -340,17 +473,25 @@ pub fn persist_window_bounds(db: &Database, win: &WebviewWindow) {
     };
     let scale = win.scale_factor().unwrap_or(1.0);
     let pos = match win.outer_position() {
-        Ok(p) => ((p.x as f64 / scale).round() as i32, (p.y as f64 / scale).round() as i32),
+        Ok(p) => (
+            (p.x as f64 / scale).round() as i32,
+            (p.y as f64 / scale).round() as i32,
+        ),
         Err(_) => (rec.x, rec.y),
     };
     let size = match win.inner_size() {
         Ok(s) => (
-            (s.width as f64 / scale).round().clamp(240.0, 960.0) as i32,
-            (s.height as f64 / scale).round().clamp(44.0, 1000.0) as i32,
+            (s.width as f64 / scale).round().clamp(220.0, 960.0) as i32,
+            (s.height as f64 / scale).round().clamp(36.0, 1000.0) as i32,
         ),
         Err(_) => (rec.width, rec.height),
     };
-    let next_height = if rec.collapsed { rec.height } else { size.1.max(140) };
+    // Preserve expanded height in DB when the window is currently collapsed into its compact dock pill.
+    let next_height = if rec.collapsed {
+        rec.height
+    } else {
+        size.1.max(140)
+    };
     db.widget_update_bounds(&rec.widget_id, pos.0, pos.1, size.0, next_height);
 }
 

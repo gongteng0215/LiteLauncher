@@ -738,14 +738,15 @@
           widgetId: BOARD_WIDGET_ID,
           entry: "sticky.html",
           title: "排期日历挂件",
-          width: 294,
-          height: 416,
+          width: 306,
+          height: 432,
+          collapsed: true,
           alwaysOnTop: true,
           opacity: 0.96,
-          payload: { mode: "board" }
+          payload: { mode: "board", collapsedHeight: 66 }
         });
         openWidgetIds.add(BOARD_WIDGET_ID);
-        window.LiteAir.ui.toast("已将 Saber 排期日历贴到桌面（开机自动恢复）");
+        window.LiteAir.ui.toast("已将简约排期日历贴到桌面右下角（悬停自动展开）");
       }
       render();
     }
