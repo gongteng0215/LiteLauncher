@@ -1192,8 +1192,8 @@ fn candidate_bases(source_mode: &str, custom_url: Option<&str>) -> Vec<String> {
 
 fn fetch_text_url(url: &str) -> Result<String, String> {
     let agent = ureq::AgentBuilder::new()
-        .timeout_connect(Duration::from_secs(5))
-        .timeout(Duration::from_secs(12))
+        .timeout_connect(Duration::from_secs(4))
+        .timeout(Duration::from_secs(8))
         .build();
     let resp = agent
         .get(url)
@@ -1205,8 +1205,8 @@ fn fetch_text_url(url: &str) -> Result<String, String> {
 
 fn fetch_bytes_url(url: &str) -> Result<Vec<u8>, String> {
     let agent = ureq::AgentBuilder::new()
-        .timeout_connect(Duration::from_secs(5))
-        .timeout(Duration::from_secs(15))
+        .timeout_connect(Duration::from_secs(4))
+        .timeout(Duration::from_secs(12))
         .build();
     let resp = agent
         .get(url)
@@ -1224,15 +1224,41 @@ fn fetch_registry_doc(
     custom_url: Option<&str>,
 ) -> Result<(RegistryDocument, String), String> {
     let bases = candidate_bases(source_mode, custom_url);
-    let mut last_err = "No marketplace source configured".to_string();
-    for base in bases {
+    if bases.is_empty() {
+        return Err("No marketplace source configured".to_string());
+    }
+    if bases.len() == 1 {
+        let base = bases[0].clone();
         let url = format!("{}/registry.json", base.trim_end_matches('/'));
-        match fetch_text_url(&url) {
-            Ok(raw) => match serde_json::from_str::<RegistryDocument>(&raw) {
-                Ok(doc) => return Ok((doc, base)),
-                Err(e) => last_err = format!("Invalid registry.json from {}: {}", base, e),
-            },
-            Err(e) => last_err = e,
+        let raw = fetch_text_url(&url)?;
+        let doc = serde_json::from_str::<RegistryDocument>(&raw)
+            .map_err(|e| format!("Invalid registry.json from {}: {}", base, e))?;
+        return Ok((doc, base));
+    }
+
+    // Race mirrors in parallel (GitHub Raw + jsDelivr CDN) and return whichever responds first!
+    let (tx, rx) = std::sync::mpsc::channel::<Result<(RegistryDocument, String), String>>();
+    let total = bases.len();
+    for base in bases {
+        let tx_c = tx.clone();
+        std::thread::spawn(move || {
+            let url = format!("{}/registry.json", base.trim_end_matches('/'));
+            let res = fetch_text_url(&url).and_then(|raw| {
+                serde_json::from_str::<RegistryDocument>(&raw)
+                    .map(|doc| (doc, base.clone()))
+                    .map_err(|e| format!("Invalid registry.json from {}: {}", base, e))
+            });
+            let _ = tx_c.send(res);
+        });
+    }
+    drop(tx);
+
+    let mut last_err = "Failed to fetch plugin registry".to_string();
+    for _ in 0..total {
+        match rx.recv() {
+            Ok(Ok(found)) => return Ok(found),
+            Ok(Err(e)) => last_err = e,
+            Err(_) => break,
         }
     }
     Err(last_err)

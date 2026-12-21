@@ -10,7 +10,18 @@ interface PluginMarketplaceProps {
   onClose: () => void;
 }
 
-type TabKey = "market" | "installed";
+type TabKey = "installed" | "market";
+
+interface CachedMarketData {
+  cacheKey: string;
+  plugins: MarketplacePluginItem[];
+  sourceUsed: string;
+  fetchedAt: number;
+}
+
+// Module-level memory cache so reopening the plugins view or switching tabs is instant.
+let marketplaceCache: CachedMarketData | null = null;
+const MARKET_CACHE_TTL_MS = 5 * 60 * 1000;
 
 const CATEGORY_LABELS: Record<string, { zh: string; en: string }> = {
   all: { zh: "全部", en: "All" },
@@ -96,10 +107,14 @@ export function PluginMarketplace({
   onClose,
 }: PluginMarketplaceProps) {
   const isZh = locale === "zh-CN";
-  const [tab, setTab] = useState<TabKey>("market");
+  const [tab, setTab] = useState<TabKey>("installed");
   const [installed, setInstalled] = useState<InstalledPluginInfo[]>([]);
-  const [market, setMarket] = useState<MarketplacePluginItem[]>([]);
-  const [sourceUsed, setSourceUsed] = useState<string>("");
+  const [market, setMarket] = useState<MarketplacePluginItem[]>(
+    () => marketplaceCache?.plugins ?? []
+  );
+  const [sourceUsed, setSourceUsed] = useState<string>(
+    () => marketplaceCache?.sourceUsed ?? ""
+  );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -107,25 +122,69 @@ export function PluginMarketplace({
   const [category, setCategory] = useState("all");
   const [sourceMode, setSourceMode] = useState("auto");
   const [customUrl, setCustomUrl] = useState("");
+  const [configLoaded, setConfigLoaded] = useState(false);
   const [showSourceBar, setShowSourceBar] = useState(false);
+
+  const syncMarketInstalledFlags = useCallback((installedList: InstalledPluginInfo[]) => {
+    const versionMap = new Map(installedList.map((p) => [p.manifest.id, p.manifest.version]));
+    setMarket((prev) => {
+      if (prev.length === 0) return prev;
+      const next = prev.map((item) => {
+        const instVer = versionMap.get(item.id) ?? null;
+        return {
+          ...item,
+          installed: instVer !== null,
+          installedVersion: instVer,
+          updateAvailable: instVer !== null && instVer !== item.version,
+        };
+      });
+      if (marketplaceCache) {
+        marketplaceCache = { ...marketplaceCache, plugins: next };
+      }
+      return next;
+    });
+  }, []);
 
   const loadInstalled = useCallback(() => {
     invoke<InstalledPluginInfo[]>("plugins_list_installed")
-      .then((list) => setInstalled(list))
+      .then((list) => {
+        setInstalled(list);
+        syncMarketInstalledFlags(list);
+      })
       .catch(() => {});
-  }, []);
+  }, [syncMarketInstalledFlags]);
 
   const loadMarketplace = useCallback(
-    (modeOverride?: string, customOverride?: string) => {
+    (modeOverride?: string, customOverride?: string, force = false) => {
+      const m = modeOverride ?? sourceMode;
+      const c = customOverride ?? customUrl;
+      const key = `${m}::${c}`;
+      if (
+        !force &&
+        marketplaceCache &&
+        marketplaceCache.cacheKey === key &&
+        Date.now() - marketplaceCache.fetchedAt < MARKET_CACHE_TTL_MS
+      ) {
+        setMarket(marketplaceCache.plugins);
+        setSourceUsed(marketplaceCache.sourceUsed);
+        setError(null);
+        return;
+      }
       setLoading(true);
       setError(null);
       invoke<MarketplaceResponse>("plugins_fetch_marketplace", {
-        sourceMode: modeOverride ?? sourceMode,
-        customUrl: customOverride ?? customUrl,
+        sourceMode: m,
+        customUrl: c,
       })
         .then((res) => {
           setMarket(res.plugins);
           setSourceUsed(res.sourceUsed);
+          marketplaceCache = {
+            cacheKey: key,
+            plugins: res.plugins,
+            sourceUsed: res.sourceUsed,
+            fetchedAt: Date.now(),
+          };
         })
         .catch((e) => setError(String(e)))
         .finally(() => setLoading(false));
@@ -133,17 +192,26 @@ export function PluginMarketplace({
     [sourceMode, customUrl]
   );
 
+  // Instant startup: ONLY read local installed plugins & registry config (zero network wait!).
   useEffect(() => {
     loadInstalled();
     invoke<[string, string]>("plugins_get_registry_config")
       .then(([mode, custom]) => {
         setSourceMode(mode || "auto");
         setCustomUrl(custom || "");
-        loadMarketplace(mode || "auto", custom || "");
       })
-      .catch(() => loadMarketplace("auto", ""));
+      .catch(() => {})
+      .finally(() => setConfigLoaded(true));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Lazy-fetch Marketplace only when the user actually switches to the Marketplace tab.
+  useEffect(() => {
+    if (tab === "market" && configLoaded) {
+      loadMarketplace(sourceMode, customUrl, false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, configLoaded]);
 
   const handleInstall = (pluginId: string) => {
     if (busyId) return;
@@ -160,7 +228,6 @@ export function PluginMarketplace({
             : `Installed "${info.manifest.name["en-US"]}" — ready in search`
         );
         loadInstalled();
-        loadMarketplace();
       })
       .catch((e) => onToast(`${isZh ? "安装失败" : "Install failed"}: ${String(e)}`))
       .finally(() => setBusyId(null));
@@ -173,7 +240,6 @@ export function PluginMarketplace({
       .then(() => {
         onToast(isZh ? `已卸载「${name}」` : `Uninstalled "${name}"`);
         loadInstalled();
-        loadMarketplace();
       })
       .catch((e) => onToast(String(e)))
       .finally(() => setBusyId(null));
@@ -189,7 +255,6 @@ export function PluginMarketplace({
             : `Loaded local plugin "${info.manifest.name["en-US"]}"`
         );
         loadInstalled();
-        loadMarketplace();
         setTab("installed");
       })
       .catch((e) => onToast(String(e)));
@@ -207,8 +272,11 @@ export function PluginMarketplace({
   const handleSaveSource = (nextMode: string, nextCustom: string) => {
     setSourceMode(nextMode);
     setCustomUrl(nextCustom);
+    marketplaceCache = null;
     invoke("plugins_set_registry_config", { sourceMode: nextMode, customUrl: nextCustom })
-      .then(() => loadMarketplace(nextMode, nextCustom))
+      .then(() => {
+        if (tab === "market") loadMarketplace(nextMode, nextCustom, true);
+      })
       .catch((e) => onToast(String(e)));
   };
 
@@ -268,17 +336,6 @@ export function PluginMarketplace({
           <div className="flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-0.5 text-xs">
             <button
               type="button"
-              onClick={() => setTab("market")}
-              className={`rounded-md px-2.5 py-1 cursor-pointer transition-colors ${
-                tab === "market"
-                  ? "bg-[var(--accent)] text-white font-medium"
-                  : "text-[var(--fg-muted)] hover:text-[var(--fg)]"
-              }`}
-            >
-              {isZh ? "插件市场" : "Marketplace"}
-            </button>
-            <button
-              type="button"
               onClick={() => setTab("installed")}
               className={`rounded-md px-2.5 py-1 cursor-pointer transition-colors ${
                 tab === "installed"
@@ -287,6 +344,17 @@ export function PluginMarketplace({
               }`}
             >
               {isZh ? `已安装 (${installed.length})` : `Installed (${installed.length})`}
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab("market")}
+              className={`rounded-md px-2.5 py-1 cursor-pointer transition-colors ${
+                tab === "market"
+                  ? "bg-[var(--accent)] text-white font-medium"
+                  : "text-[var(--fg-muted)] hover:text-[var(--fg)]"
+              }`}
+            >
+              {isZh ? "插件市场" : "Marketplace"}
             </button>
           </div>
         </div>
@@ -415,7 +483,7 @@ export function PluginMarketplace({
           <button
             type="button"
             disabled={loading}
-            onClick={() => loadMarketplace()}
+            onClick={() => loadMarketplace(sourceMode, customUrl, true)}
             className="shrink-0 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-[11px] text-[var(--fg-muted)] hover:text-[var(--fg)] disabled:opacity-45 cursor-pointer"
           >
             {loading ? (isZh ? "刷新中..." : "Loading...") : isZh ? "刷新列表" : "Refresh"}
@@ -439,7 +507,7 @@ export function PluginMarketplace({
                 </button>
                 <button
                   type="button"
-                  onClick={() => loadMarketplace()}
+                  onClick={() => loadMarketplace(sourceMode, customUrl, true)}
                   className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs cursor-pointer"
                 >
                   {isZh ? "重试" : "Retry"}
@@ -625,7 +693,7 @@ export function PluginMarketplace({
               ? "支持 GitHub 官方市场与本地标准 plugin.json 插件"
               : "Supports GitHub registry and local plugin.json packages"}
         </span>
-        <span className="shrink-0 font-mono">Plugin SDK v1.0</span>
+        <span className="shrink-0 font-mono">Plugin SDK v1.1</span>
       </footer>
     </div>
   );
