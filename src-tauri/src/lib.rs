@@ -210,15 +210,7 @@ fn hide_window(app: AppHandle) {
 
 #[tauri::command]
 fn set_window_expanded(app: AppHandle, expanded: bool) {
-    if let Some(win) = app.get_webview_window(window::MAIN_WINDOW_LABEL) {
-        let size = if expanded {
-            tauri::LogicalSize::new(920.0, 640.0)
-        } else {
-            tauri::LogicalSize::new(720.0, 460.0)
-        };
-        let _ = win.set_size(size);
-        let _ = win.center();
-    }
+    window::resize_and_center_on_current_monitor(&app, expanded);
 }
 
 #[tauri::command]
