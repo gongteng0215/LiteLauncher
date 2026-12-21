@@ -613,7 +613,7 @@
             <button class="icon-btn" id="atmoBtn" title="季节 / 昼夜 / 表情氛围设置">❄️</button>
             <button class="icon-btn" id="autoHoverBtn" title="切换模式：✨ 鼠标悬停展开 / 🧷 常驻展开">✨</button>
             <button class="icon-btn" id="snapBrBtn" title="一键贴靠桌面右下角">↘</button>
-            <button class="icon-btn" id="layerBtn" title="置顶 / 贴桌面底层 / 普通">📌</button>
+            <button class="icon-btn" id="layerBtn" title="切换置顶：📌 始终置顶 / ⬜ 普通层级">📌</button>
             <button class="icon-btn" id="opacityBtn" title="透明度">◐</button>
             <button class="icon-btn" id="openMainBtn" title="主面板">↗</button>
             <button class="icon-btn" id="closeBtn" title="关闭挂件">✕</button>
@@ -645,6 +645,12 @@
             <button class="atmo-chip" data-set-mood="focused">😤认真</button>
             <button class="atmo-chip" data-set-mood="urgent">💦催稿</button>
             <button class="atmo-chip" data-set-mood="sleepy">😪困倦</button>
+          </div>
+          <div class="drawer-row">
+            <span class="lbl">层级</span>
+            <button class="atmo-chip" data-set-layer="top">📌置顶</button>
+            <button class="atmo-chip" data-set-layer="normal">⬜普通</button>
+            <button class="atmo-chip" data-set-layer="desktop">🖥仅桌面</button>
           </div>
         </div>
 
@@ -1085,9 +1091,17 @@
     function syncChrome() {
       document.documentElement.style.setProperty("--shell-opacity", String(widget.opacity || 0.96));
       const layerBtn = document.getElementById("layerBtn");
-      if (widget.desktopLayer) { layerBtn.textContent = "🖥"; layerBtn.classList.add("on"); }
-      else if (widget.alwaysOnTop) { layerBtn.textContent = "📌"; layerBtn.classList.add("on"); }
-      else { layerBtn.textContent = "⬜"; layerBtn.classList.remove("on"); }
+      const curLayer = widget.desktopLayer ? "desktop" : widget.alwaysOnTop ? "top" : "normal";
+      if (widget.alwaysOnTop && !widget.desktopLayer) {
+        layerBtn.textContent = "📌";
+        layerBtn.title = "当前：始终置顶（点击取消置顶）";
+        layerBtn.classList.add("on");
+      } else {
+        layerBtn.textContent = widget.desktopLayer ? "🖥" : "⬜";
+        layerBtn.title = widget.desktopLayer ? "当前：仅桌面显示（点击恢复始终置顶）" : "当前：普通层级（点击固定置顶）";
+        layerBtn.classList.remove("on");
+      }
+      document.querySelectorAll("[data-set-layer]").forEach(b => b.classList.toggle("active", b.dataset.setLayer === curLayer));
 
       const ahBtn = document.getElementById("autoHoverBtn");
       const ah = isAutoHoverEnabled();
@@ -1458,14 +1472,27 @@
       window.LiteAir.ui.toast("↘ 已贴靠桌面右下角");
     };
     document.getElementById("layerBtn").onclick = async () => {
-      let patch;
-      if (widget.alwaysOnTop && !widget.desktopLayer) patch = { alwaysOnTop: false, desktopLayer: true };
-      else if (widget.desktopLayer) patch = { alwaysOnTop: false, desktopLayer: false };
-      else patch = { alwaysOnTop: true, desktopLayer: false };
-      widget = await window.LiteAir.widgets.update(widget.widgetId, patch);
+      const nextTop = !(widget.alwaysOnTop && !widget.desktopLayer);
+      widget = await window.LiteAir.widgets.update(widget.widgetId, {
+        alwaysOnTop: nextTop,
+        desktopLayer: false
+      });
       syncChrome();
-      window.LiteAir.ui.toast(widget.desktopLayer ? "已贴桌面底层" : widget.alwaysOnTop ? "已始终置顶" : "普通层级");
+      window.LiteAir.ui.toast(nextTop ? "📌 已固定始终置顶" : "⬜ 已取消置顶（普通窗口层级）");
     };
+    document.querySelectorAll("[data-set-layer]").forEach(btn => {
+      btn.onclick = async () => {
+        const mode = btn.dataset.setLayer;
+        const patch = mode === "desktop"
+          ? { alwaysOnTop: false, desktopLayer: true }
+          : mode === "top"
+            ? { alwaysOnTop: true, desktopLayer: false }
+            : { alwaysOnTop: false, desktopLayer: false };
+        widget = await window.LiteAir.widgets.update(widget.widgetId, patch);
+        syncChrome();
+        window.LiteAir.ui.toast(mode === "desktop" ? "🖥 已设为仅桌面显示（Win+D可见）" : mode === "top" ? "📌 已固定始终置顶" : "⬜ 普通层级");
+      };
+    });
     document.getElementById("opacityBtn").onclick = () => {
       document.getElementById("atmoPop").classList.remove("open");
       document.getElementById("opacityPop").classList.toggle("open");
