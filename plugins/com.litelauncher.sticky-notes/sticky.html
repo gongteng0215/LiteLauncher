@@ -242,7 +242,7 @@
       -webkit-background-clip: text; -webkit-text-fill-color: transparent;
     }
     .dock-clock-s { font-size: 10px; opacity: .82; }
-    .dock-date { font-size: 10px; color: var(--t-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .dock-date { font-size: 11.5px; font-weight: 700; color: var(--t-fg); opacity: .92; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .dock-row-2 { display: flex; align-items: center; justify-content: space-between; gap: 5px; font-size: 10.5px; min-width: 0; }
     .dock-next-txt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--t-accent-bright); font-weight: 600; }
     .dock-chevron { font-size: 9px; color: var(--season-rim); opacity: .82; animation: floatUp 1.8s ease-in-out infinite; flex-shrink: 0; position: relative; z-index: 2; }
@@ -442,15 +442,49 @@
       -webkit-background-clip: text; -webkit-text-fill-color: transparent;
     }
     .clock-big-s { font-size: 11px; font-weight: 700; opacity: .82; }
-    .hero-date { font-size: 10px; color: var(--t-muted); margin-top: 2px; }
-    .hero-right { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; min-width: 0; max-width: 52%; }
+    .hero-date { font-size: 12px; font-weight: 700; color: var(--t-fg); opacity: .92; margin-top: 3px; white-space: nowrap; }
+    .hero-right { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; min-width: 0; max-width: 44%; }
     .hero-next-name { font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; color: var(--t-accent-bright); font-weight: 700; }
 
     /* Compact Calendar */
     .cal-wrap { padding: 5px 7px 5px; flex-shrink: 0; border-bottom: 1px solid var(--t-line-soft); }
-    .cal-nav { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
-    .cal-month { font-size: 11.5px; font-weight: 800; letter-spacing: 0.3px; }
-    .cal-month .yr { color: var(--t-accent); margin-right: 3px; }
+    .cal-nav { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; gap: 4px; }
+    .cal-month-btn {
+      display: inline-flex; align-items: center; gap: 3px;
+      border: 1px solid transparent; background: transparent; color: var(--t-fg);
+      border-radius: 6px; padding: 1px 5px; margin-left: -4px;
+      font-size: 14px; font-weight: 800; letter-spacing: 0.2px; cursor: pointer;
+      transition: all .14s;
+    }
+    .cal-month-btn:hover, .cal-month-btn.open {
+      background: rgba(255, 255, 255, 0.1);
+      border-color: var(--t-line);
+    }
+    .cal-month-btn .yr { color: var(--t-accent-bright); }
+    .cal-month-btn .caret { font-size: 10px; color: var(--t-accent); opacity: .85; }
+    .ym-picker {
+      display: flex; flex-direction: column; gap: 5px;
+      padding: 6px 7px; margin-bottom: 5px; border-radius: 8px;
+      background: rgba(7, 10, 22, 0.92); border: 1px solid var(--t-line);
+    }
+    .ym-row { display: flex; align-items: center; gap: 4px; }
+    .ym-select, .ym-date-in {
+      flex: 1; min-width: 0; height: 24px; padding: 0 6px; border-radius: 5px;
+      border: 1px solid var(--t-line-soft); background: rgba(255, 255, 255, 0.07);
+      color: var(--t-fg); font-size: 11px; font-weight: 700; outline: none;
+      color-scheme: dark;
+    }
+    .ym-select option { background: #10182b; color: #f4f7ff; }
+    .ym-months { display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px; }
+    .ym-mbtn {
+      border: 1px solid var(--t-line-soft); background: rgba(255,255,255,.05); color: var(--t-fg);
+      border-radius: 5px; padding: 3px 0; font-size: 10.5px; font-weight: 700; cursor: pointer;
+    }
+    .ym-mbtn:hover { border-color: var(--t-accent-bright); color: var(--t-accent-bright); }
+    .ym-mbtn.active {
+      background: linear-gradient(135deg, var(--t-accent), var(--t-accent-bright));
+      color: var(--t-btn-text); border-color: transparent;
+    }
     .nav-group { display: flex; align-items: center; gap: 3px; }
     .mini-btn {
       border: 1px solid var(--t-line);
@@ -487,7 +521,7 @@
       background: linear-gradient(180deg, var(--t-glow-a), var(--season-aura));
     }
     .cal-cell.selected { border-color: #fff; box-shadow: 0 0 0 1px var(--t-accent-bright); }
-    .cal-day-num { font-size: 11px; font-weight: 700; line-height: 1.05; font-variant-numeric: tabular-nums; }
+    .cal-day-num { font-size: 12.5px; font-weight: 800; line-height: 1.05; font-variant-numeric: tabular-nums; }
     .cal-cell.today .cal-day-num { color: var(--t-accent-bright); }
     .cal-lunar {
       font-size: 8px; line-height: 1.1; margin-top: 1px; color: var(--t-muted);
@@ -822,6 +856,7 @@
     let viewMonth = initNow.getMonth();
     let selectedDateKey = "";
     let quickAddOpen = false;
+    let ymPickerOpen = false;
     let hoverOpenTimer = null;
     let hoverCloseTimer = null;
     let isAnimatingState = false;
@@ -1003,10 +1038,11 @@
       const hmStr = `${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
       const secStr = `:${pad2(now.getSeconds())}`;
       const cn = getCnDayInfo(now);
-      const dateStr = `${now.getMonth() + 1}/${now.getDate()} 周${WEEKDAYS[now.getDay()]} · ${cn.festival || cn.lunarFull}`;
+      const heroDateStr = `${now.getFullYear()}年${now.getMonth() + 1}月${now.getDate()}日 周${WEEKDAYS[now.getDay()]} · ${cn.festival || cn.lunarFull}`;
+      const dockDateStr = `${now.getMonth() + 1}/${now.getDate()} 周${WEEKDAYS[now.getDay()]}·${cn.festival || cn.lunarFull}`;
       const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
-      set("liveHM", hmStr); set("liveS", secStr); set("liveDate", dateStr);
-      set("dockHM", hmStr); set("dockS", secStr); set("dockDate", dateStr);
+      set("liveHM", hmStr); set("liveS", secStr); set("liveDate", heroDateStr);
+      set("dockHM", hmStr); set("dockS", secStr); set("dockDate", dockDateStr);
     }
 
     // ==================== Hover-to-Expand & Fold-Down ====================
@@ -1049,6 +1085,7 @@
       if (widget.collapsed || isAnimatingState) return;
       if (
         quickAddOpen ||
+        ymPickerOpen ||
         document.getElementById("opacityPop").classList.contains("open") ||
         document.getElementById("atmoPop").classList.contains("open")
       ) return;
@@ -1083,6 +1120,7 @@
         stage.classList.remove("is-expanded");
         expWrap.style.display = "none";
         dockWrap.style.display = "block";
+        ymPickerOpen = false;
         document.getElementById("opacityPop").classList.remove("open");
         document.getElementById("atmoPop").classList.remove("open");
       } else {
@@ -1194,17 +1232,45 @@
         </div>`);
       }
 
+      const yearOptions = [];
+      const minY = Math.min(1970, viewYear - 5), maxY = Math.max(2050, viewYear + 5);
+      for (let y = minY; y <= maxY; y++) {
+        yearOptions.push(`<option value="${y}" ${y === viewYear ? "selected" : ""}>${y}年</option>`);
+      }
+      const jumpDefault = selectedDateKey || `${viewYear}-${pad2(viewMonth + 1)}-${pad2(Math.min(new Date().getDate(), daysInMonth))}`;
+
       document.getElementById("calendarSection").innerHTML = `
         <div class="cal-wrap">
           <div class="cal-nav">
-            <div class="cal-month"><span class="yr">${viewYear}</span>${viewMonth + 1}月</div>
+            <button class="cal-month-btn ${ymPickerOpen ? "open" : ""}" id="toggleYmBtn" title="点击快捷选择年 / 月 / 日">
+              <span class="yr">${viewYear}年</span><span>${viewMonth + 1}月</span><span class="caret">${ymPickerOpen ? "▴" : "▾"}</span>
+            </button>
             <div class="nav-group">
-              <button class="mini-btn" id="prevMonthBtn">‹</button>
-              <button class="mini-btn" id="todayBtn">今</button>
-              <button class="mini-btn" id="nextMonthBtn">›</button>
-              <button class="mini-btn accent" id="toggleQuickAddBtn">${quickAddOpen ? "取消速记" : "+速记"}</button>
+              <button class="mini-btn" id="prevYearBtn" title="上一年">«</button>
+              <button class="mini-btn" id="prevMonthBtn" title="上一月">‹</button>
+              <button class="mini-btn" id="todayBtn" title="回到今天">今</button>
+              <button class="mini-btn" id="nextMonthBtn" title="下一月">›</button>
+              <button class="mini-btn" id="nextYearBtn" title="下一年">»</button>
+              <button class="mini-btn accent" id="toggleQuickAddBtn">${quickAddOpen ? "取消" : "+速记"}</button>
             </div>
           </div>
+          ${ymPickerOpen ? `
+            <div class="ym-picker" id="ymPickerBox">
+              <div class="ym-row">
+                <button class="mini-btn" id="ymPrevY">« 年</button>
+                <select class="ym-select" id="ymYearSel">${yearOptions.join("")}</select>
+                <button class="mini-btn" id="ymNextY">年 »</button>
+                <button class="mini-btn" id="ymCloseBtn" title="关闭">✕</button>
+              </div>
+              <div class="ym-months">
+                ${Array.from({ length: 12 }, (_, m) => `<button class="ym-mbtn ${m === viewMonth ? "active" : ""}" data-pick-m="${m}">${m + 1}月</button>`).join("")}
+              </div>
+              <div class="ym-row">
+                <input type="date" class="ym-date-in" id="ymJumpDate" value="${esc(jumpDefault)}" />
+                <button class="mini-btn accent" id="ymJumpBtn">直达</button>
+              </div>
+            </div>
+          ` : ""}
           <div class="cal-weekdays">${CAL_HEADERS.map(w => `<span>${w}</span>`).join("")}</div>
           <div class="cal-grid">${cells.join("")}</div>
         </div>
@@ -1260,9 +1326,33 @@
         }).join("") : `<div style="text-align:center;padding:8px 4px;font-size:10.5px;color:var(--t-muted);">暂无排期 · 双击日期速记</div>`}
       `;
 
+      document.getElementById("toggleYmBtn").onclick = () => { ymPickerOpen = !ymPickerOpen; render(); };
+      document.getElementById("prevYearBtn").onclick = () => { viewYear--; render(); };
+      document.getElementById("nextYearBtn").onclick = () => { viewYear++; render(); };
       document.getElementById("prevMonthBtn").onclick = () => { viewMonth--; if (viewMonth < 0) { viewMonth = 11; viewYear--; } render(); };
       document.getElementById("nextMonthBtn").onclick = () => { viewMonth++; if (viewMonth > 11) { viewMonth = 0; viewYear++; } render(); };
-      document.getElementById("todayBtn").onclick = () => { const n = new Date(); viewYear = n.getFullYear(); viewMonth = n.getMonth(); selectedDateKey = ""; render(); };
+      document.getElementById("todayBtn").onclick = () => { const n = new Date(); viewYear = n.getFullYear(); viewMonth = n.getMonth(); selectedDateKey = ""; ymPickerOpen = false; render(); };
+      document.getElementById("ymPrevY")?.addEventListener("click", () => { viewYear--; render(); });
+      document.getElementById("ymNextY")?.addEventListener("click", () => { viewYear++; render(); });
+      document.getElementById("ymCloseBtn")?.addEventListener("click", () => { ymPickerOpen = false; render(); });
+      document.getElementById("ymYearSel")?.addEventListener("change", (e) => {
+        const y = parseInt(e.target.value, 10);
+        if (y >= 1900 && y <= 2100) { viewYear = y; render(); }
+      });
+      document.querySelectorAll("[data-pick-m]").forEach(b => {
+        b.onclick = () => { viewMonth = Number(b.dataset.pickM); ymPickerOpen = false; render(); };
+      });
+      document.getElementById("ymJumpBtn")?.addEventListener("click", () => {
+        const val = document.getElementById("ymJumpDate")?.value;
+        if (!val) return;
+        const [y, m, d] = val.split("-").map(Number);
+        if (y && m && d) {
+          viewYear = y; viewMonth = m - 1; selectedDateKey = val; ymPickerOpen = false; render();
+        }
+      });
+      document.getElementById("ymJumpDate")?.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") { e.preventDefault(); document.getElementById("ymJumpBtn")?.click(); }
+      });
       document.getElementById("toggleQuickAddBtn").onclick = () => {
         quickAddOpen = !quickAddOpen;
         render();
@@ -1434,7 +1524,7 @@
     document.documentElement.addEventListener("pointerleave", handleLeave);
     window.addEventListener("blur", () => {
       isPointerInside = false;
-      if (!quickAddOpen) {
+      if (!quickAddOpen && !ymPickerOpen) {
         document.getElementById("atmoPop").classList.remove("open");
         document.getElementById("opacityPop").classList.remove("open");
         scheduleHoverCollapse(220);
@@ -1449,6 +1539,7 @@
       }
       if (
         quickAddOpen ||
+        ymPickerOpen ||
         document.getElementById("opacityPop").classList.contains("open") ||
         document.getElementById("atmoPop").classList.contains("open")
       ) {
@@ -1584,6 +1675,7 @@
     window.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
         if (quickAddOpen) { e.preventDefault(); quickAddOpen = false; render(); }
+        else if (ymPickerOpen) { e.preventDefault(); ymPickerOpen = false; render(); }
         else {
           document.getElementById("atmoPop").classList.remove("open");
           document.getElementById("opacityPop").classList.remove("open");

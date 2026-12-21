@@ -167,7 +167,7 @@
       box-shadow: 0 0 0 1px var(--saber-gold-bright), 0 0 14px rgba(232, 190, 90, 0.2);
     }
     .day-top { display: flex; justify-content: space-between; align-items: center; }
-    .day-num { font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .day-num { font-size: 14px; font-weight: 800; font-variant-numeric: tabular-nums; }
     .day-cell.today .day-num { color: var(--saber-gold-bright); }
     .day-today-tag {
       font-size: 9px; padding: 0 4px; border-radius: 4px;
@@ -209,7 +209,7 @@
       -webkit-background-clip: text; -webkit-text-fill-color: transparent;
     }
     .big-clock-s { font-size: 15px; opacity: .88; margin-left: 3px; }
-    .big-date { font-size: 12px; color: #b9cceb; margin-top: 5px; }
+    .big-date { font-size: 13.5px; font-weight: 700; color: var(--saber-ivory); margin-top: 5px; }
     .mini-stats {
       display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 10px;
     }
@@ -828,13 +828,25 @@
         ? events.filter(e => e.dateKey === selectedDateKey)
         : events.filter(e => !e.done);
 
+      const yearOpts = [];
+      const minY = Math.min(1970, viewYear - 5), maxY = Math.max(2050, viewYear + 5);
+      for (let y = minY; y <= maxY; y++) yearOpts.push(`<option value="${y}" ${y === viewYear ? "selected" : ""}>${y}年</option>`);
+      const monthOpts = Array.from({ length: 12 }, (_, m) => `<option value="${m}" ${m === viewMonth ? "selected" : ""}>${m + 1}月</option>`);
+      const jumpVal = selectedDateKey || `${viewYear}-${pad2(viewMonth + 1)}-${pad2(Math.min(new Date().getDate(), new Date(viewYear, viewMonth + 1, 0).getDate()))}`;
+
       return `<div class="cal-layout">
         <div class="cal-panel">
           <div class="cal-bar">
-            <div class="cal-heading"><span class="yr">${viewYear}年</span>${viewMonth + 1}月</div>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <button class="btn" id="calPrevYearBtn" title="上一年" style="padding:3px 7px;">«</button>
+              <select id="calYearSel" style="background:rgba(0,0,0,.35);color:var(--saber-gold-bright);border:1px solid var(--saber-gold-line);border-radius:6px;padding:3px 7px;font-size:14px;font-weight:800;color-scheme:dark;">${yearOpts.join("")}</select>
+              <select id="calMonthSel" style="background:rgba(0,0,0,.35);color:var(--saber-ivory);border:1px solid var(--saber-gold-line);border-radius:6px;padding:3px 7px;font-size:14px;font-weight:800;color-scheme:dark;">${monthOpts.join("")}</select>
+              <button class="btn" id="calNextYearBtn" title="下一年" style="padding:3px 7px;">»</button>
+              <input type="date" id="calJumpDate" value="${esc(jumpVal)}" title="选择任意年月日直达" style="background:rgba(0,0,0,.35);color:var(--saber-ivory);border:1px solid var(--saber-border);border-radius:6px;padding:3px 6px;font-size:12px;color-scheme:dark;" />
+            </div>
             <div class="actions">
               <button class="btn" id="calPrevBtn">‹ 上月</button>
-              <button class="btn" id="calTodayBtn">回到今天</button>
+              <button class="btn" id="calTodayBtn">今天</button>
               <button class="btn" id="calNextBtn">下月 ›</button>
             </div>
           </div>
@@ -1048,6 +1060,15 @@
       }
 
       // Bind calendar events
+      document.getElementById("calPrevYearBtn")?.addEventListener("click", () => { viewYear--; render(); });
+      document.getElementById("calNextYearBtn")?.addEventListener("click", () => { viewYear++; render(); });
+      document.getElementById("calYearSel")?.addEventListener("change", (e) => { const y = parseInt(e.target.value, 10); if (y) { viewYear = y; render(); } });
+      document.getElementById("calMonthSel")?.addEventListener("change", (e) => { viewMonth = parseInt(e.target.value, 10) || 0; render(); });
+      document.getElementById("calJumpDate")?.addEventListener("change", (e) => {
+        const val = e.target.value; if (!val) return;
+        const [y, m, d] = val.split("-").map(Number);
+        if (y && m && d) { viewYear = y; viewMonth = m - 1; selectedDateKey = val; render(); }
+      });
       document.getElementById("calPrevBtn")?.addEventListener("click", () => { viewMonth--; if (viewMonth < 0) { viewMonth = 11; viewYear--; } render(); });
       document.getElementById("calNextBtn")?.addEventListener("click", () => { viewMonth++; if (viewMonth > 11) { viewMonth = 0; viewYear++; } render(); });
       document.getElementById("calTodayBtn")?.addEventListener("click", () => { const n = new Date(); viewYear = n.getFullYear(); viewMonth = n.getMonth(); selectedDateKey = ""; render(); });
