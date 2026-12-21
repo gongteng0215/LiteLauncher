@@ -1690,6 +1690,7 @@ pub fn run() {
 
             let db_for_reminders = Arc::clone(&db);
             let db_for_widgets = Arc::clone(&db);
+            let db_for_fs_watcher = Arc::clone(&db);
             let plugins_for_widgets = Arc::clone(&plugins);
 
             app.manage(AppState {
@@ -1716,6 +1717,8 @@ pub fn run() {
             spawn_reindex(handle.clone());
             // Start background reminder scheduler for plugin DDL/schedule alerts.
             reminders::spawn_scheduler(handle.clone(), db_for_reminders);
+            // Auto-hide floating desktop widgets whenever a fullscreen app/video/game covers their monitor.
+            widgets::spawn_fullscreen_watcher(handle.clone(), db_for_fs_watcher);
 
             // Pre-warm LiteSnap overlay & restore pinned desktop plugin widgets after startup.
             let prewarm_handle = handle.clone();
