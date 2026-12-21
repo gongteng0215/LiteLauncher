@@ -5,6 +5,11 @@
 //! atomic bottom-anchored expand/collapse, always-on-top / desktop-bottom layering,
 //! and automatic restoration on startup.
 
+use std::{
+    collections::HashSet,
+    sync::{Arc, Mutex, OnceLock},
+};
+
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
@@ -12,6 +17,11 @@ use crate::{
     db::{Database, PluginWidgetRecord},
     plugins::PluginManager,
 };
+
+fn hidden_by_fullscreen() -> &'static Mutex<HashSet<String>> {
+    static SET: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    SET.get_or_init(|| Mutex::new(HashSet::new()))
+}
 
 pub const WIDGET_LABEL_PREFIX: &str = "widget-";
 pub const DEFAULT_COLLAPSED_HEIGHT: i32 = 66;
@@ -443,6 +453,9 @@ pub fn update_widget(
 pub fn close_widget(app: &AppHandle, db: &Database, widget_id: &str) -> Result<(), String> {
     db.widget_set_open(widget_id, false);
     let label = widget_window_label(widget_id);
+    if let Ok(mut set) = hidden_by_fullscreen().lock() {
+        set.remove(&label);
+    }
     if let Some(win) = app.get_webview_window(&label) {
         let _ = win.close();
     }
@@ -462,6 +475,9 @@ pub fn close_plugin_widgets(app: &AppHandle, db: &Database, plugin_id: &str) {
 pub fn persist_window_bounds(db: &Database, win: &WebviewWindow) {
     let label = win.label();
     if !is_widget_label(label) {
+        return;
+    }
+    if !win.is_visible().unwrap_or(false) {
         return;
     }
     let open_widgets = db.widget_list_all_open();
@@ -500,5 +516,235 @@ pub fn restore_open_widgets(app: &AppHandle, db: &Database, plugins: &PluginMana
         if plugins.get_installed(&rec.plugin_id).is_some() {
             let _ = spawn_or_show_widget_window(app, &rec);
         }
+    }
+}
+
+/// Background watcher that automatically hides floating widgets while any fullscreen
+/// application/video/game is covering the same monitor, and seamlessly restores them
+/// (without stealing focus) once fullscreen exits.
+pub fn spawn_fullscreen_watcher(app: AppHandle, db: Arc<Database>) {
+    #[cfg(windows)]
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(450));
+            sync_widgets_fullscreen_visibility(&app, &db);
+        }
+    });
+    #[cfg(not(windows))]
+    {
+        let _ = (app, db);
+    }
+}
+
+#[cfg(windows)]
+fn sync_widgets_fullscreen_visibility(app: &AppHandle, db: &Database) {
+    use windows::Win32::{
+        Foundation::HWND,
+        Graphics::Gdi::{MonitorFromWindow, MONITOR_DEFAULTTONEAREST},
+        UI::WindowsAndMessaging::{ShowWindow, SW_HIDE, SW_SHOWNOACTIVATE},
+    };
+
+    let widget_windows: Vec<(String, WebviewWindow)> = app
+        .webview_windows()
+        .into_iter()
+        .filter(|(label, _)| is_widget_label(label))
+        .collect();
+    if widget_windows.is_empty() {
+        return;
+    }
+
+    let open_records = db.widget_list_all_open();
+    for (label, win) in widget_windows {
+        let Ok(hwnd_raw) = win.hwnd() else {
+            continue;
+        };
+        let hwnd = HWND(hwnd_raw.0);
+        let mon = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
+        let fs = is_monitor_fullscreen(mon);
+
+        let was_hidden = hidden_by_fullscreen()
+            .lock()
+            .map(|s| s.contains(&label))
+            .unwrap_or(false);
+
+        if fs && !was_hidden {
+            if let Ok(mut s) = hidden_by_fullscreen().lock() {
+                s.insert(label.clone());
+            }
+            unsafe {
+                let _ = ShowWindow(hwnd, SW_HIDE);
+            }
+        } else if !fs && was_hidden {
+            if let Ok(mut s) = hidden_by_fullscreen().lock() {
+                s.remove(&label);
+            }
+            if let Some(rec) = open_records
+                .iter()
+                .find(|r| widget_window_label(&r.widget_id) == label)
+            {
+                unsafe {
+                    let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                }
+                apply_win32_style(&win, rec.desktop_layer, rec.always_on_top);
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
+fn is_monitor_fullscreen(target_mon: windows::Win32::Graphics::Gdi::HMONITOR) -> bool {
+    use std::mem::size_of;
+    use windows::core::BOOL;
+    use windows::Win32::{
+        Foundation::{HWND, LPARAM, RECT},
+        Graphics::{
+            Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED},
+            Gdi::{GetMonitorInfoW, MonitorFromWindow, HMONITOR, MONITORINFO, MONITOR_DEFAULTTONEAREST},
+        },
+        UI::{
+            Shell::{
+                SHQueryUserNotificationState, QUNS_PRESENTATION_MODE,
+                QUNS_RUNNING_D3D_FULL_SCREEN,
+            },
+            WindowsAndMessaging::{
+                EnumWindows, GetClassNameW, GetForegroundWindow, GetWindowLongW, GetWindowRect,
+                GetWindowThreadProcessId, IsIconic, IsWindowVisible, GWL_EXSTYLE, GWL_STYLE,
+                WS_CAPTION, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
+            },
+        },
+    };
+
+    unsafe {
+        let mut mi = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if !GetMonitorInfoW(target_mon, &mut mi).as_bool() {
+            return false;
+        }
+        let mon = mi.rcMonitor;
+        let work = mi.rcWork;
+        let has_taskbar = work.left != mon.left
+            || work.top != mon.top
+            || work.right != mon.right
+            || work.bottom != mon.bottom;
+
+        // 1. Fast check for exclusive Direct3D games or Windows presentation mode on this monitor.
+        if let Ok(qstate) = SHQueryUserNotificationState() {
+            if qstate == QUNS_RUNNING_D3D_FULL_SCREEN || qstate == QUNS_PRESENTATION_MODE {
+                let fg = GetForegroundWindow();
+                if fg.0.is_null() || MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST) == target_mon {
+                    return true;
+                }
+            }
+        }
+
+        // 2. Z-order scan on this specific monitor: inspect the topmost real application window.
+        //    Handles fullscreen browsers (F11 / YouTube / Bilibili), media players, borderless games,
+        //    and multi-monitor setups where the user clicks another screen while video stays fullscreen.
+        struct ScanCtx {
+            target_mon: HMONITOR,
+            mon: RECT,
+            has_taskbar: bool,
+            self_pid: u32,
+            found_fullscreen: bool,
+        }
+
+        unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
+            let ctx = &mut *(lparam.0 as *mut ScanCtx);
+            if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
+                return BOOL(1);
+            }
+
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            if pid == ctx.self_pid {
+                return BOOL(1);
+            }
+
+            // Skip DWM-cloaked windows (suspended UWP apps & other virtual desktops).
+            let mut cloaked: u32 = 0;
+            if DwmGetWindowAttribute(
+                hwnd,
+                DWMWA_CLOAKED,
+                &mut cloaked as *mut u32 as *mut _,
+                size_of::<u32>() as u32,
+            )
+            .is_ok()
+                && cloaked != 0
+            {
+                return BOOL(1);
+            }
+
+            // Skip tool windows, click-through overlays (e.g. NVIDIA GeForce Overlay), and no-activate OSDs.
+            let ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+            if (ex_style & (WS_EX_TOOLWINDOW.0 | WS_EX_TRANSPARENT.0 | WS_EX_NOACTIVATE.0)) != 0 {
+                return BOOL(1);
+            }
+
+            // Skip Windows desktop & taskbar shell classes.
+            let mut cls_buf = [0u16; 64];
+            let cls_len = GetClassNameW(hwnd, &mut cls_buf);
+            if cls_len > 0 {
+                let cls = String::from_utf16_lossy(&cls_buf[..cls_len as usize]);
+                if matches!(
+                    cls.as_str(),
+                    "Progman"
+                        | "WorkerW"
+                        | "Shell_TrayWnd"
+                        | "Shell_SecondaryTrayWnd"
+                        | "NotifyIconOverflowWindow"
+                        | "TopLevelWindowForOverflowXamlIsland"
+                        | "Windows.UI.Core.CoreWindow"
+                ) {
+                    return BOOL(1);
+                }
+            }
+
+            let mut rect = RECT::default();
+            if GetWindowRect(hwnd, &mut rect).is_err() {
+                return BOOL(1);
+            }
+            if (rect.right - rect.left) < 300 || (rect.bottom - rect.top) < 200 {
+                return BOOL(1);
+            }
+
+            if MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) != ctx.target_mon {
+                return BOOL(1);
+            }
+
+            let covers_monitor = rect.left <= ctx.mon.left + 2
+                && rect.top <= ctx.mon.top + 2
+                && rect.right >= ctx.mon.right - 2
+                && rect.bottom >= ctx.mon.bottom - 2;
+
+            if covers_monitor {
+                let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
+                let has_caption = (style & WS_CAPTION.0) == WS_CAPTION.0;
+                if ctx.has_taskbar || !has_caption {
+                    ctx.found_fullscreen = true;
+                }
+                // Either fullscreen or maximized covering the monitor — no need to check windows below.
+                return BOOL(0);
+            }
+
+            // Skip smaller always-on-top floating windows (e.g. PiP players) so we still catch fullscreen beneath.
+            if (ex_style & WS_EX_TOPMOST.0) != 0 {
+                return BOOL(1);
+            }
+
+            // Topmost regular non-fullscreen app window on this monitor: not in fullscreen.
+            BOOL(0)
+        }
+
+        let mut ctx = ScanCtx {
+            target_mon,
+            mon,
+            has_taskbar,
+            self_pid: std::process::id(),
+            found_fullscreen: false,
+        };
+        let _ = EnumWindows(Some(enum_proc), LPARAM(&mut ctx as *mut ScanCtx as isize));
+        ctx.found_fullscreen
     }
 }
