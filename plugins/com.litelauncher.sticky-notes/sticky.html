@@ -140,9 +140,7 @@
       pointer-events: none;
       transform-origin: center bottom;
       transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
-      filter:
-        drop-shadow(0 4px 8px rgba(0, 0, 0, 0.55))
-        drop-shadow(0 0 10px var(--season-aura));
+      filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.34));
     }
     .mascot-perch:hover img {
       transform: translateY(-3px) scale(1.05);
@@ -151,14 +149,7 @@
     .expanded-wrap .mascot-perch img { height: 70px; }
 
     .mascot-halo {
-      position: absolute;
-      left: 50%; bottom: 10px;
-      width: 72px; height: 44px;
-      transform: translateX(-50%);
-      border-radius: 50%;
-      background: radial-gradient(circle, var(--season-aura) 0%, transparent 72%);
-      pointer-events: none;
-      z-index: -1;
+      display: none;
     }
 
     @keyframes mascotIdle {
@@ -198,7 +189,7 @@
         linear-gradient(135deg, var(--tod-shade), var(--tod-shade)),
         linear-gradient(135deg, var(--t-bg-top) 0%, var(--t-bg-bot) 100%);
       box-shadow:
-        0 8px 20px rgba(0, 0, 0, 0.5),
+        0 2px 4px rgba(0, 0, 0, 0.24),
         inset 0 1px 0 var(--tod-rim);
       display: flex; align-items: center; gap: 8px;
       padding: 0 11px 0 12px;
@@ -209,7 +200,7 @@
     }
     .dock-wrap:hover .dock-pill {
       border-color: var(--season-rim);
-      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.58), 0 0 16px var(--season-aura);
+      box-shadow: 0 2px 5px rgba(0, 0, 0, 0.3), inset 0 0 12px var(--season-aura);
     }
     .dock-pill::before {
       content: ""; position: absolute; top: 0; left: 14px; right: 14px; height: 2px;
@@ -280,7 +271,7 @@
         linear-gradient(180deg, var(--tod-shade), var(--tod-shade)),
         linear-gradient(180deg, var(--t-bg-top) 0%, var(--t-bg-bot) 100%);
       box-shadow:
-        0 12px 30px rgba(0, 0, 0, 0.56),
+        0 2px 5px rgba(0, 0, 0, 0.24),
         inset 0 1px 0 var(--tod-rim);
       transition: background .4s, border-color .3s;
     }
@@ -1040,7 +1031,12 @@
         triggerExpandEntrance(expWrap);
         render();
       } finally {
-        setTimeout(() => { isAnimatingState = false; }, 120);
+        setTimeout(() => {
+          isAnimatingState = false;
+          if (!isPointerInside && isAutoHoverEnabled() && !widget.collapsed) {
+            scheduleHoverCollapse(280);
+          }
+        }, 120);
       }
     }
 
@@ -1387,9 +1383,23 @@
       else renderCalendarBoard(bounce);
     }
 
-    // ==================== Mouse Hover Enter / Leave ====================
+    // ==================== Mouse Hover Enter / Leave (Bulletproof Auto-Collapse) ====================
+    let outsideHoverTicks = 0;
+    function scheduleHoverCollapse(delayMs = 360) {
+      clearTimeout(hoverOpenTimer);
+      if (isAutoHoverEnabled() && !widget.collapsed) {
+        clearTimeout(hoverCloseTimer);
+        hoverCloseTimer = setTimeout(() => {
+          if (!isPointerInside || !document.documentElement.matches(":hover")) {
+            collapseWithAnimation();
+          }
+        }, delayMs);
+      }
+    }
+
     const triggerEnter = () => {
       isPointerInside = true;
+      outsideHoverTicks = 0;
       clearTimeout(hoverCloseTimer);
       if (isAutoHoverEnabled() && widget.collapsed) {
         clearTimeout(hoverOpenTimer);
@@ -1399,16 +1409,55 @@
     document.getElementById("dockWrap").addEventListener("mouseenter", triggerEnter);
     document.getElementById("expandedWrap").addEventListener("mouseenter", () => {
       isPointerInside = true;
+      outsideHoverTicks = 0;
       clearTimeout(hoverCloseTimer);
     });
-    document.addEventListener("mouseleave", () => {
+    document.addEventListener("pointermove", () => {
+      isPointerInside = true;
+      outsideHoverTicks = 0;
+      clearTimeout(hoverCloseTimer);
+    }, { passive: true });
+
+    const handleLeave = () => {
       isPointerInside = false;
-      clearTimeout(hoverOpenTimer);
-      if (isAutoHoverEnabled() && !widget.collapsed) {
-        clearTimeout(hoverCloseTimer);
-        hoverCloseTimer = setTimeout(() => { if (!isPointerInside) collapseWithAnimation(); }, 380);
+      scheduleHoverCollapse(360);
+    };
+    document.addEventListener("mouseleave", handleLeave);
+    document.documentElement.addEventListener("pointerleave", handleLeave);
+    window.addEventListener("blur", () => {
+      isPointerInside = false;
+      if (!quickAddOpen) {
+        document.getElementById("atmoPop").classList.remove("open");
+        document.getElementById("opacityPop").classList.remove("open");
+        scheduleHoverCollapse(220);
       }
     });
+
+    // Lightweight watchdog while expanded: catches missed mouseleave after native OS drag or cross-DPI exit.
+    setInterval(() => {
+      if (widget.collapsed || !isAutoHoverEnabled() || isAnimatingState) {
+        outsideHoverTicks = 0;
+        return;
+      }
+      if (
+        quickAddOpen ||
+        document.getElementById("opacityPop").classList.contains("open") ||
+        document.getElementById("atmoPop").classList.contains("open")
+      ) {
+        outsideHoverTicks = 0;
+        return;
+      }
+      if (!document.documentElement.matches(":hover")) {
+        outsideHoverTicks++;
+        if (outsideHoverTicks >= 2) {
+          isPointerInside = false;
+          outsideHoverTicks = 0;
+          collapseWithAnimation();
+        }
+      } else {
+        outsideHoverTicks = 0;
+      }
+    }, 400);
 
     // Perched mascot: left-click switches character, right-click cycles expression!
     for (const id of ["dockMascot", "expMascot"]) {
@@ -1458,6 +1507,7 @@
     const header = document.getElementById("dragHeader");
     header.addEventListener("mousedown", (e) => {
       if (e.target.closest("button") || widget.locked || e.button !== 0) return;
+      isPointerInside = false;
       if (e.detail === 1) window.LiteAir.window.startDragging();
     });
     header.addEventListener("dblclick", (e) => { if (!e.target.closest("button")) collapseWithAnimation(); });
