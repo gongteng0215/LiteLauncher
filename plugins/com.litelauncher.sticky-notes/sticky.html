@@ -1449,6 +1449,7 @@
     const dockPill = document.getElementById("dockPill");
     dockPill.addEventListener("mousedown", (e) => {
       if (widget.locked || e.button !== 0) return;
+      clearTimeout(hoverOpenTimer);
       if (e.detail === 1) window.LiteAir.window.startDragging();
     });
     dockPill.addEventListener("click", () => { if (widget.collapsed) expandWithAnimation(); });
