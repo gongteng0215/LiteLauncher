@@ -127,20 +127,25 @@
       animation: mascotSleepy 4.6s ease-in-out infinite;
     }
     .mascot-perch:hover {
-      animation: none;
-      transform: translateY(-4px) scale(1.05);
+      animation-play-state: paused;
     }
     .mascot-perch.pop-switch {
-      animation: mascotSwitchPop 360ms cubic-bezier(0.22, 1, 0.36, 1) !important;
+      animation: mascotSwitchPop 340ms cubic-bezier(0.22, 1, 0.36, 1) !important;
+      animation-play-state: running !important;
     }
     .mascot-perch img {
       display: block;
       height: 66px;
       width: auto;
       pointer-events: none;
+      transform-origin: center bottom;
+      transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
       filter:
         drop-shadow(0 4px 8px rgba(0, 0, 0, 0.55))
         drop-shadow(0 0 10px var(--season-aura));
+    }
+    .mascot-perch:hover img {
+      transform: translateY(-3px) scale(1.05);
     }
     .expanded-wrap .mascot-perch { left: 12px; bottom: calc(100% - 9px); }
     .expanded-wrap .mascot-perch img { height: 70px; }
@@ -259,7 +264,7 @@
     .expanded-wrap.anim-in { animation: cardRiseIn 280ms cubic-bezier(0.22, 1, 0.36, 1) both; }
     .expanded-wrap.anim-out { animation: cardFoldOut 175ms cubic-bezier(0.4, 0, 1, 1) forwards; pointer-events: none; }
     .expanded-wrap.anim-in .mascot-perch {
-      animation: mascotBounceIn 380ms 40ms cubic-bezier(0.22, 1, 0.36, 1) both, mascotIdle 3.8s 460ms ease-in-out infinite;
+      animation: mascotBounceIn 360ms 30ms cubic-bezier(0.22, 1, 0.36, 1) both;
     }
 
     .shell {
@@ -926,10 +931,11 @@
         for (const id of ["dockMascot", "expMascot"]) {
           const el = document.getElementById(id);
           if (!el) continue;
+          clearTimeout(el._popTimer);
           el.classList.remove("pop-switch");
           void el.offsetWidth;
           el.classList.add("pop-switch");
-          setTimeout(() => el.classList.remove("pop-switch"), 400);
+          el._popTimer = setTimeout(() => el.classList.remove("pop-switch"), 360);
         }
       }
       return { season, tod, mood, p };
@@ -1004,6 +1010,15 @@
     }
 
     // ==================== Hover-to-Expand & Fold-Down ====================
+    let animInTimer = null;
+    function triggerExpandEntrance(expWrap) {
+      clearTimeout(animInTimer);
+      expWrap.classList.remove("anim-out", "anim-in");
+      void expWrap.offsetWidth;
+      expWrap.classList.add("anim-in");
+      animInTimer = setTimeout(() => expWrap.classList.remove("anim-in"), 440);
+    }
+
     async function expandWithAnimation() {
       if (!widget.collapsed || isAnimatingState) return;
       isAnimatingState = true;
@@ -1016,9 +1031,7 @@
         const expWrap = document.getElementById("expandedWrap");
         dockWrap.style.display = "none";
         expWrap.style.display = "flex";
-        expWrap.classList.remove("anim-out", "anim-in");
-        void expWrap.offsetWidth;
-        expWrap.classList.add("anim-in");
+        triggerExpandEntrance(expWrap);
         render();
       } finally {
         setTimeout(() => { isAnimatingState = false; }, 120);
@@ -1034,14 +1047,14 @@
       ) return;
       isAnimatingState = true;
       clearTimeout(hoverOpenTimer);
+      clearTimeout(animInTimer);
       const expWrap = document.getElementById("expandedWrap");
       expWrap.classList.remove("anim-in");
       expWrap.classList.add("anim-out");
       setTimeout(async () => {
         try {
           if (isPointerInside && isAutoHoverEnabled()) {
-            expWrap.classList.remove("anim-out");
-            expWrap.classList.add("anim-in");
+            triggerExpandEntrance(expWrap);
             return;
           }
           widget = await window.LiteAir.widgets.update(widget.widgetId, {
