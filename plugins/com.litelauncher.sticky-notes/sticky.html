@@ -807,6 +807,22 @@
     document.getElementById("openMainBtn").onclick = () => window.LiteAir.widgets.openMainPlugin(widget.payload?.noteId || "");
     document.getElementById("closeBtn").onclick = () => window.LiteAir.widgets.close(widget.widgetId);
 
+    // Smooth mouse-wheel month switching over calendar area
+    let lastWheelAt = 0;
+    document.getElementById("calendarSection").addEventListener("wheel", (e) => {
+      if ((widget.payload?.mode || "board") !== "board") return;
+      if (Math.abs(e.deltaY) < 4 && Math.abs(e.deltaX) < 4) return;
+      e.preventDefault();
+      const now = Date.now();
+      if (now - lastWheelAt < 140) return;
+      lastWheelAt = now;
+      const dir = (Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX) > 0 ? 1 : -1;
+      viewMonth += dir;
+      if (viewMonth < 0) { viewMonth = 11; viewYear--; }
+      else if (viewMonth > 11) { viewMonth = 0; viewYear++; }
+      render();
+    }, { passive: false });
+
     window.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && quickAddOpen) {
         e.preventDefault();
