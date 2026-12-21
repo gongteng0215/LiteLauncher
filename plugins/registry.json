@@ -31,7 +31,7 @@
         "zh-CN": "桌面悬浮日历（Saber / 凉宫春日）：农历节气与法定放假、四季昼夜氛围、4种动态表情、排期倒计时与到点提醒",
         "en-US": "Floating desktop calendar (Saber / Haruhi) with lunar holidays, 4-season & day/night atmosphere, dynamic mood expressions & reminders"
       },
-      "version": "1.7.2",
+      "version": "1.7.3",
       "author": "LiteLauncher",
       "category": "productivity",
       "keywords": ["sticky", "note", "notes", "ddl", "deadline", "paper", "schedule", "reminder", "todo", "calendar", "saber", "haruhi", "bianlitie", "lunwen", "paiqi", "tixing", "rili", "便利贴", "便签", "日历", "论文", "排期", "截稿", "提醒", "倒计时", "凉宫春日"],
