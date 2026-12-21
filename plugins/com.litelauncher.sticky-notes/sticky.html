@@ -462,28 +462,58 @@
     }
     .cal-month-btn .yr { color: var(--t-accent-bright); }
     .cal-month-btn .caret { font-size: 10px; color: var(--t-accent); opacity: .85; }
-    .ym-picker {
-      display: flex; flex-direction: column; gap: 5px;
-      padding: 6px 7px; margin-bottom: 5px; border-radius: 8px;
-      background: rgba(7, 10, 22, 0.92); border: 1px solid var(--t-line);
+    .ym-panel {
+      display: flex; flex-direction: column; gap: 6px;
+      padding: 4px 1px 2px;
+      min-height: 204px;
     }
-    .ym-row { display: flex; align-items: center; gap: 4px; }
-    .ym-select, .ym-date-in {
+    .ym-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 4px;
+    }
+    .ym-title-btn {
+      border: 1px solid transparent; background: rgba(255, 255, 255, 0.06);
+      color: var(--t-accent-bright); border-radius: 6px; padding: 2px 10px;
+      font-size: 13px; font-weight: 800; cursor: pointer; transition: all .12s;
+    }
+    .ym-title-btn:hover { border-color: var(--t-line); background: rgba(255, 255, 255, 0.12); }
+    .ym-grid {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; flex: 1;
+    }
+    .ym-tile {
+      position: relative;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      background: var(--t-cell-bg); color: var(--t-fg);
+      border-radius: 7px; height: 42px;
+      font-size: 12.5px; font-weight: 700; cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      transition: all .12s;
+    }
+    .ym-tile:hover { border-color: var(--t-accent-bright); background: var(--t-cell-ev); transform: translateY(-1px); }
+    .ym-tile.current { border-color: var(--season-rim); color: var(--t-accent-bright); }
+    .ym-tile.active {
+      background: linear-gradient(135deg, var(--t-accent), var(--t-accent-bright));
+      color: var(--t-btn-text); border-color: transparent; font-weight: 800;
+    }
+    .ym-tile .now-dot {
+      position: absolute; bottom: 4px; width: 4px; height: 4px; border-radius: 50%;
+      background: var(--t-accent-bright);
+    }
+    .ym-tile.active .now-dot { background: var(--t-btn-text); }
+    .ym-foot {
+      display: flex; align-items: center; gap: 5px; padding-top: 2px;
+      border-top: 1px solid var(--t-line-soft);
+    }
+    .ym-date-in {
       flex: 1; min-width: 0; height: 24px; padding: 0 6px; border-radius: 5px;
-      border: 1px solid var(--t-line-soft); background: rgba(255, 255, 255, 0.07);
-      color: var(--t-fg); font-size: 11px; font-weight: 700; outline: none;
+      border: 1px solid var(--t-line-soft); background: rgba(0, 0, 0, 0.36);
+      color: var(--t-fg); font-size: 11px; font-weight: 600; outline: none;
       color-scheme: dark;
     }
-    .ym-select option { background: #10182b; color: #f4f7ff; }
-    .ym-months { display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px; }
-    .ym-mbtn {
-      border: 1px solid var(--t-line-soft); background: rgba(255,255,255,.05); color: var(--t-fg);
-      border-radius: 5px; padding: 3px 0; font-size: 10.5px; font-weight: 700; cursor: pointer;
-    }
-    .ym-mbtn:hover { border-color: var(--t-accent-bright); color: var(--t-accent-bright); }
-    .ym-mbtn.active {
-      background: linear-gradient(135deg, var(--t-accent), var(--t-accent-bright));
-      color: var(--t-btn-text); border-color: transparent;
+    .mini-btn.today-hi {
+      border-color: var(--t-accent-bright);
+      color: var(--t-accent-bright);
+      background: rgba(250, 204, 21, 0.14);
+      font-weight: 700;
     }
     .nav-group { display: flex; align-items: center; gap: 3px; }
     .mini-btn {
@@ -856,7 +886,9 @@
     let viewMonth = initNow.getMonth();
     let selectedDateKey = "";
     let quickAddOpen = false;
-    let ymPickerOpen = false;
+    // "days" | "months" | "years"
+    let calViewMode = "days";
+    let yearPageStart = Math.floor(initNow.getFullYear() / 12) * 12;
     let hoverOpenTimer = null;
     let hoverCloseTimer = null;
     let isAnimatingState = false;
@@ -1085,7 +1117,7 @@
       if (widget.collapsed || isAnimatingState) return;
       if (
         quickAddOpen ||
-        ymPickerOpen ||
+        calViewMode !== "days" ||
         document.getElementById("opacityPop").classList.contains("open") ||
         document.getElementById("atmoPop").classList.contains("open")
       ) return;
@@ -1120,7 +1152,7 @@
         stage.classList.remove("is-expanded");
         expWrap.style.display = "none";
         dockWrap.style.display = "block";
-        ymPickerOpen = false;
+        calViewMode = "days";
         document.getElementById("opacityPop").classList.remove("open");
         document.getElementById("atmoPop").classList.remove("open");
       } else {
@@ -1232,47 +1264,85 @@
         </div>`);
       }
 
-      const yearOptions = [];
-      const minY = Math.min(1970, viewYear - 5), maxY = Math.max(2050, viewYear + 5);
-      for (let y = minY; y <= maxY; y++) {
-        yearOptions.push(`<option value="${y}" ${y === viewYear ? "selected" : ""}>${y}年</option>`);
+      const realNow = new Date();
+      const curYear = realNow.getFullYear();
+      const curMonth = realNow.getMonth();
+      const isNotTodayMonth = viewYear !== curYear || viewMonth !== curMonth || Boolean(selectedDateKey);
+      const jumpDefault = selectedDateKey || `${viewYear}-${pad2(viewMonth + 1)}-${pad2(Math.min(realNow.getDate(), daysInMonth))}`;
+
+      let calBodyHtml = "";
+      if (calViewMode === "days") {
+        calBodyHtml = `
+          <div class="cal-weekdays">${CAL_HEADERS.map(w => `<span>${w}</span>`).join("")}</div>
+          <div class="cal-grid">${cells.join("")}</div>
+        `;
+      } else if (calViewMode === "months") {
+        calBodyHtml = `
+          <div class="ym-panel">
+            <div class="ym-head">
+              <button class="mini-btn" id="ymPrevBtn" title="上一年">‹ 上年</button>
+              <button class="ym-title-btn" id="ymToYearsBtn" title="点击选择年份">${viewYear}年 ▾</button>
+              <button class="mini-btn" id="ymNextBtn" title="下一年">下年 ›</button>
+            </div>
+            <div class="ym-grid">
+              ${Array.from({ length: 12 }, (_, m) => {
+                const isAct = m === viewMonth;
+                const isNowM = viewYear === curYear && m === curMonth;
+                return `<button class="ym-tile ${isAct ? "active" : ""} ${isNowM ? "current" : ""}" data-pick-m="${m}">
+                  ${m + 1}月${isNowM ? `<span class="now-dot"></span>` : ""}
+                </button>`;
+              }).join("")}
+            </div>
+            <div class="ym-foot">
+              <button class="mini-btn today-hi" id="ymTodayBtn">回到今天</button>
+              <input type="date" class="ym-date-in" id="ymJumpDate" value="${esc(jumpDefault)}" title="选择任意年月日直达" />
+              <button class="mini-btn accent" id="ymJumpBtn">直达</button>
+            </div>
+          </div>
+        `;
+      } else {
+        const yStart = yearPageStart;
+        const yEnd = yStart + 11;
+        calBodyHtml = `
+          <div class="ym-panel">
+            <div class="ym-head">
+              <button class="mini-btn" id="ymPrevBtn" title="前 12 年">‹ 前12年</button>
+              <span class="ym-title-btn" style="cursor:default;">${yStart} – ${yEnd}</span>
+              <button class="mini-btn" id="ymNextBtn" title="后 12 年">后12年 ›</button>
+            </div>
+            <div class="ym-grid">
+              ${Array.from({ length: 12 }, (_, i) => {
+                const y = yStart + i;
+                const isAct = y === viewYear;
+                const isNowY = y === curYear;
+                return `<button class="ym-tile ${isAct ? "active" : ""} ${isNowY ? "current" : ""}" data-pick-y="${y}">
+                  ${y}${isNowY ? `<span class="now-dot"></span>` : ""}
+                </button>`;
+              }).join("")}
+            </div>
+            <div class="ym-foot">
+              <button class="mini-btn today-hi" id="ymTodayBtn">回到今天</button>
+              <input type="date" class="ym-date-in" id="ymJumpDate" value="${esc(jumpDefault)}" title="选择任意年月日直达" />
+              <button class="mini-btn accent" id="ymJumpBtn">直达</button>
+            </div>
+          </div>
+        `;
       }
-      const jumpDefault = selectedDateKey || `${viewYear}-${pad2(viewMonth + 1)}-${pad2(Math.min(new Date().getDate(), daysInMonth))}`;
 
       document.getElementById("calendarSection").innerHTML = `
         <div class="cal-wrap">
           <div class="cal-nav">
-            <button class="cal-month-btn ${ymPickerOpen ? "open" : ""}" id="toggleYmBtn" title="点击快捷选择年 / 月 / 日">
-              <span class="yr">${viewYear}年</span><span>${viewMonth + 1}月</span><span class="caret">${ymPickerOpen ? "▴" : "▾"}</span>
+            <button class="cal-month-btn ${calViewMode !== "days" ? "open" : ""}" id="toggleYmBtn" title="${calViewMode === "days" ? "点击选择年份 / 月份" : "返回日历"}">
+              <span class="yr">${viewYear}年</span><span>${viewMonth + 1}月</span><span class="caret">${calViewMode === "days" ? "▾" : "▴"}</span>
             </button>
             <div class="nav-group">
-              <button class="mini-btn" id="prevYearBtn" title="上一年">«</button>
               <button class="mini-btn" id="prevMonthBtn" title="上一月">‹</button>
-              <button class="mini-btn" id="todayBtn" title="回到今天">今</button>
+              <button class="mini-btn ${isNotTodayMonth ? "today-hi" : ""}" id="todayBtn" title="回到今天 (${curYear}/${curMonth + 1}/${realNow.getDate()})">今天</button>
               <button class="mini-btn" id="nextMonthBtn" title="下一月">›</button>
-              <button class="mini-btn" id="nextYearBtn" title="下一年">»</button>
               <button class="mini-btn accent" id="toggleQuickAddBtn">${quickAddOpen ? "取消" : "+速记"}</button>
             </div>
           </div>
-          ${ymPickerOpen ? `
-            <div class="ym-picker" id="ymPickerBox">
-              <div class="ym-row">
-                <button class="mini-btn" id="ymPrevY">« 年</button>
-                <select class="ym-select" id="ymYearSel">${yearOptions.join("")}</select>
-                <button class="mini-btn" id="ymNextY">年 »</button>
-                <button class="mini-btn" id="ymCloseBtn" title="关闭">✕</button>
-              </div>
-              <div class="ym-months">
-                ${Array.from({ length: 12 }, (_, m) => `<button class="ym-mbtn ${m === viewMonth ? "active" : ""}" data-pick-m="${m}">${m + 1}月</button>`).join("")}
-              </div>
-              <div class="ym-row">
-                <input type="date" class="ym-date-in" id="ymJumpDate" value="${esc(jumpDefault)}" />
-                <button class="mini-btn accent" id="ymJumpBtn">直达</button>
-              </div>
-            </div>
-          ` : ""}
-          <div class="cal-weekdays">${CAL_HEADERS.map(w => `<span>${w}</span>`).join("")}</div>
-          <div class="cal-grid">${cells.join("")}</div>
+          ${calBodyHtml}
         </div>
       `;
 
@@ -1326,28 +1396,67 @@
         }).join("") : `<div style="text-align:center;padding:8px 4px;font-size:10.5px;color:var(--t-muted);">暂无排期 · 双击日期速记</div>`}
       `;
 
-      document.getElementById("toggleYmBtn").onclick = () => { ymPickerOpen = !ymPickerOpen; render(); };
-      document.getElementById("prevYearBtn").onclick = () => { viewYear--; render(); };
-      document.getElementById("nextYearBtn").onclick = () => { viewYear++; render(); };
-      document.getElementById("prevMonthBtn").onclick = () => { viewMonth--; if (viewMonth < 0) { viewMonth = 11; viewYear--; } render(); };
-      document.getElementById("nextMonthBtn").onclick = () => { viewMonth++; if (viewMonth > 11) { viewMonth = 0; viewYear++; } render(); };
-      document.getElementById("todayBtn").onclick = () => { const n = new Date(); viewYear = n.getFullYear(); viewMonth = n.getMonth(); selectedDateKey = ""; ymPickerOpen = false; render(); };
-      document.getElementById("ymPrevY")?.addEventListener("click", () => { viewYear--; render(); });
-      document.getElementById("ymNextY")?.addEventListener("click", () => { viewYear++; render(); });
-      document.getElementById("ymCloseBtn")?.addEventListener("click", () => { ymPickerOpen = false; render(); });
-      document.getElementById("ymYearSel")?.addEventListener("change", (e) => {
-        const y = parseInt(e.target.value, 10);
-        if (y >= 1900 && y <= 2100) { viewYear = y; render(); }
+      const goToday = () => {
+        const n = new Date();
+        viewYear = n.getFullYear();
+        viewMonth = n.getMonth();
+        yearPageStart = Math.floor(viewYear / 12) * 12;
+        selectedDateKey = "";
+        calViewMode = "days";
+        render();
+      };
+      document.getElementById("toggleYmBtn").onclick = () => {
+        if (calViewMode === "days") {
+          calViewMode = "months";
+        } else if (calViewMode === "months") {
+          yearPageStart = Math.floor(viewYear / 12) * 12;
+          calViewMode = "years";
+        } else {
+          calViewMode = "days";
+        }
+        render();
+      };
+      document.getElementById("prevMonthBtn").onclick = () => {
+        if (calViewMode === "years") { yearPageStart -= 12; }
+        else if (calViewMode === "months") { viewYear--; }
+        else { viewMonth--; if (viewMonth < 0) { viewMonth = 11; viewYear--; } }
+        render();
+      };
+      document.getElementById("nextMonthBtn").onclick = () => {
+        if (calViewMode === "years") { yearPageStart += 12; }
+        else if (calViewMode === "months") { viewYear++; }
+        else { viewMonth++; if (viewMonth > 11) { viewMonth = 0; viewYear++; } }
+        render();
+      };
+      document.getElementById("todayBtn").onclick = goToday;
+      document.getElementById("ymTodayBtn")?.addEventListener("click", goToday);
+      document.getElementById("ymToYearsBtn")?.addEventListener("click", () => {
+        yearPageStart = Math.floor(viewYear / 12) * 12;
+        calViewMode = "years";
+        render();
+      });
+      document.getElementById("ymPrevBtn")?.addEventListener("click", () => {
+        if (calViewMode === "years") yearPageStart -= 12;
+        else viewYear--;
+        render();
+      });
+      document.getElementById("ymNextBtn")?.addEventListener("click", () => {
+        if (calViewMode === "years") yearPageStart += 12;
+        else viewYear++;
+        render();
       });
       document.querySelectorAll("[data-pick-m]").forEach(b => {
-        b.onclick = () => { viewMonth = Number(b.dataset.pickM); ymPickerOpen = false; render(); };
+        b.onclick = () => { viewMonth = Number(b.dataset.pickM); calViewMode = "days"; render(); };
+      });
+      document.querySelectorAll("[data-pick-y]").forEach(b => {
+        b.onclick = () => { viewYear = Number(b.dataset.pickY); calViewMode = "months"; render(); };
       });
       document.getElementById("ymJumpBtn")?.addEventListener("click", () => {
         const val = document.getElementById("ymJumpDate")?.value;
         if (!val) return;
         const [y, m, d] = val.split("-").map(Number);
         if (y && m && d) {
-          viewYear = y; viewMonth = m - 1; selectedDateKey = val; ymPickerOpen = false; render();
+          viewYear = y; viewMonth = m - 1; selectedDateKey = val; calViewMode = "days"; render();
         }
       });
       document.getElementById("ymJumpDate")?.addEventListener("keydown", (e) => {
@@ -1524,7 +1633,7 @@
     document.documentElement.addEventListener("pointerleave", handleLeave);
     window.addEventListener("blur", () => {
       isPointerInside = false;
-      if (!quickAddOpen && !ymPickerOpen) {
+      if (!quickAddOpen && calViewMode === "days") {
         document.getElementById("atmoPop").classList.remove("open");
         document.getElementById("opacityPop").classList.remove("open");
         scheduleHoverCollapse(220);
@@ -1539,7 +1648,7 @@
       }
       if (
         quickAddOpen ||
-        ymPickerOpen ||
+        calViewMode !== "days" ||
         document.getElementById("opacityPop").classList.contains("open") ||
         document.getElementById("atmoPop").classList.contains("open")
       ) {
@@ -1666,16 +1775,22 @@
       if (now - lastWheelAt < 140) return;
       lastWheelAt = now;
       const dir = (Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX) > 0 ? 1 : -1;
-      viewMonth += dir;
-      if (viewMonth < 0) { viewMonth = 11; viewYear--; }
-      else if (viewMonth > 11) { viewMonth = 0; viewYear++; }
+      if (calViewMode === "years") {
+        yearPageStart += dir * 12;
+      } else if (calViewMode === "months") {
+        viewYear += dir;
+      } else {
+        viewMonth += dir;
+        if (viewMonth < 0) { viewMonth = 11; viewYear--; }
+        else if (viewMonth > 11) { viewMonth = 0; viewYear++; }
+      }
       render();
     }, { passive: false });
 
     window.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
         if (quickAddOpen) { e.preventDefault(); quickAddOpen = false; render(); }
-        else if (ymPickerOpen) { e.preventDefault(); ymPickerOpen = false; render(); }
+        else if (calViewMode !== "days") { e.preventDefault(); calViewMode = "days"; render(); }
         else {
           document.getElementById("atmoPop").classList.remove("open");
           document.getElementById("opacityPop").classList.remove("open");
