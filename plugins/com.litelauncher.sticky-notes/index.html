@@ -171,8 +171,15 @@
     .day-cell.today .day-num { color: var(--saber-gold-bright); }
     .day-today-tag {
       font-size: 9px; padding: 0 4px; border-radius: 4px;
-      background: var(--saber-gold); color: #0a1122; font-weight: 800;
+      background: var(--saber-gold); color: var(--saber-btn-text); font-weight: 800;
     }
+    .day-lunar { font-size: 9.5px; color: var(--saber-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .day-lunar.fest { color: var(--saber-gold-bright); font-weight: 700; }
+    .day-hol {
+      font-size: 9px; font-weight: 800; padding: 0 4px; border-radius: 4px; line-height: 1.35;
+    }
+    .day-hol.rest { background: rgba(16, 185, 129, 0.25); color: #6ee7b7; }
+    .day-hol.work { background: rgba(244, 63, 94, 0.26); color: #fda4af; }
     .day-chip {
       font-size: 10px; font-weight: 600; padding: 2px 4px; border-radius: 4px;
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -407,6 +414,78 @@
     const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
     const CAL_HEADERS = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
 
+    // Chinese Lunar, Solar Terms, Festivals & Official Holidays (2025-2027)
+    const LUNAR_FMT = new Intl.DateTimeFormat("zh-CN-u-ca-chinese", { month: "numeric", day: "numeric" });
+    const LUNAR_DAYS = ["","初一","初二","初三","初四","初五","初六","初七","初八","初九","初十","十一","十二","十三","十四","十五","十六","十七","十八","十九","二十","廿一","廿二","廿三","廿四","廿五","廿六","廿七","廿八","廿九","三十"];
+    const SOLAR_FEST = {
+      "01-01":"元旦","02-14":"情人节","03-08":"妇女节","04-01":"愚人节","05-01":"劳动节",
+      "05-04":"青年节","06-01":"儿童节","07-01":"建党节","08-01":"建军节","09-10":"教师节",
+      "10-01":"国庆","12-24":"平安夜","12-25":"圣诞"
+    };
+    const LUNAR_FEST = {
+      "正月-1":"春节","正月-15":"元宵","二月-2":"龙抬头","五月-5":"端午","七月-7":"七夕",
+      "七月-15":"中元","八月-15":"中秋","九月-9":"重阳","腊月-8":"腊八","腊月-23":"小年"
+    };
+    const TERM_NAMES = ["小寒","大寒","立春","雨水","惊蛰","春分","清明","谷雨","立夏","小满","芒种","夏至","小暑","大暑","立秋","处暑","白露","秋分","寒露","霜降","立冬","小雪","大雪","冬至"];
+    const TERM_C21 = [5.4055,20.12,3.87,18.73,5.63,20.646,4.81,20.1,5.52,21.04,5.678,21.37,7.108,22.83,7.5,23.13,7.646,23.042,8.318,23.438,7.438,22.36,7.18,21.94];
+    function getSolarTerm(y, m, d) {
+      const idx1 = m * 2, idx2 = m * 2 + 1, y2 = y % 100;
+      const calc = (idx) => Math.floor(y2 * 0.2422 + TERM_C21[idx]) - (idx < 2 ? Math.floor((y2 - 1) / 4) : Math.floor(y2 / 4));
+      if (d === calc(idx1)) return TERM_NAMES[idx1];
+      if (d === calc(idx2)) return TERM_NAMES[idx2];
+      return "";
+    }
+    const CN_HOLIDAYS = (() => {
+      const map = Object.create(null);
+      const addRange = (y, m, d1, d2, tag) => {
+        for (let d = d1; d <= d2; d++) map[`${y}-${String(m).padStart(2,"0")}-${String(d).padStart(2,"0")}`] = tag;
+      };
+      addRange(2025,1,1,1,"休"); addRange(2025,1,28,31,"休"); addRange(2025,2,1,4,"休"); map["2025-01-26"]="班"; map["2025-02-08"]="班";
+      addRange(2025,4,4,6,"休"); addRange(2025,5,1,5,"休"); map["2025-04-27"]="班"; addRange(2025,5,31,31,"休"); addRange(2025,6,1,2,"休");
+      addRange(2025,10,1,8,"休"); map["2025-09-28"]="班"; map["2025-10-11"]="班";
+      addRange(2026,1,1,3,"休"); map["2026-01-04"]="班";
+      addRange(2026,2,15,23,"休"); map["2026-02-14"]="班"; map["2026-02-28"]="班";
+      addRange(2026,4,4,6,"休"); addRange(2026,5,1,5,"休"); map["2026-05-09"]="班";
+      addRange(2026,6,19,21,"休"); addRange(2026,9,25,27,"休");
+      addRange(2026,10,1,7,"休"); map["2026-09-20"]="班"; map["2026-10-10"]="班";
+      addRange(2027,1,1,3,"休"); addRange(2027,2,6,12,"休"); addRange(2027,4,3,5,"休");
+      addRange(2027,5,1,5,"休"); addRange(2027,6,9,11,"休"); addRange(2027,9,15,17,"休"); addRange(2027,10,1,7,"休");
+      return map;
+    })();
+    const cnDayCache = new Map();
+    function parseLunarRaw(d) {
+      const parts = LUNAR_FMT.formatToParts(d);
+      let month = "", day = 1;
+      for (const p of parts) {
+        if (p.type === "month") month = p.value;
+        if (p.type === "day") day = parseInt(p.value, 10) || 1;
+      }
+      if (month === "十一月") month = "冬月";
+      return { month, day };
+    }
+    function getCnDayInfo(d) {
+      const y = d.getFullYear(), m = d.getMonth(), day = d.getDate();
+      const key = `${y}-${String(m+1).padStart(2,"0")}-${String(day).padStart(2,"0")}`;
+      if (cnDayCache.has(key)) return cnDayCache.get(key);
+      const { month: lm, day: ld } = parseLunarRaw(d);
+      const tom = parseLunarRaw(new Date(y, m, day + 1));
+      const isEve = tom.month === "正月" && tom.day === 1;
+      const lFest = isEve ? "除夕" : (LUNAR_FEST[`${lm}-${ld}`] || "");
+      const sFest = SOLAR_FEST[key.slice(5)] || "";
+      const term = getSolarTerm(y, m, day);
+      const festival = lFest || sFest || term || "";
+      const dayText = LUNAR_DAYS[ld] || String(ld);
+      const info = {
+        lunarFull: `${lm}${dayText}`,
+        festival,
+        shortLabel: festival || (ld === 1 ? lm : dayText),
+        isFestival: Boolean(festival),
+        holidayTag: CN_HOLIDAYS[key] || ""
+      };
+      cnDayCache.set(key, info);
+      return info;
+    }
+
     const STAGES = [
       { id: "idea", label: "构思中" },
       { id: "exp", label: "做实验" },
@@ -559,7 +638,10 @@
       const dt = document.getElementById("mainClockDate");
       if (hm) hm.textContent = `${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
       if (sec) sec.textContent = `:${pad2(now.getSeconds())}`;
-      if (dt) dt.textContent = `${now.getFullYear()}年${now.getMonth() + 1}月${now.getDate()}日 · 星期${WEEKDAYS[now.getDay()]}`;
+      if (dt) {
+        const cn = getCnDayInfo(now);
+        dt.textContent = `${now.getFullYear()}年${now.getMonth() + 1}月${now.getDate()}日 周${WEEKDAYS[now.getDay()]} · 农历${cn.lunarFull}${cn.festival ? " " + cn.festival : ""}`;
+      }
     }
 
     async function loadAll() {
@@ -656,8 +738,8 @@
           widgetId: BOARD_WIDGET_ID,
           entry: "sticky.html",
           title: "排期日历挂件",
-          width: 286,
-          height: 378,
+          width: 294,
+          height: 416,
           alwaysOnTop: true,
           opacity: 0.96,
           payload: { mode: "board" }
@@ -720,6 +802,7 @@
         const isOther = d.getMonth() !== viewMonth;
         const isToday = key === todayKey;
         const isSel = key === selectedDateKey;
+        const cn = getCnDayInfo(d);
         const dayEvs = byDay.get(key) || [];
         const chips = dayEvs.slice(0, 2).map(ev => {
           const cd = fmtCountdown(ev.dueMs);
@@ -727,11 +810,13 @@
           return `<div class="day-chip ${cls}" title="${esc(ev.title + " · " + fmtShortDt(ev.dueMs))}">${esc(ev.chip)}</div>`;
         }).join("");
         const more = dayEvs.length > 2 ? `<div class="day-more">+${dayEvs.length - 2} 项</div>` : "";
+        const holEl = cn.holidayTag ? `<span class="day-hol ${cn.holidayTag === "休" ? "rest" : "work"}">${cn.holidayTag}</span>` : "";
         cells.push(`<div class="day-cell ${isOther ? "other" : ""} ${isToday ? "today" : ""} ${isSel ? "selected" : ""}" data-cal-day="${key}">
           <div class="day-top">
             <span class="day-num">${d.getDate()}</span>
-            ${isToday ? `<span class="day-today-tag">今</span>` : ""}
+            <span style="display:inline-flex;align-items:center;gap:3px;">${holEl}${isToday ? `<span class="day-today-tag">今</span>` : ""}</span>
           </div>
+          <div class="day-lunar ${cn.isFestival ? "fest" : ""}">${esc(cn.shortLabel)}</div>
           ${chips}${more}
         </div>`);
       }
