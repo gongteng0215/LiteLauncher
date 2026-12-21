@@ -469,6 +469,7 @@
     let viewYear = initNow.getFullYear();
     let viewMonth = initNow.getMonth();
     let selectedDateKey = "";
+    let lastCalWheelAt = 0;
 
     function uid(prefix) { return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`; }
     function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c])); }
@@ -964,6 +965,18 @@
       document.getElementById("calPrevBtn")?.addEventListener("click", () => { viewMonth--; if (viewMonth < 0) { viewMonth = 11; viewYear--; } render(); });
       document.getElementById("calNextBtn")?.addEventListener("click", () => { viewMonth++; if (viewMonth > 11) { viewMonth = 0; viewYear++; } render(); });
       document.getElementById("calTodayBtn")?.addEventListener("click", () => { const n = new Date(); viewYear = n.getFullYear(); viewMonth = n.getMonth(); selectedDateKey = ""; render(); });
+      root.querySelector(".cal-panel")?.addEventListener("wheel", (e) => {
+        if (Math.abs(e.deltaY) < 4 && Math.abs(e.deltaX) < 4) return;
+        e.preventDefault();
+        const now = Date.now();
+        if (now - lastCalWheelAt < 150) return;
+        lastCalWheelAt = now;
+        const dir = (Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX) > 0 ? 1 : -1;
+        viewMonth += dir;
+        if (viewMonth < 0) { viewMonth = 11; viewYear--; }
+        else if (viewMonth > 11) { viewMonth = 0; viewYear++; }
+        render();
+      }, { passive: false });
       document.getElementById("clearCalSelBtn")?.addEventListener("click", () => { selectedDateKey = ""; render(); });
       document.getElementById("addOnSelDateBtn")?.addEventListener("click", () => openEditor("paper", null, selectedDateKey || todayStr(0)));
 
