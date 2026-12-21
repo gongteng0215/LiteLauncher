@@ -28,17 +28,17 @@
         "en-US": "Anime Paper Calendar (Saber / Haruhi)"
       },
       "description": {
-        "zh-CN": "Saber / 凉宫春日透明抠图立绘趴在悬浮框顶边的二次元排期日历：右下角简约胶囊悬停丝滑展开、农历/放假调休、滚轮切月与后台强提醒",
-        "en-US": "Anime perched-mascot floating calendar (Saber / Haruhi) with transparent peeking cutout on top rim, hover-expand animation, lunar holidays & reminders"
+        "zh-CN": "Saber / 凉宫春日趴在悬浮框顶边的四季昼夜排期日历：春夏秋冬粒子、早午晚深夜光影、4种自动情绪表情（元气/认真/催稿/困倦）、农历放假与后台强提醒",
+        "en-US": "Seasonal & day/night animated floating calendar with perched Saber/Haruhi mascots, 4 dynamic mood expressions, lunar holidays & reminders"
       },
-      "version": "1.5.0",
+      "version": "1.6.0",
       "author": "LiteLauncher",
       "category": "productivity",
       "keywords": ["sticky", "note", "notes", "ddl", "deadline", "paper", "schedule", "reminder", "todo", "calendar", "saber", "haruhi", "bianlitie", "lunwen", "paiqi", "tixing", "rili", "便利贴", "便签", "日历", "论文", "排期", "截稿", "提醒", "倒计时", "凉宫春日"],
       "icon": "sticky",
       "permissions": ["storage", "clipboard.write", "reminders", "window.float", "system.export"],
       "path": "com.litelauncher.sticky-notes",
-      "files": ["index.html", "sticky.html", "saber.jpg", "haruhi.jpg", "saber-peek.png", "haruhi-peek.png"]
+      "files": ["index.html", "sticky.html", "saber.jpg", "haruhi.jpg", "saber-peek.png", "saber-focused.png", "saber-urgent.png", "saber-sleepy.png", "haruhi-peek.png", "haruhi-focused.png", "haruhi-urgent.png", "haruhi-sleepy.png"]
     },
     {
       "id": "com.litelauncher.port-helper",
