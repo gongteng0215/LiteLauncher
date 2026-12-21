@@ -107,12 +107,15 @@
       display: flex; flex-direction: column; justify-content: flex-end;
       background: transparent;
     }
+    .stage.is-expanded {
+      padding-top: 68px;
+    }
 
     /* ==================== Perched Peeking Mascot ==================== */
     .mascot-perch {
       position: absolute;
       left: 10px;
-      bottom: calc(100% - 8px);
+      bottom: calc(100% - 10px);
       z-index: 30;
       pointer-events: auto;
       cursor: pointer;
@@ -135,7 +138,7 @@
     }
     .mascot-perch img {
       display: block;
-      height: 66px;
+      height: 60px;
       width: auto;
       pointer-events: none;
       transform-origin: center bottom;
@@ -145,8 +148,8 @@
     .mascot-perch:hover img {
       transform: translateY(-3px) scale(1.05);
     }
-    .expanded-wrap .mascot-perch { left: 12px; bottom: calc(100% - 9px); }
-    .expanded-wrap .mascot-perch img { height: 70px; }
+    .expanded-wrap .mascot-perch { left: 12px; bottom: calc(100% - 10px); }
+    .expanded-wrap .mascot-perch img { height: 66px; }
 
     .mascot-halo {
       display: none;
@@ -1024,8 +1027,10 @@
         widget = await window.LiteAir.widgets.update(widget.widgetId, {
           collapsed: false, anchorBottom: true, collapsedHeight: COLLAPSED_H
         });
+        const stage = document.getElementById("stage");
         const dockWrap = document.getElementById("dockWrap");
         const expWrap = document.getElementById("expandedWrap");
+        stage.classList.add("is-expanded");
         dockWrap.style.display = "none";
         expWrap.style.display = "flex";
         triggerExpandEntrance(expWrap);
@@ -1071,14 +1076,17 @@
     }
 
     function syncVisibility() {
+      const stage = document.getElementById("stage");
       const dockWrap = document.getElementById("dockWrap");
       const expWrap = document.getElementById("expandedWrap");
       if (widget.collapsed) {
+        stage.classList.remove("is-expanded");
         expWrap.style.display = "none";
         dockWrap.style.display = "block";
         document.getElementById("opacityPop").classList.remove("open");
         document.getElementById("atmoPop").classList.remove("open");
       } else {
+        stage.classList.add("is-expanded");
         dockWrap.style.display = "none";
         expWrap.style.display = "flex";
       }
