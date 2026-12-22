@@ -612,6 +612,13 @@
     .ev-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .ev-right { display: flex; align-items: center; gap: 4px; flex-shrink: 0; font-size: 10px; }
     .ev-dt { font-family: monospace; color: var(--t-muted); }
+    .ev-del {
+      border: 0; background: transparent; color: var(--t-muted);
+      width: 17px; height: 17px; border-radius: 4px; padding: 0;
+      display: inline-flex; align-items: center; justify-content: center;
+      font-size: 10px; cursor: pointer; opacity: 0.65; transition: all .12s;
+    }
+    .ev-del:hover { opacity: 1; background: rgba(239, 68, 68, 0.25); color: #fda4af; }
 
     .memo-area {
       width: 100%; flex: 1; min-height: 76px; resize: none;
@@ -1382,6 +1389,7 @@
               <div class="ev-right">
                 <span class="ev-dt">${fmtMD(ev.dueMs)}</span>
                 ${cd && !ev.done ? `<span class="h-badge ${cd.tone}">${cd.text}</span>` : ""}
+                <button class="ev-del" data-del-ev="paper::${ev.note.id}::${ev.ms.id}" title="删除这条排期">✕</button>
               </div>
             </div>`;
           } else {
@@ -1390,6 +1398,7 @@
               <div class="ev-right">
                 ${ev.dueMs ? `<span class="ev-dt">${fmtMD(ev.dueMs)}</span>` : ""}
                 ${cd ? `<span class="h-badge ${cd.tone}">${cd.text}</span>` : ""}
+                <button class="ev-del" data-del-ev="note::${ev.note.id}::" title="删除这条便签">✕</button>
               </div>
             </div>`;
           }
@@ -1519,6 +1528,41 @@
           if (!m) return;
           m.done = cb.checked; n.updatedAt = Date.now();
           await saveData();
+        };
+      });
+
+      body.querySelectorAll("[data-del-ev]").forEach(btn => {
+        btn.onclick = async (e) => {
+          e.stopPropagation();
+          const [kind, nid, mid] = btn.dataset.delEv.split("::");
+          const target = state.notes.find(x => x.id === nid);
+          if (!target) return;
+          const removedTitle = target.title || "排期";
+          if (kind === "paper" && (target.milestones || []).length > 1) {
+            target.milestones = target.milestones.filter(m => m.id !== mid);
+            target.updatedAt = Date.now();
+            try {
+              const rems = (await window.LiteAir.reminders.list()) || [];
+              for (const r of rems) {
+                if (r.id.startsWith(`${nid}::${mid}::`)) {
+                  await window.LiteAir.reminders.remove(r.id).catch(() => {});
+                }
+              }
+            } catch (_) {}
+          } else {
+            state.notes = state.notes.filter(x => x.id !== nid);
+            await window.LiteAir.widgets.close(`sticky-note-${nid}`).catch(() => {});
+            try {
+              const rems = (await window.LiteAir.reminders.list()) || [];
+              for (const r of rems) {
+                if (r.noteId === nid || r.id.startsWith(`${nid}::`)) {
+                  await window.LiteAir.reminders.remove(r.id).catch(() => {});
+                }
+              }
+            } catch (_) {}
+          }
+          await saveData();
+          window.LiteAir.ui.toast(`已删除「${removedTitle}」`);
         };
       });
     }
