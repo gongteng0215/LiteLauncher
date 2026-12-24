@@ -148,31 +148,42 @@ mod win {
         core::{w, PCWSTR},
         Win32::{
             Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
-            Graphics::Gdi::{
-                BeginPaint, CreateSolidBrush, DeleteObject, EndPaint, FrameRect, GetMonitorInfoW,
-                InvalidateRect, MonitorFromPoint, SetBrushOrgEx, SetStretchBltMode, StretchDIBits,
-                BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HALFTONE, MONITORINFO,
-                MONITOR_DEFAULTTONEAREST, PAINTSTRUCT, SRCCOPY,
+            Graphics::{
+                Dwm::{DwmSetWindowAttribute, DWMWCP_ROUND, DWMWA_WINDOW_CORNER_PREFERENCE},
+                Gdi::{
+                    BeginPaint, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontW,
+                    CreatePen, CreateSolidBrush, DeleteDC, DeleteObject, DrawTextW, Ellipse,
+                    EndPaint, FillRect, FrameRect, GetMonitorInfoW, InvalidateRect,
+                    MonitorFromPoint, RoundRect, SelectObject, SetBkMode, SetBrushOrgEx,
+                    SetStretchBltMode, SetTextColor, StretchDIBits, BITMAPINFO, BITMAPINFOHEADER,
+                    BI_RGB, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET,
+                    DEFAULT_PITCH, DIB_RGB_COLORS, DT_LEFT, DT_RIGHT, DT_SINGLELINE, DT_VCENTER,
+                    FF_SWISS, FW_MEDIUM, FW_NORMAL, HALFTONE, MONITORINFO,
+                    MONITOR_DEFAULTTONEAREST, OUT_DEFAULT_PRECIS, PAINTSTRUCT, PS_NULL, PS_SOLID,
+                    SRCCOPY, TRANSPARENT,
+                },
             },
             System::LibraryLoader::GetModuleHandleW,
             UI::{
                 HiDpi::GetDpiForWindow,
-                Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL},
+                Input::KeyboardAndMouse::{
+                    GetKeyState, ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE,
+                    TRACKMOUSEEVENT, VK_CONTROL,
+                },
                 WindowsAndMessaging::{
-                    AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
-                    DestroyWindow, DispatchMessageW, GetCursorPos, GetMessageW, GetWindowLongPtrW,
-                    GetWindowLongW, GetWindowRect, IsWindow, PostMessageW, PostQuitMessage,
-                    RegisterClassW, SetForegroundWindow, SetLayeredWindowAttributes,
-                    SetWindowLongPtrW, SetWindowLongW, SetWindowPos, ShowWindow, TrackPopupMenu,
-                    TranslateMessage, CS_DBLCLKS, CS_HREDRAW, CS_VREDRAW, GWLP_USERDATA,
-                    GWL_EXSTYLE, HTCAPTION, HWND_TOPMOST, LWA_ALPHA, MF_CHECKED, MF_POPUP,
-                    MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, SWP_NOACTIVATE, SWP_NOMOVE,
-                    SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_SHOWNOACTIVATE, TPM_LEFTALIGN,
-                    TPM_NONOTIFY, TPM_RETURNCMD, TPM_TOPALIGN, WM_CLOSE, WM_CONTEXTMENU,
-                    WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND, WM_EXITSIZEMOVE, WM_KEYDOWN,
-                    WM_LBUTTONDBLCLK, WM_MOUSEWHEEL, WM_NCHITTEST, WM_NCLBUTTONDBLCLK,
-                    WM_NCRBUTTONUP, WM_PAINT, WM_RBUTTONUP, WM_SIZE, WNDCLASSW, WS_EX_LAYERED,
-                    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP, WS_VISIBLE,
+                    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect,
+                    GetCursorPos, GetMessageW, GetWindowLongPtrW, GetWindowLongW, GetWindowRect,
+                    IsWindow, LoadCursorW, PostMessageW, PostQuitMessage, RegisterClassW,
+                    SetForegroundWindow, SetLayeredWindowAttributes, SetWindowLongPtrW,
+                    SetWindowLongW, SetWindowPos, ShowWindow, TranslateMessage, CS_DBLCLKS,
+                    CS_HREDRAW, CS_VREDRAW, GWLP_USERDATA, GWL_EXSTYLE, HTCAPTION, HWND_TOPMOST,
+                    IDC_ARROW, LWA_ALPHA, MSG, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+                    SWP_NOZORDER, SW_HIDE, SW_SHOWNOACTIVATE, WA_INACTIVE, WM_ACTIVATE, WM_CLOSE,
+                    WM_CONTEXTMENU, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND, WM_EXITSIZEMOVE,
+                    WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP,
+                    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCRBUTTONUP,
+                    WM_PAINT, WM_RBUTTONUP, WM_SIZE, WNDCLASSW, WS_EX_LAYERED, WS_EX_TOOLWINDOW,
+                    WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP, WS_VISIBLE,
                 },
             },
         },
@@ -184,6 +195,8 @@ mod win {
     };
 
     const PIN_CLASS: PCWSTR = w!("LiteLauncherAirPinWindow");
+    const MENU_CLASS: PCWSTR = w!("LiteLauncherAirPinMenu");
+    const WM_MOUSELEAVE: u32 = 0x02A3;
     static REGISTER_ONCE: Once = Once::new();
 
     const CMD_COPY: u32 = 1001;
@@ -193,11 +206,6 @@ mod win {
     const CMD_TOGGLE_CLICK_THROUGH: u32 = 1005;
     const CMD_CLOSE: u32 = 1006;
     const CMD_CLOSE_ALL: u32 = 1007;
-    const CMD_OPACITY_100: u32 = 1010;
-    const CMD_OPACITY_85: u32 = 1011;
-    const CMD_OPACITY_70: u32 = 1012;
-    const CMD_OPACITY_50: u32 = 1013;
-    const CMD_OPACITY_30: u32 = 1014;
 
     struct PinWindowData {
         bgra: Vec<u8>,
@@ -211,10 +219,146 @@ mod win {
         show_border: bool,
         click_through: bool,
         all_hwnds: Arc<Mutex<Vec<isize>>>,
+        active_menu: isize,
+    }
+
+    #[derive(Clone, Copy)]
+    enum MenuEntryKind {
+        Item {
+            cmd: u32,
+            label: &'static str,
+            shortcut: &'static str,
+            danger: bool,
+        },
+        Separator,
+    }
+
+    const MENU_ENTRIES: &[MenuEntryKind] = &[
+        MenuEntryKind::Item {
+            cmd: CMD_COPY,
+            label: "复制图片",
+            shortcut: "双击 · C",
+            danger: false,
+        },
+        MenuEntryKind::Item {
+            cmd: CMD_SAVE,
+            label: "另存为 PNG...",
+            shortcut: "Ctrl+S",
+            danger: false,
+        },
+        MenuEntryKind::Item {
+            cmd: CMD_RESET_SIZE,
+            label: "重置原始大小",
+            shortcut: "0",
+            danger: false,
+        },
+        MenuEntryKind::Separator,
+        MenuEntryKind::Item {
+            cmd: CMD_TOGGLE_BORDER,
+            label: "显示边框",
+            shortcut: "",
+            danger: false,
+        },
+        MenuEntryKind::Item {
+            cmd: CMD_TOGGLE_CLICK_THROUGH,
+            label: "点击穿透",
+            shortcut: "Ctrl+Shift+T",
+            danger: false,
+        },
+        MenuEntryKind::Separator,
+        MenuEntryKind::Item {
+            cmd: CMD_CLOSE,
+            label: "关闭此贴图",
+            shortcut: "Esc",
+            danger: false,
+        },
+        MenuEntryKind::Item {
+            cmd: CMD_CLOSE_ALL,
+            label: "关闭全部贴图",
+            shortcut: "",
+            danger: true,
+        },
+    ];
+
+    struct MenuWindowData {
+        owner: HWND,
+        scale: f64,
+        hover_idx: Option<usize>,
+        dragging_slider: bool,
+        tracking_leave: bool,
+    }
+
+    #[inline]
+    fn rgb(r: u8, g: u8, b: u8) -> COLORREF {
+        COLORREF((r as u32) | ((g as u32) << 8) | ((b as u32) << 16))
+    }
+
+    #[inline]
+    fn sc(val: f64, scale: f64) -> i32 {
+        (val * scale).round() as i32
     }
 
     fn to_wide(s: &str) -> Vec<u16> {
         OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
+    }
+
+    fn to_wide_no_nul(s: &str) -> Vec<u16> {
+        OsStr::new(s).encode_wide().collect()
+    }
+
+    fn menu_layout_metrics(scale: f64) -> (i32, i32, RECT, RECT, Vec<(usize, RECT)>) {
+        let w = sc(226.0, scale);
+        let pad_x = sc(12.0, scale);
+        let top_pad = sc(8.0, scale);
+        let slider_h = sc(52.0, scale);
+        let sep_h = sc(9.0, scale);
+        let row_h = sc(30.0, scale);
+
+        let slider_track = RECT {
+            left: sc(16.0, scale),
+            top: top_pad + sc(32.0, scale),
+            right: w - sc(16.0, scale),
+            bottom: top_pad + sc(38.0, scale),
+        };
+        let slider_hit = RECT {
+            left: sc(6.0, scale),
+            top: top_pad + sc(22.0, scale),
+            right: w - sc(6.0, scale),
+            bottom: top_pad + slider_h,
+        };
+
+        let mut y = top_pad + slider_h + sep_h;
+        let mut rows = Vec::with_capacity(MENU_ENTRIES.len());
+        for (idx, entry) in MENU_ENTRIES.iter().enumerate() {
+            match entry {
+                MenuEntryKind::Separator => {
+                    rows.push((
+                        idx,
+                        RECT {
+                            left: pad_x,
+                            top: y,
+                            right: w - pad_x,
+                            bottom: y + sep_h,
+                        },
+                    ));
+                    y += sep_h;
+                }
+                MenuEntryKind::Item { .. } => {
+                    rows.push((
+                        idx,
+                        RECT {
+                            left: sc(6.0, scale),
+                            top: y,
+                            right: w - sc(6.0, scale),
+                            bottom: y + row_h,
+                        },
+                    ));
+                    y += row_h;
+                }
+            }
+        }
+        let total_h = y + sc(8.0, scale);
+        (w, total_h, slider_track, slider_hit, rows)
     }
 
     unsafe fn apply_layered_alpha(hwnd: HWND, data: &PinWindowData) {
@@ -243,7 +387,8 @@ mod win {
         let h = data.orig_h.max(1) as u32;
         std::thread::spawn(move || {
             let filename = default_save_filename("LiteSnap_Pin");
-            let encode_handle = std::thread::spawn(move || capture::encode_rgba_to_png(&rgba, w, h));
+            let encode_handle =
+                std::thread::spawn(move || capture::encode_rgba_to_png(&rgba, w, h));
             let Ok(Some(target)) = file_picker::pick_save_png("保存贴图", None, &filename) else {
                 return;
             };
@@ -280,110 +425,32 @@ mod win {
         }
     }
 
-    unsafe fn show_context_menu(hwnd: HWND, data: &mut PinWindowData) {
-        let Ok(menu) = CreatePopupMenu() else {
+    unsafe fn execute_menu_command(owner: HWND, cmd: u32) {
+        if !IsWindow(Some(owner)).as_bool() {
             return;
-        };
-        let Ok(opacity_menu) = CreatePopupMenu() else {
-            let _ = DestroyMenu(menu);
-            return;
-        };
-
-        let cur_pct = (data.opacity * 100.0).round() as i32;
-        let presets: &[(u32, i32, &str)] = &[
-            (CMD_OPACITY_100, 100, "100%（不透明）"),
-            (CMD_OPACITY_85, 85, "85%"),
-            (CMD_OPACITY_70, 70, "70%"),
-            (CMD_OPACITY_50, 50, "50%"),
-            (CMD_OPACITY_30, 30, "30%"),
-        ];
-        for &(cmd, pct, label) in presets {
-            let w_lbl = to_wide(label);
-            let flag = MF_STRING | if (cur_pct - pct).abs() <= 5 { MF_CHECKED } else { MF_UNCHECKED };
-            let _ = AppendMenuW(opacity_menu, flag, cmd as usize, PCWSTR(w_lbl.as_ptr()));
         }
-
-        let add_item = |m, flags, id: usize, text: &str| {
-            let w_text = to_wide(text);
-            let _ = AppendMenuW(m, flags, id, PCWSTR(w_text.as_ptr()));
-        };
-
-        add_item(menu, MF_STRING, CMD_COPY as usize, "复制图片 (双击 / C)");
-        add_item(menu, MF_STRING, CMD_SAVE as usize, "另存为 PNG... (Ctrl+S)");
-        add_item(menu, MF_STRING, CMD_RESET_SIZE as usize, "重置原始大小 (0)");
-        let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-
-        let op_title = format!("透明度 · {}% (Ctrl+滚轮)", cur_pct);
-        add_item(menu, MF_POPUP, opacity_menu.0 as usize, &op_title);
-        add_item(
-            menu,
-            MF_STRING | if data.show_border { MF_CHECKED } else { MF_UNCHECKED },
-            CMD_TOGGLE_BORDER as usize,
-            "显示边框",
-        );
-        add_item(
-            menu,
-            MF_STRING | if data.click_through { MF_CHECKED } else { MF_UNCHECKED },
-            CMD_TOGGLE_CLICK_THROUGH as usize,
-            "点击穿透 (Ctrl+Shift+T)",
-        );
-        let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-        add_item(menu, MF_STRING, CMD_CLOSE as usize, "关闭此贴图 (Esc)");
-        add_item(menu, MF_STRING, CMD_CLOSE_ALL as usize, "关闭全部贴图");
-
-        let mut pt = POINT::default();
-        let _ = GetCursorPos(&mut pt);
-        let _ = SetForegroundWindow(hwnd);
-        let chosen = TrackPopupMenu(
-            menu,
-            TPM_LEFTALIGN | TPM_TOPALIGN | TPM_RETURNCMD | TPM_NONOTIFY,
-            pt.x,
-            pt.y,
-            Some(0),
-            hwnd,
-            None,
-        )
-        .0 as u32;
-
-        let _ = DestroyMenu(menu);
-
-        match chosen {
+        let ptr = GetWindowLongPtrW(owner, GWLP_USERDATA) as *mut PinWindowData;
+        if ptr.is_null() {
+            return;
+        }
+        let data = &mut *ptr;
+        match cmd {
             CMD_COPY => copy_pin_to_clipboard(data),
             CMD_SAVE => save_pin_to_file_async(data),
             CMD_RESET_SIZE => {
                 data.scale = 1.0;
-                resize_pin_centered(hwnd, data);
+                resize_pin_centered(owner, data);
             }
             CMD_TOGGLE_BORDER => {
                 data.show_border = !data.show_border;
-                let _ = InvalidateRect(Some(hwnd), None, false);
-            }
-            CMD_OPACITY_100 => {
-                data.opacity = 1.0;
-                apply_layered_alpha(hwnd, data);
-            }
-            CMD_OPACITY_85 => {
-                data.opacity = 0.85;
-                apply_layered_alpha(hwnd, data);
-            }
-            CMD_OPACITY_70 => {
-                data.opacity = 0.70;
-                apply_layered_alpha(hwnd, data);
-            }
-            CMD_OPACITY_50 => {
-                data.opacity = 0.50;
-                apply_layered_alpha(hwnd, data);
-            }
-            CMD_OPACITY_30 => {
-                data.opacity = 0.30;
-                apply_layered_alpha(hwnd, data);
+                let _ = InvalidateRect(Some(owner), None, false);
             }
             CMD_TOGGLE_CLICK_THROUGH => {
                 let next = !data.click_through;
-                set_click_through(hwnd.0 as isize, next);
+                set_click_through(owner.0 as isize, next);
             }
             CMD_CLOSE => {
-                let _ = DestroyWindow(hwnd);
+                let _ = PostMessageW(Some(owner), WM_CLOSE, WPARAM(0), LPARAM(0));
             }
             CMD_CLOSE_ALL => {
                 let list: Vec<isize> = data
@@ -394,10 +461,521 @@ mod win {
                 for h in list {
                     close_pin(h);
                 }
-                let _ = DestroyWindow(hwnd);
+                let _ = PostMessageW(Some(owner), WM_CLOSE, WPARAM(0), LPARAM(0));
             }
             _ => {}
         }
+    }
+
+    unsafe fn update_opacity_from_slider_x(menu_hwnd: HWND, mdata: &MenuWindowData, client_x: i32) {
+        if !IsWindow(Some(mdata.owner)).as_bool() {
+            return;
+        }
+        let owner_ptr = GetWindowLongPtrW(mdata.owner, GWLP_USERDATA) as *mut PinWindowData;
+        if owner_ptr.is_null() {
+            return;
+        }
+        let (_, _, track, _, _) = menu_layout_metrics(mdata.scale);
+        let span = (track.right - track.left).max(1) as f64;
+        let t = ((client_x - track.left) as f64 / span).clamp(0.0, 1.0);
+        let next_opacity = (0.20 + t * 0.80).clamp(0.20, 1.0);
+        let owner_data = &mut *owner_ptr;
+        if (owner_data.opacity - next_opacity).abs() > 0.002 {
+            owner_data.opacity = next_opacity;
+            apply_layered_alpha(mdata.owner, owner_data);
+            let _ = InvalidateRect(Some(menu_hwnd), None, false);
+        }
+    }
+
+    unsafe extern "system" fn menu_wnd_proc(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut MenuWindowData;
+
+        match msg {
+            WM_ERASEBKGND => return LRESULT(1),
+            WM_ACTIVATE => {
+                if (wparam.0 & 0xFFFF) == WA_INACTIVE as usize {
+                    let _ = DestroyWindow(hwnd);
+                    return LRESULT(0);
+                }
+            }
+            WM_KEYDOWN => {
+                if (wparam.0 as u32) == 0x1B {
+                    let _ = DestroyWindow(hwnd);
+                    return LRESULT(0);
+                }
+            }
+            WM_RBUTTONUP => {
+                let _ = DestroyWindow(hwnd);
+                return LRESULT(0);
+            }
+            WM_LBUTTONDOWN => {
+                if !ptr.is_null() {
+                    let mdata = &mut *ptr;
+                    let cx = (lparam.0 & 0xFFFF) as i16 as i32;
+                    let cy = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
+                    let (_, _, _, slider_hit, rows) = menu_layout_metrics(mdata.scale);
+                    if cx >= slider_hit.left
+                        && cx <= slider_hit.right
+                        && cy >= slider_hit.top
+                        && cy <= slider_hit.bottom
+                    {
+                        mdata.dragging_slider = true;
+                        let _ = SetCapture(hwnd);
+                        update_opacity_from_slider_x(hwnd, mdata, cx);
+                        return LRESULT(0);
+                    }
+                    for (idx, r) in rows {
+                        if let MenuEntryKind::Item { cmd, .. } = MENU_ENTRIES[idx] {
+                            if cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom {
+                                let owner = mdata.owner;
+                                let _ = DestroyWindow(hwnd);
+                                execute_menu_command(owner, cmd);
+                                return LRESULT(0);
+                            }
+                        }
+                    }
+                }
+                return LRESULT(0);
+            }
+            WM_MOUSEMOVE => {
+                if !ptr.is_null() {
+                    let mdata = &mut *ptr;
+                    if !mdata.tracking_leave {
+                        mdata.tracking_leave = true;
+                        let mut tme = TRACKMOUSEEVENT {
+                            cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+                            dwFlags: TME_LEAVE,
+                            hwndTrack: hwnd,
+                            dwHoverTime: 0,
+                        };
+                        let _ = TrackMouseEvent(&mut tme);
+                    }
+                    let cx = (lparam.0 & 0xFFFF) as i16 as i32;
+                    let cy = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
+                    if mdata.dragging_slider {
+                        update_opacity_from_slider_x(hwnd, mdata, cx);
+                        return LRESULT(0);
+                    }
+                    let (_, _, _, _, rows) = menu_layout_metrics(mdata.scale);
+                    let mut next_hover = None;
+                    for (idx, r) in rows {
+                        if matches!(MENU_ENTRIES[idx], MenuEntryKind::Item { .. })
+                            && cx >= r.left
+                            && cx <= r.right
+                            && cy >= r.top
+                            && cy <= r.bottom
+                        {
+                            next_hover = Some(idx);
+                            break;
+                        }
+                    }
+                    if next_hover != mdata.hover_idx {
+                        mdata.hover_idx = next_hover;
+                        let _ = InvalidateRect(Some(hwnd), None, false);
+                    }
+                }
+                return LRESULT(0);
+            }
+            WM_MOUSELEAVE => {
+                if !ptr.is_null() {
+                    let mdata = &mut *ptr;
+                    mdata.tracking_leave = false;
+                    if mdata.hover_idx.is_some() {
+                        mdata.hover_idx = None;
+                        let _ = InvalidateRect(Some(hwnd), None, false);
+                    }
+                }
+                return LRESULT(0);
+            }
+            WM_LBUTTONUP => {
+                if !ptr.is_null() {
+                    let mdata = &mut *ptr;
+                    if mdata.dragging_slider {
+                        mdata.dragging_slider = false;
+                        let _ = ReleaseCapture();
+                        let _ = InvalidateRect(Some(hwnd), None, false);
+                    }
+                }
+                return LRESULT(0);
+            }
+            WM_PAINT => {
+                let mut ps = PAINTSTRUCT::default();
+                let hdc = BeginPaint(hwnd, &mut ps);
+                if !ptr.is_null() {
+                    let mdata = &*ptr;
+                    let mut rc = RECT::default();
+                    let _ = GetClientRect(hwnd, &mut rc);
+                    let w = (rc.right - rc.left).max(1);
+                    let h = (rc.bottom - rc.top).max(1);
+
+                    // Double-buffered GDI paint for crisp, zero-flicker hover & slider drag.
+                    let mem_dc = CreateCompatibleDC(Some(hdc));
+                    let mem_bmp = CreateCompatibleBitmap(hdc, w, h);
+                    let old_bmp = SelectObject(mem_dc, mem_bmp.into());
+
+                    let (opacity, show_border, click_through) =
+                        if IsWindow(Some(mdata.owner)).as_bool() {
+                            let op = GetWindowLongPtrW(mdata.owner, GWLP_USERDATA) as *const PinWindowData;
+                            if !op.is_null() {
+                                ((*op).opacity, (*op).show_border, (*op).click_through)
+                            } else {
+                                (1.0, true, false)
+                            }
+                        } else {
+                            (1.0, true, false)
+                        };
+
+                    let s = mdata.scale;
+                    let (_, _, track, _, rows) = menu_layout_metrics(s);
+
+                    // Dark orchid surface background & subtle border
+                    let bg_brush = CreateSolidBrush(rgb(24, 21, 36));
+                    FillRect(mem_dc, &rc, bg_brush);
+                    let _ = DeleteObject(bg_brush.into());
+
+                    let border_brush = CreateSolidBrush(rgb(64, 54, 96));
+                    let _ = FrameRect(mem_dc, &rc, border_brush);
+                    let _ = DeleteObject(border_brush.into());
+
+                    let font_face = to_wide("Microsoft YaHei UI");
+                    let font_main = CreateFontW(
+                        -sc(13.0, s),
+                        0,
+                        0,
+                        0,
+                        FW_NORMAL.0 as i32,
+                        0,
+                        0,
+                        0,
+                        DEFAULT_CHARSET,
+                        OUT_DEFAULT_PRECIS,
+                        CLIP_DEFAULT_PRECIS,
+                        CLEARTYPE_QUALITY,
+                        (DEFAULT_PITCH.0 | FF_SWISS.0) as u32,
+                        PCWSTR(font_face.as_ptr()),
+                    );
+                    let font_small = CreateFontW(
+                        -sc(11.0, s),
+                        0,
+                        0,
+                        0,
+                        FW_MEDIUM.0 as i32,
+                        0,
+                        0,
+                        0,
+                        DEFAULT_CHARSET,
+                        OUT_DEFAULT_PRECIS,
+                        CLIP_DEFAULT_PRECIS,
+                        CLEARTYPE_QUALITY,
+                        (DEFAULT_PITCH.0 | FF_SWISS.0) as u32,
+                        PCWSTR(font_face.as_ptr()),
+                    );
+
+                    SetBkMode(mem_dc, TRANSPARENT);
+                    let old_font = SelectObject(mem_dc, font_main.into());
+
+                    // 1. Opacity header ("透明度" + live "85%")
+                    let mut hdr_rc = RECT {
+                        left: sc(14.0, s),
+                        top: sc(8.0, s),
+                        right: w - sc(14.0, s),
+                        bottom: sc(28.0, s),
+                    };
+                    SetTextColor(mem_dc, rgb(236, 232, 250));
+                    let mut lbl_op = to_wide_no_nul("透明度");
+                    DrawTextW(mem_dc, &mut lbl_op, &mut hdr_rc, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+
+                    let pct_str = format!("{}%", (opacity * 100.0).round() as i32);
+                    let mut pct_w = to_wide_no_nul(&pct_str);
+                    SetTextColor(mem_dc, rgb(192, 132, 252));
+                    let _ = SelectObject(mem_dc, font_small.into());
+                    DrawTextW(mem_dc, &mut pct_w, &mut hdr_rc, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+
+                    // 2. Draggable Slider Track + Purple Fill + Crisp Thumb
+                    let null_pen = CreatePen(PS_NULL, 0, COLORREF(0));
+                    let old_pen = SelectObject(mem_dc, null_pen.into());
+
+                    let track_bg = CreateSolidBrush(rgb(54, 48, 78));
+                    let old_brush = SelectObject(mem_dc, track_bg.into());
+                    let r_tr = sc(6.0, s);
+                    let _ = RoundRect(mem_dc, track.left, track.top, track.right, track.bottom, r_tr, r_tr);
+
+                    let norm = ((opacity - 0.20) / 0.80).clamp(0.0, 1.0);
+                    let thumb_x = track.left + ((track.right - track.left) as f64 * norm).round() as i32;
+                    let thumb_y = (track.top + track.bottom) / 2;
+
+                    let fill_brush = CreateSolidBrush(rgb(147, 51, 234));
+                    let _ = SelectObject(mem_dc, fill_brush.into());
+                    let _ = RoundRect(
+                        mem_dc,
+                        track.left,
+                        track.top,
+                        thumb_x.max(track.left + sc(6.0, s)),
+                        track.bottom,
+                        r_tr,
+                        r_tr,
+                    );
+
+                    // Thumb knob
+                    let thumb_r = sc(if mdata.dragging_slider { 7.5 } else { 6.5 }, s);
+                    let knob_pen = CreatePen(PS_SOLID, sc(2.0, s).max(1), rgb(168, 85, 247));
+                    let knob_brush = CreateSolidBrush(rgb(255, 255, 255));
+                    let _ = SelectObject(mem_dc, knob_pen.into());
+                    let _ = SelectObject(mem_dc, knob_brush.into());
+                    let _ = Ellipse(
+                        mem_dc,
+                        thumb_x - thumb_r,
+                        thumb_y - thumb_r,
+                        thumb_x + thumb_r,
+                        thumb_y + thumb_r,
+                    );
+
+                    let _ = SelectObject(mem_dc, old_brush);
+                    let _ = SelectObject(mem_dc, old_pen);
+                    let _ = DeleteObject(track_bg.into());
+                    let _ = DeleteObject(fill_brush.into());
+                    let _ = DeleteObject(knob_brush.into());
+                    let _ = DeleteObject(knob_pen.into());
+                    let _ = DeleteObject(null_pen.into());
+
+                    // Separator below slider
+                    let sep_brush = CreateSolidBrush(rgb(48, 42, 70));
+                    let top_sep_y = sc(8.0 + 52.0 + 4.0, s);
+                    let top_sep = RECT {
+                        left: sc(12.0, s),
+                        top: top_sep_y,
+                        right: w - sc(12.0, s),
+                        bottom: top_sep_y + 1,
+                    };
+                    FillRect(mem_dc, &top_sep, sep_brush);
+
+                    // 3. Action rows
+                    let hover_brush = CreateSolidBrush(rgb(58, 42, 92));
+                    let danger_hover_brush = CreateSolidBrush(rgb(82, 34, 48));
+                    let null_pen2 = CreatePen(PS_NULL, 0, COLORREF(0));
+                    let round_row = sc(8.0, s);
+
+                    for (idx, r) in rows {
+                        match MENU_ENTRIES[idx] {
+                            MenuEntryKind::Separator => {
+                                let mid_y = (r.top + r.bottom) / 2;
+                                let sr = RECT {
+                                    left: r.left,
+                                    top: mid_y,
+                                    right: r.right,
+                                    bottom: mid_y + 1,
+                                };
+                                FillRect(mem_dc, &sr, sep_brush);
+                            }
+                            MenuEntryKind::Item {
+                                cmd,
+                                label,
+                                shortcut,
+                                danger,
+                            } => {
+                                let hovered = mdata.hover_idx == Some(idx);
+                                if hovered {
+                                    let op = SelectObject(mem_dc, null_pen2.into());
+                                    let ob = SelectObject(
+                                        mem_dc,
+                                        if danger {
+                                            danger_hover_brush.into()
+                                        } else {
+                                            hover_brush.into()
+                                        },
+                                    );
+                                    let _ = RoundRect(
+                                        mem_dc,
+                                        r.left,
+                                        r.top + 1,
+                                        r.right,
+                                        r.bottom - 1,
+                                        round_row,
+                                        round_row,
+                                    );
+                                    let _ = SelectObject(mem_dc, ob);
+                                    let _ = SelectObject(mem_dc, op);
+                                }
+
+                                let checked = (cmd == CMD_TOGGLE_BORDER && show_border)
+                                    || (cmd == CMD_TOGGLE_CLICK_THROUGH && click_through);
+                                let full_label = if cmd == CMD_TOGGLE_BORDER
+                                    || cmd == CMD_TOGGLE_CLICK_THROUGH
+                                {
+                                    if checked {
+                                        format!("✓  {}", label)
+                                    } else {
+                                        format!("    {}", label)
+                                    }
+                                } else {
+                                    label.to_string()
+                                };
+
+                                let mut text_rc = RECT {
+                                    left: r.left + sc(10.0, s),
+                                    top: r.top,
+                                    right: r.right - sc(10.0, s),
+                                    bottom: r.bottom,
+                                };
+                                let _ = SelectObject(mem_dc, font_main.into());
+                                SetTextColor(
+                                    mem_dc,
+                                    if danger {
+                                        rgb(253, 164, 175)
+                                    } else if checked {
+                                        rgb(216, 180, 254)
+                                    } else {
+                                        rgb(240, 237, 252)
+                                    },
+                                );
+                                let mut w_lbl = to_wide_no_nul(&full_label);
+                                DrawTextW(
+                                    mem_dc,
+                                    &mut w_lbl,
+                                    &mut text_rc,
+                                    DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+                                );
+
+                                if !shortcut.is_empty() {
+                                    let _ = SelectObject(mem_dc, font_small.into());
+                                    SetTextColor(mem_dc, rgb(148, 140, 176));
+                                    let mut w_sc = to_wide_no_nul(shortcut);
+                                    DrawTextW(
+                                        mem_dc,
+                                        &mut w_sc,
+                                        &mut text_rc,
+                                        DT_RIGHT | DT_VCENTER | DT_SINGLELINE,
+                                    );
+                                }
+                            }
+                        }
+                    }
+
+                    let _ = SelectObject(mem_dc, old_font);
+                    let _ = DeleteObject(font_main.into());
+                    let _ = DeleteObject(font_small.into());
+                    let _ = DeleteObject(sep_brush.into());
+                    let _ = DeleteObject(hover_brush.into());
+                    let _ = DeleteObject(danger_hover_brush.into());
+                    let _ = DeleteObject(null_pen2.into());
+
+                    let _ = BitBlt(hdc, 0, 0, w, h, Some(mem_dc), 0, 0, SRCCOPY);
+                    let _ = SelectObject(mem_dc, old_bmp);
+                    let _ = DeleteObject(mem_bmp.into());
+                    let _ = DeleteDC(mem_dc);
+                }
+                let _ = EndPaint(hwnd, &mut ps);
+                return LRESULT(0);
+            }
+            WM_DESTROY => {
+                if !ptr.is_null() {
+                    let mdata = Box::from_raw(ptr);
+                    SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+                    if IsWindow(Some(mdata.owner)).as_bool() {
+                        let owner_ptr =
+                            GetWindowLongPtrW(mdata.owner, GWLP_USERDATA) as *mut PinWindowData;
+                        if !owner_ptr.is_null() && (*owner_ptr).active_menu == hwnd.0 as isize {
+                            (*owner_ptr).active_menu = 0;
+                        }
+                    }
+                }
+                return LRESULT(0);
+            }
+            _ => {}
+        }
+
+        DefWindowProcW(hwnd, msg, wparam, lparam)
+    }
+
+    unsafe fn show_context_menu(owner: HWND, data: &mut PinWindowData) {
+        // Close any previously open menu on this pin.
+        if data.active_menu != 0 {
+            let prev = HWND(data.active_menu as *mut _);
+            if IsWindow(Some(prev)).as_bool() {
+                let _ = DestroyWindow(prev);
+            }
+            data.active_menu = 0;
+        }
+
+        let Ok(hinstance) = GetModuleHandleW(None) else {
+            return;
+        };
+
+        let mut pt = POINT::default();
+        let _ = GetCursorPos(&mut pt);
+
+        let dpi = GetDpiForWindow(owner).max(96);
+        let scale = (dpi as f64) / 96.0;
+        let (menu_w, menu_h, _, _, _) = menu_layout_metrics(scale);
+
+        let mut work = RECT {
+            left: 0,
+            top: 0,
+            right: 1920,
+            bottom: 1040,
+        };
+        let hmon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
+        let mut mi = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if GetMonitorInfoW(hmon, &mut mi).as_bool() {
+            work = mi.rcWork;
+        }
+
+        let x = if pt.x + menu_w <= work.right - 6 {
+            pt.x
+        } else {
+            (pt.x - menu_w).max(work.left + 6)
+        };
+        let y = if pt.y + menu_h <= work.bottom - 6 {
+            pt.y
+        } else {
+            (pt.y - menu_h).max(work.top + 6)
+        };
+
+        let Ok(menu_hwnd) = CreateWindowExW(
+            WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
+            MENU_CLASS,
+            w!(""),
+            WS_POPUP | WS_VISIBLE,
+            x,
+            y,
+            menu_w,
+            menu_h,
+            Some(owner),
+            None,
+            Some(hinstance.into()),
+            None,
+        ) else {
+            return;
+        };
+
+        let corner = DWMWCP_ROUND;
+        let _ = DwmSetWindowAttribute(
+            menu_hwnd,
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            &corner as *const _ as *const _,
+            size_of::<u32>() as u32,
+        );
+
+        let mdata = Box::new(MenuWindowData {
+            owner,
+            scale,
+            hover_idx: None,
+            dragging_slider: false,
+            tracking_leave: false,
+        });
+        SetWindowLongPtrW(menu_hwnd, GWLP_USERDATA, Box::into_raw(mdata) as isize);
+        data.active_menu = menu_hwnd.0 as isize;
+
+        let _ = SetForegroundWindow(menu_hwnd);
+        let _ = InvalidateRect(Some(menu_hwnd), None, false);
     }
 
     pub fn is_alive(hwnd_raw: isize) -> bool {
@@ -621,8 +1199,14 @@ mod win {
             }
             WM_DESTROY => {
                 if !ptr.is_null() {
+                    let data = Box::from_raw(ptr);
                     SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
-                    drop(Box::from_raw(ptr));
+                    if data.active_menu != 0 {
+                        let m = HWND(data.active_menu as *mut _);
+                        if IsWindow(Some(m)).as_bool() {
+                            let _ = DestroyWindow(m);
+                        }
+                    }
                 }
                 PostQuitMessage(0);
                 return LRESULT(0);
@@ -658,14 +1242,26 @@ mod win {
             };
 
             REGISTER_ONCE.call_once(|| {
+                let arrow_cursor = LoadCursorW(None, IDC_ARROW).unwrap_or_default();
                 let wc = WNDCLASSW {
                     style: CS_DBLCLKS | CS_HREDRAW | CS_VREDRAW,
                     lpfnWndProc: Some(wnd_proc),
                     hInstance: hinstance.into(),
+                    hCursor: arrow_cursor,
                     lpszClassName: PIN_CLASS,
                     ..Default::default()
                 };
                 let _ = RegisterClassW(&wc);
+
+                let mc = WNDCLASSW {
+                    style: CS_HREDRAW | CS_VREDRAW,
+                    lpfnWndProc: Some(menu_wnd_proc),
+                    hInstance: hinstance.into(),
+                    hCursor: arrow_cursor,
+                    lpszClassName: MENU_CLASS,
+                    ..Default::default()
+                };
+                let _ = RegisterClassW(&mc);
             });
 
             let anchor_pt = match (screen_x, screen_y) {
@@ -744,6 +1340,7 @@ mod win {
                 show_border: true,
                 click_through,
                 all_hwnds,
+                active_menu: 0,
             });
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, Box::into_raw(data) as isize);
 
