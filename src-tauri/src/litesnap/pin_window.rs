@@ -138,21 +138,27 @@ mod win {
         Win32::{
             Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
             Graphics::Gdi::{
-                BeginPaint, CreateSolidBrush, DeleteObject, EndPaint, FrameRect, InvalidateRect,
-                SetStretchBltMode, StretchDIBits, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
-                DIB_RGB_COLORS, HALFTONE, PAINTSTRUCT, SRCCOPY,
+                BeginPaint, CreateSolidBrush, DeleteObject, EndPaint, FrameRect, GetMonitorInfoW,
+                InvalidateRect, MonitorFromPoint, SetBrushOrgEx, SetStretchBltMode, StretchDIBits,
+                BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HALFTONE, MONITORINFO,
+                MONITOR_DEFAULTTONEAREST, PAINTSTRUCT, SRCCOPY,
             },
             System::LibraryLoader::GetModuleHandleW,
-            UI::WindowsAndMessaging::{
-                CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetCursorPos,
-                GetMessageW, GetWindowLongW, GetWindowLongPtrW, GetWindowRect, IsWindow,
-                PostMessageW, PostQuitMessage, RegisterClassW, SetLayeredWindowAttributes,
-                SetWindowLongPtrW, SetWindowLongW, SetWindowPos, ShowWindow, TranslateMessage,
-                CS_DBLCLKS, GWL_EXSTYLE, GWLP_USERDATA, HTCAPTION, HWND_TOPMOST, LWA_ALPHA, MSG,
-                SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_SHOWNOACTIVATE,
-                WM_CLOSE, WM_DESTROY, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_MOUSEWHEEL, WM_NCHITTEST,
-                WM_NCLBUTTONDBLCLK, WM_PAINT, WM_RBUTTONUP, WNDCLASSW, WS_EX_LAYERED,
-                WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP, WS_VISIBLE,
+            UI::{
+                HiDpi::GetDpiForWindow,
+                WindowsAndMessaging::{
+                    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetCursorPos,
+                    GetMessageW, GetWindowLongPtrW, GetWindowLongW, GetWindowRect, IsWindow,
+                    PostMessageW, PostQuitMessage, RegisterClassW, SetLayeredWindowAttributes,
+                    SetWindowLongPtrW, SetWindowLongW, SetWindowPos, ShowWindow, TranslateMessage,
+                    CS_DBLCLKS, CS_HREDRAW, CS_VREDRAW, GWLP_USERDATA, GWL_EXSTYLE, HTCAPTION,
+                    HWND_TOPMOST, LWA_ALPHA, MSG, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+                    SWP_NOZORDER, SW_HIDE, SW_SHOWNOACTIVATE, WM_CLOSE, WM_DESTROY, WM_DPICHANGED,
+                    WM_ERASEBKGND, WM_EXITSIZEMOVE, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_MOUSEWHEEL,
+                    WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_PAINT, WM_RBUTTONUP, WM_SIZE, WNDCLASSW,
+                    WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+                    WS_VISIBLE,
+                },
             },
         },
     };
@@ -166,6 +172,8 @@ mod win {
         orig_w: i32,
         orig_h: i32,
         scale: f64,
+        init_dpi: u32,
+        cur_dpi: u32,
         click_through: bool,
     }
 
@@ -257,19 +265,61 @@ mod win {
                     return LRESULT(0);
                 }
             }
+            WM_ERASEBKGND => {
+                return LRESULT(1);
+            }
+            WM_SIZE | WM_EXITSIZEMOVE => {
+                let _ = InvalidateRect(Some(hwnd), None, false);
+                return LRESULT(0);
+            }
+            WM_DPICHANGED => {
+                // Keep the full image cleanly scaled and repainted when dragged across mixed-DPI monitors
+                // (e.g., 150% primary -> 100% secondary) so nothing ever clips or gets cut off.
+                if !ptr.is_null() {
+                    let data = &mut *ptr;
+                    let new_dpi = ((wparam.0 >> 16) & 0xFFFF) as u32;
+                    if new_dpi >= 96 {
+                        data.cur_dpi = new_dpi;
+                    }
+                    let suggested = *(lparam.0 as *const RECT);
+                    let dpi_ratio = (data.cur_dpi as f64) / (data.init_dpi.max(96) as f64);
+                    let new_w = ((data.orig_w as f64) * data.scale * dpi_ratio)
+                        .round()
+                        .max(48.0) as i32;
+                    let new_h = ((data.orig_h as f64) * data.scale * dpi_ratio)
+                        .round()
+                        .max(48.0) as i32;
+                    let _ = SetWindowPos(
+                        hwnd,
+                        None,
+                        suggested.left,
+                        suggested.top,
+                        new_w,
+                        new_h,
+                        SWP_NOZORDER | SWP_NOACTIVATE,
+                    );
+                    let _ = InvalidateRect(Some(hwnd), None, false);
+                    return LRESULT(0);
+                }
+            }
             WM_MOUSEWHEEL => {
                 if !ptr.is_null() {
                     let data = &mut *ptr;
                     let delta = ((wparam.0 >> 16) as u16) as i16;
                     let factor = if delta > 0 { 1.10 } else { 1.0 / 1.10 };
-                    let next_scale = (data.scale * factor).clamp(0.25, 4.0);
+                    let next_scale = (data.scale * factor).clamp(0.15, 4.0);
                     if (next_scale - data.scale).abs() > 0.001 {
                         let mut rect = RECT::default();
                         if GetWindowRect(hwnd, &mut rect).is_ok() {
                             let old_w = rect.right - rect.left;
                             let old_h = rect.bottom - rect.top;
-                            let new_w = ((data.orig_w as f64) * next_scale).round().max(48.0) as i32;
-                            let new_h = ((data.orig_h as f64) * next_scale).round().max(48.0) as i32;
+                            let dpi_ratio = (data.cur_dpi as f64) / (data.init_dpi.max(96) as f64);
+                            let new_w = ((data.orig_w as f64) * next_scale * dpi_ratio)
+                                .round()
+                                .max(48.0) as i32;
+                            let new_h = ((data.orig_h as f64) * next_scale * dpi_ratio)
+                                .round()
+                                .max(48.0) as i32;
                             let new_x = rect.left + (old_w - new_w) / 2;
                             let new_y = rect.top + (old_h - new_h) / 2;
                             data.scale = next_scale;
@@ -312,6 +362,7 @@ mod win {
                     };
 
                     SetStretchBltMode(hdc, HALFTONE);
+                    let _ = SetBrushOrgEx(hdc, 0, 0, None);
                     StretchDIBits(
                         hdc,
                         0,
@@ -380,7 +431,7 @@ mod win {
 
             REGISTER_ONCE.call_once(|| {
                 let wc = WNDCLASSW {
-                    style: CS_DBLCLKS,
+                    style: CS_DBLCLKS | CS_HREDRAW | CS_VREDRAW,
                     lpfnWndProc: Some(wnd_proc),
                     hInstance: hinstance.into(),
                     lpszClassName: PIN_CLASS,
@@ -389,14 +440,42 @@ mod win {
                 let _ = RegisterClassW(&wc);
             });
 
-            let (x, y) = match (screen_x, screen_y) {
-                (Some(x), Some(y)) => (x, y),
+            let anchor_pt = match (screen_x, screen_y) {
+                (Some(x), Some(y)) => POINT { x, y },
                 _ => {
                     let mut pt = POINT::default();
                     let _ = GetCursorPos(&mut pt);
-                    (pt.x - (width as i32) / 2, pt.y - (height as i32) / 2)
+                    pt
                 }
             };
+            let mut work = RECT {
+                left: 0,
+                top: 0,
+                right: 1920,
+                bottom: 1040,
+            };
+            let hmon = MonitorFromPoint(anchor_pt, MONITOR_DEFAULTTONEAREST);
+            let mut mi = MONITORINFO {
+                cbSize: size_of::<MONITORINFO>() as u32,
+                ..Default::default()
+            };
+            if GetMonitorInfoW(hmon, &mut mi).as_bool() {
+                work = mi.rcWork;
+            }
+            let max_w = ((work.right - work.left) as f64 * 0.88).max(200.0);
+            let max_h = ((work.bottom - work.top) as f64 * 0.88).max(200.0);
+            let init_scale = (1.0f64)
+                .min(max_w / (width.max(1) as f64))
+                .min(max_h / (height.max(1) as f64));
+            let init_w = ((width as f64) * init_scale).round().max(48.0) as i32;
+            let init_h = ((height as f64) * init_scale).round().max(48.0) as i32;
+
+            let (raw_x, raw_y) = match (screen_x, screen_y) {
+                (Some(x), Some(y)) => (x, y),
+                _ => (anchor_pt.x - init_w / 2, anchor_pt.y - init_h / 2),
+            };
+            let x = raw_x.clamp(work.left + 8, (work.right - init_w - 8).max(work.left + 8));
+            let y = raw_y.clamp(work.top + 8, (work.bottom - init_h - 8).max(work.top + 8));
 
             let mut ex_style = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED;
             if click_through {
@@ -410,8 +489,8 @@ mod win {
                 WS_POPUP | WS_VISIBLE,
                 x,
                 y,
-                width as i32,
-                height as i32,
+                init_w,
+                init_h,
                 None,
                 None,
                 Some(hinstance.into()),
@@ -424,12 +503,15 @@ mod win {
                 }
             };
 
+            let spawn_dpi = GetDpiForWindow(hwnd).max(96);
             let data = Box::new(PinWindowData {
                 bgra,
                 rgba,
                 orig_w: width as i32,
                 orig_h: height as i32,
-                scale: 1.0,
+                scale: init_scale,
+                init_dpi: spawn_dpi,
+                cur_dpi: spawn_dpi,
                 click_through,
             });
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, Box::into_raw(data) as isize);

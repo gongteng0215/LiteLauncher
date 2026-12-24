@@ -298,7 +298,9 @@ export default function OverlayApp() {
   const loupeRef = useRef<HTMLCanvasElement>(null);
   const textInputRef = useRef<HTMLTextAreaElement>(null);
   const sourceCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const sourceCtxRef = useRef<CanvasRenderingContext2D | null>(null);
   const sourcePixelsRef = useRef<ImageData | null>(null);
+  const latestSeqRef = useRef(0);
   const nextIdRef = useRef(1);
   const stepCounterRef = useRef(1);
   const recentQuickAnnsRef = useRef<{ id: number; time: number; x: number; y: number }[]>([]);
@@ -350,6 +352,20 @@ export default function OverlayApp() {
     dragRef.current = null;
   }, []);
 
+  const ensureSourcePixels = useCallback((): ImageData | null => {
+    if (sourcePixelsRef.current) return sourcePixelsRef.current;
+    const off = sourceCanvasRef.current;
+    const octx = sourceCtxRef.current;
+    if (!off || !octx) return null;
+    try {
+      const data = octx.getImageData(0, 0, off.width, off.height);
+      sourcePixelsRef.current = data;
+      return data;
+    } catch (_) {
+      return null;
+    }
+  }, []);
+
   const loadFrame = useCallback(
     async (incomingMeta?: CaptureMeta) => {
       resetSession();
@@ -357,11 +373,16 @@ export default function OverlayApp() {
         const m =
           incomingMeta ?? (await invoke<CaptureMeta | null>("litesnap_get_frame_meta"));
         if (!m) return;
+        latestSeqRef.current = m.seq;
         const bytes = await invoke<ArrayBuffer>("litesnap_get_frame_bytes");
-        if (!bytes || bytes.byteLength < 54) return;
+        if (!bytes || bytes.byteLength < 54 || latestSeqRef.current !== m.seq) return;
 
         const blob = new Blob([bytes], { type: "image/bmp" });
         const bitmap = await createImageBitmap(blob);
+        if (latestSeqRef.current !== m.seq) {
+          bitmap.close();
+          return;
+        }
 
         const off = document.createElement("canvas");
         off.width = bitmap.width;
@@ -370,12 +391,16 @@ export default function OverlayApp() {
         octx?.drawImage(bitmap, 0, 0);
         bitmap.close();
         sourceCanvasRef.current = off;
-        sourcePixelsRef.current = octx ? octx.getImageData(0, 0, off.width, off.height) : null;
+        sourceCtxRef.current = octx;
+        // Defer full-screen 16MB getImageData until mosaic actually needs it -> saves ~70ms on F1!
+        sourcePixelsRef.current = null;
 
         const canvas = canvasRef.current;
         if (canvas) {
-          canvas.width = m.width;
-          canvas.height = m.height;
+          if (canvas.width !== m.width || canvas.height !== m.height) {
+            canvas.width = m.width;
+            canvas.height = m.height;
+          }
           const ctx = canvas.getContext("2d");
           if (ctx) {
             ctx.drawImage(off, 0, 0);
@@ -393,7 +418,15 @@ export default function OverlayApp() {
         if (nextMode === "editor") {
           setSel({ x: 0, y: 0, w: m.width, h: m.height });
         }
-        invoke("litesnap_overlay_ready", { seq: m.seq }).catch(() => {});
+        // Wait for 2 animation frames so Chromium commits the fresh canvas to DWM BEFORE showing!
+        const targetSeq = m.seq;
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            if (latestSeqRef.current === targetSeq) {
+              invoke("litesnap_overlay_ready", { seq: targetSeq }).catch(() => {});
+            }
+          });
+        });
       } catch (_) {
         // Ignore if pre-warmed overlay mounted before first capture.
       }
@@ -487,8 +520,10 @@ export default function OverlayApp() {
   useEffect(() => {
     const canvas = canvasRef.current;
     const src = sourceCanvasRef.current;
-    const srcPixels = sourcePixelsRef.current;
     if (!canvas || !src || !meta) return;
+    const needsMosaic =
+      draftAnn?.tool === "mosaic" || annotations.some((a) => a.tool === "mosaic");
+    const srcPixels = needsMosaic ? ensureSourcePixels() : sourcePixelsRef.current;
     if (canvas.width !== meta.width || canvas.height !== meta.height) {
       canvas.width = meta.width;
       canvas.height = meta.height;
@@ -496,7 +531,6 @@ export default function OverlayApp() {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(src, 0, 0);
 
     if (mode === "editor") {
@@ -602,10 +636,12 @@ export default function OverlayApp() {
   const exportCroppedPng = useCallback(
     (overrideAnnotations?: Annotation[], overrideSel?: Rect): string | null => {
       const src = sourceCanvasRef.current;
-      const srcPixels = sourcePixelsRef.current;
       const box = overrideSel ?? sel;
       if (!src || !box || box.w < 2 || box.h < 2) return null;
       const list = overrideAnnotations ?? annotations;
+      const srcPixels = list.some((a) => a.tool === "mosaic")
+        ? ensureSourcePixels()
+        : sourcePixelsRef.current;
       const out = document.createElement("canvas");
       out.width = box.w;
       out.height = box.h;
@@ -900,15 +936,27 @@ export default function OverlayApp() {
   ]);
 
   const updateCursorSample = (clientX: number, clientY: number) => {
-    const px = sourcePixelsRef.current;
-    if (!px) return;
+    const src = sourceCanvasRef.current;
+    const octx = sourceCtxRef.current;
+    if (!src || !octx) return;
     const pt = toImgCoords(clientX, clientY);
-    const ix = Math.max(0, Math.min(px.width - 1, Math.floor(pt.x)));
-    const iy = Math.max(0, Math.min(px.height - 1, Math.floor(pt.y)));
-    const off = (iy * px.width + ix) * 4;
-    const r = px.data[off];
-    const g = px.data[off + 1];
-    const b = px.data[off + 2];
+    const ix = Math.max(0, Math.min(src.width - 1, Math.floor(pt.x)));
+    const iy = Math.max(0, Math.min(src.height - 1, Math.floor(pt.y)));
+    let r = 0;
+    let g = 0;
+    let b = 0;
+    const px = sourcePixelsRef.current;
+    if (px) {
+      const off = (iy * px.width + ix) * 4;
+      r = px.data[off];
+      g = px.data[off + 1];
+      b = px.data[off + 2];
+    } else {
+      const d = octx.getImageData(ix, iy, 1, 1).data;
+      r = d[0];
+      g = d[1];
+      b = d[2];
+    }
     setCursor({
       x: ix,
       y: iy,

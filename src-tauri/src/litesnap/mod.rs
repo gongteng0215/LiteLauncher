@@ -118,6 +118,31 @@ fn disable_overlay_transitions(win: &tauri::WebviewWindow) {
     let _ = win;
 }
 
+/// Atomically moves and resizes the hidden overlay window across mixed-DPI monitors.
+/// Calling SetWindowPos twice ensures any WM_DPICHANGED fired on monitor transition
+/// settles completely at the target physical bounds BEFORE the overlay is shown.
+fn set_overlay_bounds_atomic(win: &tauri::WebviewWindow, x: i32, y: i32, w: u32, h: u32) {
+    #[cfg(windows)]
+    {
+        use windows::Win32::{
+            Foundation::HWND,
+            UI::WindowsAndMessaging::{SetWindowPos, SWP_NOACTIVATE, SWP_NOZORDER},
+        };
+        if let Ok(hwnd_raw) = win.hwnd() {
+            let hwnd = HWND(hwnd_raw.0);
+            let iw = (w as i32).max(1);
+            let ih = (h as i32).max(1);
+            unsafe {
+                let _ = SetWindowPos(hwnd, None, x, y, iw, ih, SWP_NOZORDER | SWP_NOACTIVATE);
+                let _ = SetWindowPos(hwnd, None, x, y, iw, ih, SWP_NOZORDER | SWP_NOACTIVATE);
+            }
+            return;
+        }
+    }
+    let _ = win.set_position(PhysicalPosition::new(x, y));
+    let _ = win.set_size(PhysicalSize::new(w, h));
+}
+
 /// Pre-creates the overlay WebView hidden in the background so Ctrl+Shift+A is instant.
 pub fn prewarm_overlay(app: &AppHandle) {
     if app.get_webview_window(OVERLAY_LABEL).is_some() {
@@ -176,12 +201,12 @@ fn present_frame_in_overlay(app: &AppHandle, frame: CapturedFrame, mode: &str) -
 
     if let Some(overlay) = app.get_webview_window(OVERLAY_LABEL) {
         disable_overlay_transitions(&overlay);
-        let _ = overlay.set_position(PhysicalPosition::new(win_x, win_y));
-        let _ = overlay.set_size(PhysicalSize::new(win_w, win_h));
+        set_overlay_bounds_atomic(&overlay, win_x, win_y, win_w, win_h);
         let _ = app.emit_to(OVERLAY_LABEL, "litesnap:frame-ready", &meta);
+        // Safety fallback only — normal path shows via `litesnap_overlay_ready` after 2x rAF paint.
         let handle = app.clone();
         std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(120));
+            std::thread::sleep(std::time::Duration::from_millis(900));
             let current_seq = handle
                 .state::<LiteSnapState>()
                 .frame_seq
@@ -214,8 +239,7 @@ fn present_frame_in_overlay(app: &AppHandle, frame: CapturedFrame, mode: &str) -
     .map_err(|e| e.to_string())?;
 
     disable_overlay_transitions(&win);
-    let _ = win.set_position(PhysicalPosition::new(win_x, win_y));
-    let _ = win.set_size(PhysicalSize::new(win_w, win_h));
+    set_overlay_bounds_atomic(&win, win_x, win_y, win_w, win_h);
     Ok(())
 }
 
