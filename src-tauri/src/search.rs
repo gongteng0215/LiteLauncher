@@ -60,27 +60,96 @@ fn fuzzy_subsequence_score(query: &str, candidate: &str) -> Option<i64> {
     let mut qi = 0usize;
     let mut consecutive = 0i64;
     let mut bonus = 0i64;
+    let mut first_idx: Option<usize> = None;
     let mut last_idx: Option<usize> = None;
+    let mut max_gap: usize = 0;
 
     for (ci, c) in candidate.chars().enumerate() {
         if c == q_chars[qi] {
             if let Some(prev) = last_idx {
-                if ci == prev + 1 {
+                let gap = ci - prev - 1;
+                max_gap = max_gap.max(gap);
+                if gap == 0 {
                     consecutive += 1;
                     bonus += 12 + consecutive * 6;
                 } else {
                     consecutive = 0;
-                    bonus -= ((ci - prev) as i64).min(10);
+                    bonus -= (gap as i64 * 4).min(24);
                 }
-            } else if ci == 0 {
-                bonus += 40;
+            } else {
+                first_idx = Some(ci);
+                if ci == 0 {
+                    bonus += 40;
+                }
             }
             last_idx = Some(ci);
             qi += 1;
             if qi == q_chars.len() {
+                let span = last_idx.unwrap_or(0) - first_idx.unwrap_or(0) + 1;
+                // Reject wildly scattered matches (e.g. "xingou" spanning across "weixinkaifazhegongju").
+                if q_chars.len() >= 3 && (max_gap > 4 || span > q_chars.len() * 2 + 2) {
+                    return None;
+                }
                 let length_penalty = ((candidate.chars().count() as i64) - (q_chars.len() as i64)).min(60);
                 return Some((180 + bonus - length_penalty).max(10));
             }
+        }
+    }
+    None
+}
+
+/// Returns true if two ASCII tokens are within edit distance 1 (substitution, insertion, or deletion).
+fn within_one_edit_ascii(a: &[u8], b: &[u8]) -> bool {
+    let la = a.len();
+    let lb = b.len();
+    if la.abs_diff(lb) > 1 {
+        return false;
+    }
+    let mut i = 0;
+    let mut j = 0;
+    let mut edits = 0;
+    while i < la && j < lb {
+        if a[i] == b[j] {
+            i += 1;
+            j += 1;
+        } else {
+            edits += 1;
+            if edits > 1 {
+                return false;
+            }
+            if la == lb {
+                i += 1;
+                j += 1;
+            } else if la > lb {
+                i += 1;
+            } else {
+                j += 1;
+            }
+        }
+    }
+    if i < la || j < lb {
+        edits += 1;
+    }
+    edits <= 1
+}
+
+/// Tolerates a single-character typo (e.g. `xingou` -> `xiugou_tv`) on ASCII queries of length >= 5.
+fn typo_token_score(query_lower: &str, text_lower: &str) -> Option<i64> {
+    if query_lower.len() < 5 || !query_lower.is_ascii() {
+        return None;
+    }
+    let q = query_lower.as_bytes();
+    for token in text_lower.split(|c: char| !c.is_ascii_alphanumeric()) {
+        if token.len() < 4 {
+            continue;
+        }
+        let tb = token.as_bytes();
+        // Match full token OR token prefix of the same length (e.g. "xingou" vs "xiugou" or "xiugoutv").
+        if within_one_edit_ascii(q, tb) {
+            return Some(320);
+        }
+        if tb.len() > q.len() && within_one_edit_ascii(q, &tb[..q.len()]) {
+            return Some(270);
         }
     }
     None
@@ -135,6 +204,8 @@ pub fn score_entry(entry: &IndexedEntry, query_lower: &str, usage: Option<&Usage
     if best.is_none() {
         best = fuzzy_subsequence_score(query_lower, &entry.title_lower)
             .or_else(|| fuzzy_subsequence_score(query_lower, &entry.pinyin_full).map(|s| s - 30))
+            .or_else(|| typo_token_score(query_lower, &entry.title_lower))
+            .or_else(|| typo_token_score(query_lower, &entry.keywords_lower).map(|s| s - 40))
             .or_else(|| entry.subtitle_lower.contains(query_lower).then_some(180));
     }
 

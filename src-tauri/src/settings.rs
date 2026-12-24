@@ -12,8 +12,38 @@ pub struct AppSettings {
     pub recent_limit: usize,
     pub enable_everything: bool,
     pub enable_window_switch: bool,
+    #[serde(default = "default_true")]
+    pub scan_portable_program_files: bool,
+    #[serde(default)]
+    pub custom_scan_dirs: Vec<String>,
     pub disabled_plugins: Vec<String>,
     pub autostart: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn sanitize_scan_dirs(dirs: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for raw in dirs {
+        let trimmed = raw.trim().trim_end_matches(['\\', '/']).to_string();
+        if trimmed.is_empty() {
+            continue;
+        }
+        // Keep drive roots like "D:" as "D:\"
+        let normalized = if trimmed.len() == 2 && trimmed.ends_with(':') {
+            format!("{}\\", trimmed)
+        } else {
+            trimmed
+        };
+        let key = normalized.to_lowercase();
+        if seen.insert(key) {
+            out.push(normalized);
+        }
+    }
+    out
 }
 
 impl AppSettings {
@@ -44,6 +74,15 @@ impl AppSettings {
             .get_setting("enable_window_switch")
             .map(|v| v != "false")
             .unwrap_or(true);
+        let scan_portable_program_files = db
+            .get_setting("scan_portable_program_files")
+            .map(|v| v != "false")
+            .unwrap_or(true);
+        let custom_scan_dirs = db
+            .get_setting("custom_scan_dirs")
+            .and_then(|raw| serde_json::from_str::<Vec<String>>(&raw).ok())
+            .map(|list| sanitize_scan_dirs(&list))
+            .unwrap_or_default();
         let disabled_plugins = db.get_disabled_plugins().into_iter().collect();
 
         Self {
@@ -54,6 +93,8 @@ impl AppSettings {
             recent_limit,
             enable_everything,
             enable_window_switch,
+            scan_portable_program_files,
+            custom_scan_dirs,
             disabled_plugins,
             autostart: autostart::is_enabled(),
         }
@@ -87,6 +128,18 @@ impl AppSettings {
             "enable_window_switch",
             if self.enable_window_switch { "true" } else { "false" },
         );
+        let _ = db.set_setting(
+            "scan_portable_program_files",
+            if self.scan_portable_program_files {
+                "true"
+            } else {
+                "false"
+            },
+        );
+        let custom_scan_dirs = sanitize_scan_dirs(&self.custom_scan_dirs);
+        if let Ok(json) = serde_json::to_string(&custom_scan_dirs) {
+            let _ = db.set_setting("custom_scan_dirs", &json);
+        }
         if let Ok(json) = serde_json::to_string(&self.disabled_plugins) {
             let _ = db.set_setting("disabled_plugins", &json);
         }
@@ -100,6 +153,8 @@ impl AppSettings {
             recent_limit,
             enable_everything: self.enable_everything,
             enable_window_switch: self.enable_window_switch,
+            scan_portable_program_files: self.scan_portable_program_files,
+            custom_scan_dirs,
             disabled_plugins: self.disabled_plugins.clone(),
             autostart: autostart::is_enabled(),
         })

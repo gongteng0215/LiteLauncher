@@ -30,6 +30,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   recentLimit: 12,
   enableEverything: true,
   enableWindowSwitch: true,
+  scanPortableProgramFiles: true,
+  customScanDirs: [],
   disabledPlugins: [],
   autostart: false,
 };
