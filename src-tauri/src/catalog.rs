@@ -89,14 +89,176 @@ fn is_noise_shortcut(title_lower: &str) -> bool {
     NOISE.iter().any(|token| title_lower.contains(token))
 }
 
+#[derive(Debug, Clone)]
+pub struct ScanConfig {
+    pub scan_portable_program_files: bool,
+    pub custom_scan_dirs: Vec<String>,
+}
+
+impl Default for ScanConfig {
+    fn default() -> Self {
+        Self {
+            scan_portable_program_files: true,
+            custom_scan_dirs: Vec::new(),
+        }
+    }
+}
+
 fn normalize_path_key(path: &Path) -> String {
     path.to_string_lossy().to_lowercase()
 }
 
+/// Strips trailing version/arch suffixes like `2.02.2609250`, `v1.4.1`, `16.11.0正式版`, `(x64)`
+/// so Start Menu shortcuts and Uninstall Registry entries for the same app deduplicate cleanly.
+fn normalize_dedupe_title(title_lower: &str) -> String {
+    let mut s = title_lower.trim();
+    loop {
+        let prev = s;
+        s = s.trim_end();
+        for suffix in ["(x64)", "(x86)", "(64-bit)", "(32-bit)", "x64", "x86"] {
+            if let Some(stripped) = s.strip_suffix(suffix) {
+                if stripped.ends_with([' ', '-', '_']) {
+                    s = stripped.trim_end_matches([' ', '-', '_']);
+                }
+            }
+        }
+        if let Some((head, tail)) = s.rsplit_once([' ', '-', '_']) {
+            let t = tail.trim_start_matches('v');
+            let starts_digit = t.chars().next().map(|c| c.is_ascii_digit()).unwrap_or(false);
+            let has_dot = t.contains('.');
+            if !head.is_empty() && starts_digit && has_dot {
+                s = head.trim_end();
+                for marker in ["版本", "version", "ver"] {
+                    if let Some(stripped) = s.strip_suffix(marker) {
+                        let cleaned = stripped.trim_end_matches([' ', '-', '_']);
+                        if !cleaned.is_empty() {
+                            s = cleaned;
+                        }
+                    }
+                }
+            }
+        }
+        if s == prev {
+            break;
+        }
+    }
+    s.to_string()
+}
+
+fn is_portable_noise_exe(path: &Path) -> bool {
+    let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
+        return true;
+    };
+    let low = stem.to_lowercase();
+    const BAD_TOKENS: &[&str] = &[
+        "unins",
+        "uninstall",
+        "setup",
+        "install",
+        "msiexec",
+        "update",
+        "updater",
+        "crash",
+        "bugreport",
+        "elevat",
+        "helper",
+        "service",
+        "daemon",
+        "vcredist",
+        "repair",
+        "proxy",
+        "render",
+        "agent",
+        "plugin-container",
+        "qtwebengine",
+        "funcserver",
+        "mihomo",
+        "yundetect",
+        "yunutility",
+        "lightpeek",
+        "kbot",
+        "nmhproxy",
+        "shellfolder",
+        "squirrel",
+        "subproc",
+        "devtools",
+        "notification",
+        "watchdog",
+        "launcher_helper",
+    ];
+    if BAD_TOKENS.iter().any(|b| low.contains(b)) {
+        return true;
+    }
+    matches!(
+        low.as_str(),
+        "7z" | "7zg" | "git-bash" | "git-cmd" | "node" | "npm" | "npx" | "python" | "pythonw" | "java" | "javaw"
+    )
+}
+
+fn is_skipped_subdir(name_lower: &str) -> bool {
+    matches!(
+        name_lower,
+        "node_modules"
+            | ".git"
+            | "cache"
+            | "gpucache"
+            | "code cache"
+            | "temp"
+            | "tmp"
+            | "logs"
+            | "locales"
+            | "resources"
+            | "runtime"
+            | "licenses"
+            | "user_data"
+            | "windowsapps"
+            | "common files"
+            | "reference assemblies"
+            | "windows defender"
+            | "windows mail"
+            | "windows media player"
+            | "windows nt"
+            | "windows photo viewer"
+            | "windows portable devices"
+            | "windows sidebar"
+            | "internet explorer"
+            | "msbuild"
+            | "dotnet"
+    )
+}
+
+fn portable_program_files_roots() -> Vec<PathBuf> {
+    let mut candidates = Vec::new();
+    for env_key in ["ProgramFiles", "ProgramFiles(x86)"] {
+        if let Ok(val) = std::env::var(env_key) {
+            candidates.push(PathBuf::from(val));
+        }
+    }
+    for drive in ['C', 'D', 'E', 'F'] {
+        candidates.push(PathBuf::from(format!(r"{}:\Program Files", drive)));
+        candidates.push(PathBuf::from(format!(r"{}:\Program Files (x86)", drive)));
+    }
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    for p in candidates {
+        if p.is_dir() && seen.insert(normalize_path_key(&p)) {
+            out.push(p);
+        }
+    }
+    out
+}
+
+#[allow(dead_code)]
 pub fn scan_default_catalog() -> Vec<LaunchItem> {
+    scan_catalog(&ScanConfig::default())
+}
+
+pub fn scan_catalog(config: &ScanConfig) -> Vec<LaunchItem> {
     let mut items = Vec::new();
     let mut seen_paths = HashSet::new();
     let mut seen_titles = HashSet::new();
+    let mut seen_norm_titles = HashSet::new();
+    let mut seen_exe_dirs = HashSet::new();
 
     for root in default_scan_roots() {
         let is_start_menu = root
@@ -146,6 +308,14 @@ pub fn scan_default_catalog() -> Vec<LaunchItem> {
             if !seen_titles.insert(dedupe_key) {
                 continue;
             }
+            if item_type == ItemType::App {
+                seen_norm_titles.insert(normalize_dedupe_title(&title_lower));
+                if ext_lower == "exe" {
+                    if let Some(parent) = path.parent() {
+                        seen_exe_dirs.insert(normalize_path_key(parent));
+                    }
+                }
+            }
 
             let (py_full, py_init) = to_pinyin_pair(&title);
             let keywords = format!("{} {} {}", title_lower, py_full, py_init);
@@ -172,12 +342,16 @@ pub fn scan_default_catalog() -> Vec<LaunchItem> {
         for (title, exe_path) in win_reg::scan_registered_apps() {
             let path = Path::new(&exe_path);
             let path_key = normalize_path_key(path);
+            if let Some(parent) = path.parent() {
+                seen_exe_dirs.insert(normalize_path_key(parent));
+            }
             if !seen_paths.insert(path_key.clone()) {
                 continue;
             }
             let title_lower = title.to_lowercase();
+            let norm_title = normalize_dedupe_title(&title_lower);
             let dedupe_key = format!("app:{}", title_lower);
-            if !seen_titles.insert(dedupe_key) {
+            if !seen_titles.insert(dedupe_key) || !seen_norm_titles.insert(norm_title) {
                 continue;
             }
             let stem_kw = path
@@ -199,6 +373,203 @@ pub fn scan_default_catalog() -> Vec<LaunchItem> {
                 score: 0,
                 copy_value: None,
                 icon_path: Some(exe_path),
+            });
+        }
+    }
+
+    // Optional fast discovery of portable / green apps unpacked directly under Program Files\<AppDir>\*.exe
+    if config.scan_portable_program_files {
+        for pf_root in portable_program_files_roots() {
+            let Ok(subdirs) = std::fs::read_dir(&pf_root) else {
+                continue;
+            };
+            for sub in subdirs.flatten() {
+                let dir_path = sub.path();
+                if !dir_path.is_dir() {
+                    continue;
+                }
+                let dir_name = sub.file_name().to_string_lossy().to_string();
+                let dir_lower = dir_name.to_lowercase();
+                if is_skipped_subdir(&dir_lower) {
+                    continue;
+                }
+                // Skip folders already covered by a registered installed app.
+                if seen_exe_dirs.contains(&normalize_path_key(&dir_path)) {
+                    continue;
+                }
+                let Ok(files) = std::fs::read_dir(&dir_path) else {
+                    continue;
+                };
+                let mut exes: Vec<PathBuf> = files
+                    .flatten()
+                    .map(|e| e.path())
+                    .filter(|p| {
+                        p.is_file()
+                            && p.extension()
+                                .and_then(|e| e.to_str())
+                                .map(|e| e.eq_ignore_ascii_case("exe"))
+                                .unwrap_or(false)
+                            && !is_portable_noise_exe(p)
+                    })
+                    .collect();
+                if exes.is_empty() {
+                    continue;
+                }
+                // Prefer exe whose stem best matches the folder name.
+                let dir_tokens: Vec<String> = dir_lower
+                    .split(|c: char| !c.is_alphanumeric())
+                    .filter(|t| t.len() >= 3)
+                    .map(|s| s.to_string())
+                    .collect();
+                exes.sort_by_key(|p| {
+                    let stem = p
+                        .file_stem()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("")
+                        .to_lowercase();
+                    let matches_dir = dir_tokens.iter().any(|t| stem.contains(t));
+                    (!matches_dir, stem.len())
+                });
+                // Index the primary exe (or up to 2 if there is no clear single match).
+                let take_count = if exes.len() > 1 {
+                    let first_stem = exes[0]
+                        .file_stem()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("")
+                        .to_lowercase();
+                    if dir_tokens.iter().any(|t| first_stem.contains(t)) {
+                        1
+                    } else {
+                        2
+                    }
+                } else {
+                    1
+                };
+                for exe in exes.into_iter().take(take_count) {
+                    let path_key = normalize_path_key(&exe);
+                    if !seen_paths.insert(path_key.clone()) {
+                        continue;
+                    }
+                    let Some(stem) = exe.file_stem().and_then(|s| s.to_str()) else {
+                        continue;
+                    };
+                    let title = stem.trim().to_string();
+                    if title.is_empty() {
+                        continue;
+                    }
+                    let title_lower = title.to_lowercase();
+                    let norm_title = normalize_dedupe_title(&title_lower);
+                    if !seen_titles.insert(format!("app:{}", title_lower))
+                        || !seen_norm_titles.insert(norm_title)
+                    {
+                        continue;
+                    }
+                    let (py_full, py_init) = to_pinyin_pair(&title);
+                    let (dir_py_full, dir_py_init) = to_pinyin_pair(&dir_name);
+                    let keywords = format!(
+                        "{} {} {} {} {} {}",
+                        title_lower, dir_lower, py_full, py_init, dir_py_full, dir_py_init
+                    );
+                    let exe_str = exe.to_string_lossy().to_string();
+                    items.push(LaunchItem {
+                        id: format!("app:{}", path_key),
+                        title,
+                        subtitle: exe_str.clone(),
+                        target: exe_str.clone(),
+                        item_type: ItemType::App,
+                        keywords,
+                        pinned: false,
+                        provider_id: "catalog".to_string(),
+                        score: 0,
+                        copy_value: None,
+                        icon_path: Some(exe_str),
+                    });
+                }
+            }
+        }
+    }
+
+    // User-configured custom scan directories (walks up to depth 3 for .lnk / .exe / .appref-ms / .url).
+    for raw_dir in &config.custom_scan_dirs {
+        let root = PathBuf::from(raw_dir.trim());
+        if !root.is_dir() {
+            continue;
+        }
+        let walker = WalkDir::new(&root)
+            .max_depth(3)
+            .follow_links(false)
+            .into_iter()
+            .filter_entry(|e| {
+                if e.depth() == 0 {
+                    return true;
+                }
+                if e.file_type().is_dir() {
+                    let name = e.file_name().to_string_lossy().to_lowercase();
+                    return !is_skipped_subdir(&name);
+                }
+                true
+            });
+
+        for entry in walker.filter_map(Result::ok) {
+            if !entry.file_type().is_file() {
+                continue;
+            }
+            let path = entry.path();
+            let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
+                continue;
+            };
+            let ext_lower = ext.to_ascii_lowercase();
+            let item_type = match ext_lower.as_str() {
+                "lnk" | "appref-ms" => ItemType::App,
+                "exe" => {
+                    if is_portable_noise_exe(path) {
+                        continue;
+                    }
+                    ItemType::App
+                }
+                "url" => ItemType::Web,
+                _ => continue,
+            };
+            let path_key = normalize_path_key(path);
+            if !seen_paths.insert(path_key.clone()) {
+                continue;
+            }
+            let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
+                continue;
+            };
+            let title = stem.trim().to_string();
+            if title.is_empty() {
+                continue;
+            }
+            let title_lower = title.to_lowercase();
+            if is_noise_shortcut(&title_lower) {
+                continue;
+            }
+            let parent_name = path
+                .parent()
+                .and_then(|p| p.file_name())
+                .and_then(|n| n.to_str())
+                .unwrap_or("")
+                .to_lowercase();
+            let (py_full, py_init) = to_pinyin_pair(&title);
+            let (p_py_full, p_py_init) = to_pinyin_pair(&parent_name);
+            let keywords = format!(
+                "{} {} {} {} {} {}",
+                title_lower, parent_name, py_full, py_init, p_py_full, p_py_init
+            );
+            let path_str = path.to_string_lossy().to_string();
+            items.push(LaunchItem {
+                id: format!("app:{}", path_key),
+                title,
+                subtitle: path_str.clone(),
+                target: path_str.clone(),
+                item_type,
+                keywords,
+                pinned: false,
+                provider_id: "catalog".to_string(),
+                score: 0,
+                copy_value: None,
+                icon_path: Some(path_str),
             });
         }
     }
@@ -568,18 +939,46 @@ mod win_reg {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::search::score_entry;
 
     #[test]
     fn scan_catalog_finds_apps_cleanly() {
         let items = scan_default_catalog();
         assert!(!items.is_empty());
-        let mut reg_only = Vec::new();
+        let mut xiugou = Vec::new();
+        let mut wx_dev = Vec::new();
         for item in &items {
-            if item.title.to_lowercase().contains("telegram") {
-                reg_only.push(format!("{} => {}", item.title, item.target));
+            let low = item.title.to_lowercase();
+            if low.contains("xiugou") {
+                xiugou.push(format!("{} => {}", item.title, item.target));
+            }
+            if item.title.contains("微信开发者工具") {
+                wx_dev.push(format!("{} => {}", item.title, item.target));
             }
         }
         println!("TOTAL_CATALOG_ITEMS={}", items.len());
-        println!("TELEGRAM_MATCHES={:?}", reg_only);
+        println!("XIUGOU_MATCHES={:?}", xiugou);
+        println!("WX_DEV_MATCHES={:?}", wx_dev);
+        assert!(
+            wx_dev.len() <= 1,
+            "duplicate 微信开发者工具 entries should be deduplicated: {:?}",
+            wx_dev
+        );
+
+        let entries: Vec<IndexedEntry> = items.into_iter().map(IndexedEntry::from_item).collect();
+        for q in ["xiugou", "xingou"] {
+            let mut hits: Vec<(i64, String)> = entries
+                .iter()
+                .filter_map(|e| score_entry(e, q, None, false).map(|s| (s, e.item.title.clone())))
+                .collect();
+            hits.sort_by(|a, b| b.0.cmp(&a.0));
+            println!("SEARCH '{}' => {:?}", q, &hits[..hits.len().min(5)]);
+            assert!(
+                !hits.iter().any(|(_, t)| t.contains("微信开发者工具")),
+                "query '{}' should not falsely match 微信开发者工具: {:?}",
+                q,
+                hits
+            );
+        }
     }
 }

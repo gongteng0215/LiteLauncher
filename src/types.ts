@@ -40,6 +40,8 @@ export interface AppSettings {
   recentLimit: number;
   enableEverything: boolean;
   enableWindowSwitch: boolean;
+  scanPortableProgramFiles: boolean;
+  customScanDirs: string[];
   disabledPlugins: string[];
   autostart: boolean;
 }

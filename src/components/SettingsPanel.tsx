@@ -260,6 +260,80 @@ export function SettingsPanel({
               />
             </label>
 
+            <label className="flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5 cursor-pointer">
+              <div className="pr-3">
+                <div className="text-sm font-medium">{t.settings.portableScan}</div>
+                <div className="text-[var(--fg-muted)] mt-0.5">{t.settings.portableScanDesc}</div>
+              </div>
+              <input
+                type="checkbox"
+                checked={settings.scanPortableProgramFiles ?? true}
+                onChange={(e) =>
+                  onUpdate({ ...settings, scanPortableProgramFiles: e.target.checked })
+                }
+                className="h-4 w-4 accent-[var(--accent)] cursor-pointer"
+              />
+            </label>
+
+            <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-sm font-medium">{t.settings.customScanDirs}</div>
+                  <div className="text-[var(--fg-muted)] mt-0.5">
+                    {t.settings.customScanDirsDesc}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    invoke<string | null>("pick_scan_folder")
+                      .then((dir) => {
+                        if (!dir) return;
+                        const existing = settings.customScanDirs ?? [];
+                        if (existing.some((d) => d.toLowerCase() === dir.toLowerCase())) return;
+                        onUpdate({ ...settings, customScanDirs: [...existing, dir] });
+                      })
+                      .catch((e) => onToast(String(e)));
+                  }}
+                  className="shrink-0 rounded-md bg-[var(--accent)] px-2.5 py-1 text-[11px] font-medium text-white hover:opacity-90 cursor-pointer"
+                >
+                  {t.settings.customScanAdd}
+                </button>
+              </div>
+              {(settings.customScanDirs ?? []).length === 0 ? (
+                <div className="rounded-lg bg-[var(--surface-subtle)] px-3 py-2 text-[11px] text-[var(--fg-muted)]">
+                  {t.settings.customScanEmpty}
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  {(settings.customScanDirs ?? []).map((dir) => (
+                    <div
+                      key={dir}
+                      className="flex items-center justify-between gap-2 rounded-lg bg-[var(--surface-subtle)] px-3 py-1.5"
+                    >
+                      <span className="truncate font-mono text-[11px]" title={dir}>
+                        {dir}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdate({
+                            ...settings,
+                            customScanDirs: (settings.customScanDirs ?? []).filter(
+                              (d) => d !== dir
+                            ),
+                          })
+                        }
+                        className="shrink-0 rounded border border-[var(--border)] px-1.5 py-0.5 text-[10px] text-[var(--fg-muted)] hover:border-[var(--danger)] hover:text-[var(--danger)] cursor-pointer"
+                      >
+                        {t.settings.customScanRemove}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
             <div className="grid grid-cols-2 gap-3">
               <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5 space-y-2">
                 <div className="flex items-center justify-between">

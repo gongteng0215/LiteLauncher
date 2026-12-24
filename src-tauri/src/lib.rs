@@ -106,13 +106,19 @@ fn spawn_reindex(app: AppHandle) {
     if state.indexing.swap(true, Ordering::SeqCst) {
         return;
     }
+    let locale = state.current_locale();
+    let app_settings = AppSettings::load(&state.db, locale);
+    let scan_cfg = catalog::ScanConfig {
+        scan_portable_program_files: app_settings.scan_portable_program_files,
+        custom_scan_dirs: app_settings.custom_scan_dirs,
+    };
     let db = Arc::clone(&state.db);
     let catalog_lock = Arc::clone(&state.catalog);
     let icons = Arc::clone(&state.icons);
     let indexing = Arc::clone(&state.indexing);
 
     std::thread::spawn(move || {
-        let items = catalog::scan_default_catalog();
+        let items = catalog::scan_catalog(&scan_cfg);
         if let Err(err) = db.replace_catalog(&items) {
             db.log_error("catalog", "failed to persist catalog", Some(&err.to_string()));
         }
@@ -178,13 +184,19 @@ fn save_settings(
     settings: AppSettings,
 ) -> Result<AppSettings, String> {
     let prev_locale = state.current_locale();
+    let prev_settings = AppSettings::load(&state.db, prev_locale);
     let saved = settings.save(&state.db)?;
     let next_locale = Locale::from_str_lossy(&saved.locale);
     if next_locale != prev_locale {
         apply_locale(&app, &state, next_locale)?;
     }
+    let scan_changed = prev_settings.scan_portable_program_files != saved.scan_portable_program_files
+        || prev_settings.custom_scan_dirs != saved.custom_scan_dirs;
     let _ = app.emit("launcher:settings-updated", &saved);
     let _ = app.emit("launcher:home-updated", ());
+    if scan_changed {
+        spawn_reindex(app);
+    }
     Ok(saved)
 }
 
@@ -370,9 +382,42 @@ async fn search_items(
             }
         }
 
+        let pinned_records = db.load_pinned();
+        let pinned_ids: HashSet<String> = pinned_records.iter().map(|p| p.item_id.clone()).collect();
+        let existing_ids: HashSet<String> = entries.iter().map(|e| e.item.id.clone()).collect();
+        let existing_targets: HashSet<String> = entries
+            .iter()
+            .map(|e| e.item.target.to_lowercase())
+            .collect();
+        for p in pinned_records {
+            if existing_ids.contains(&p.item_id) || existing_targets.contains(&p.target.to_lowercase()) {
+                continue;
+            }
+            let icon_path =
+                if matches!(p.item_type, ItemType::App | ItemType::File | ItemType::Folder)
+                    && !p.target.starts_with("command:")
+                {
+                    Some(p.target.clone())
+                } else {
+                    None
+                };
+            let (py_full, py_init) = catalog::to_pinyin_pair(&p.title);
+            entries.push(IndexedEntry::from_item(LaunchItem {
+                id: p.item_id,
+                title: p.title.clone(),
+                subtitle: p.subtitle,
+                target: p.target,
+                item_type: p.item_type,
+                keywords: format!("{} {} {}", p.title.to_lowercase(), py_full, py_init),
+                pinned: true,
+                provider_id: "pinned".to_string(),
+                score: 0,
+                copy_value: None,
+                icon_path,
+            }));
+        }
+
         let usage_map = usage.read().map(|g| g.clone()).unwrap_or_default();
-        let pinned_ids: HashSet<String> =
-            db.load_pinned().into_iter().map(|p| p.item_id).collect();
 
         match search::run_search(
             &entries,
@@ -411,6 +456,29 @@ fn cancel_search(state: State<'_, AppState>, next_id: u64) {
 fn rebuild_index(app: AppHandle) -> ExecuteResponse {
     spawn_reindex(app);
     ExecuteResponse::ok_keep("toast.reindexing")
+}
+
+#[tauri::command]
+fn pick_scan_folder(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    win_state: State<'_, WindowState>,
+) -> Result<Option<String>, String> {
+    win_state.set_auto_hide_suspended(true);
+    let _guard = AutoHideGuard(&win_state);
+    let locale = state.current_locale();
+    let title = match locale {
+        Locale::ZhCn => "选择要加入索引扫描的文件夹",
+        Locale::EnUs => "Select a folder to scan for apps",
+    };
+    #[cfg(windows)]
+    let parent_hwnd = app
+        .get_webview_window(window::MAIN_WINDOW_LABEL)
+        .and_then(|w| w.hwnd().ok())
+        .map(|h| h.0 as isize);
+    #[cfg(not(windows))]
+    let parent_hwnd = None;
+    file_picker::pick_path(title, true, parent_hwnd)
 }
 
 struct AutoHideGuard<'a>(&'a WindowState);
@@ -1791,6 +1859,7 @@ pub fn run() {
             search_items,
             cancel_search,
             rebuild_index,
+            pick_scan_folder,
             pick_and_pin_custom,
             execute_action,
             litesnap_start,
