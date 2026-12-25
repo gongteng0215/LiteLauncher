@@ -34,6 +34,15 @@ impl PinManager {
     }
 
     pub fn is_click_through(&self) -> bool {
+        #[cfg(windows)]
+        {
+            self.prune_dead();
+            if let Ok(guard) = self.hwnds.lock() {
+                let any = guard.iter().any(|&h| win::is_click_through(h));
+                self.click_through.store(any, Ordering::SeqCst);
+                return any;
+            }
+        }
         self.click_through.load(Ordering::SeqCst)
     }
 
@@ -91,18 +100,43 @@ impl PinManager {
     }
 
     pub fn toggle_click_through(&self) -> bool {
-        let next = !self.click_through.load(Ordering::SeqCst);
-        self.click_through.store(next, Ordering::SeqCst);
         #[cfg(windows)]
         {
             self.prune_dead();
+            let any_active = self
+                .hwnds
+                .lock()
+                .map(|g| g.iter().any(|&h| win::is_click_through(h)))
+                .unwrap_or_else(|_| self.click_through.load(Ordering::SeqCst));
+            // If ANY pin is currently click-through, cancel it for all pins in one press!
+            let next = !any_active;
+            self.click_through.store(next, Ordering::SeqCst);
             if let Ok(guard) = self.hwnds.lock() {
                 for &hwnd in guard.iter() {
                     win::set_click_through(hwnd, next);
                 }
             }
+            next
         }
-        next
+        #[cfg(not(windows))]
+        {
+            let next = !self.click_through.load(Ordering::SeqCst);
+            self.click_through.store(next, Ordering::SeqCst);
+            next
+        }
+    }
+
+    pub fn disable_all_click_through(&self) {
+        self.click_through.store(false, Ordering::SeqCst);
+        #[cfg(windows)]
+        {
+            self.prune_dead();
+            if let Ok(guard) = self.hwnds.lock() {
+                for &hwnd in guard.iter() {
+                    win::set_click_through(hwnd, false);
+                }
+            }
+        }
     }
 
     pub fn close_all(&self) -> usize {
@@ -178,11 +212,12 @@ mod win {
                     SetWindowLongW, SetWindowPos, ShowWindow, TranslateMessage, CS_DBLCLKS,
                     CS_HREDRAW, CS_VREDRAW, GWLP_USERDATA, GWL_EXSTYLE, HTBOTTOM, HTBOTTOMLEFT,
                     HTBOTTOMRIGHT, HTCAPTION, HTLEFT, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT,
-                    HWND_TOPMOST, IDC_ARROW, LWA_ALPHA, MSG, SWP_NOACTIVATE, SWP_NOMOVE,
-                    SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_SHOWNOACTIVATE, WA_INACTIVE, WM_ACTIVATE,
-                    WM_CAPTURECHANGED, WM_CLOSE, WM_CONTEXTMENU, WM_DESTROY, WM_DPICHANGED,
-                    WM_ERASEBKGND, WM_EXITSIZEMOVE, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
-                    WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCHITTEST, WM_NCLBUTTONDBLCLK,
+                    HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST, IDC_ARROW, LWA_ALPHA, MSG,
+                    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE,
+                    SW_SHOWNOACTIVATE, WA_INACTIVE, WM_ACTIVATE, WM_CAPTURECHANGED, WM_CLOSE,
+                    WM_CONTEXTMENU, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND, WM_EXITSIZEMOVE,
+                    WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE,
+                    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCHITTEST, WM_NCLBUTTONDBLCLK,
                     WM_NCLBUTTONDOWN, WM_NCRBUTTONUP, WM_PAINT, WM_RBUTTONUP, WM_SIZE, WNDCLASSW,
                     WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
                     WS_VISIBLE,
@@ -208,6 +243,9 @@ mod win {
     const CMD_TOGGLE_CLICK_THROUGH: u32 = 1005;
     const CMD_CLOSE: u32 = 1006;
     const CMD_CLOSE_ALL: u32 = 1007;
+    const CMD_BRING_FRONT: u32 = 1008;
+    const CMD_SEND_BACK: u32 = 1009;
+    const CMD_TOGGLE_TOPMOST: u32 = 1010;
 
     #[derive(Clone, Copy)]
     struct ResizeDrag {
@@ -226,6 +264,7 @@ mod win {
         cur_dpi: u32,
         opacity: f64,
         show_border: bool,
+        always_on_top: bool,
         click_through: bool,
         all_hwnds: Arc<Mutex<Vec<isize>>>,
         active_menu: isize,
@@ -260,6 +299,25 @@ mod win {
             cmd: CMD_RESET_SIZE,
             label: "重置原始大小",
             shortcut: "0",
+            danger: false,
+        },
+        MenuEntryKind::Separator,
+        MenuEntryKind::Item {
+            cmd: CMD_BRING_FRONT,
+            label: "置于最前",
+            shortcut: "",
+            danger: false,
+        },
+        MenuEntryKind::Item {
+            cmd: CMD_SEND_BACK,
+            label: "移至底层（贴图后）",
+            shortcut: "",
+            danger: false,
+        },
+        MenuEntryKind::Item {
+            cmd: CMD_TOGGLE_TOPMOST,
+            label: "始终置顶",
+            shortcut: "",
             danger: false,
         },
         MenuEntryKind::Separator,
@@ -422,9 +480,14 @@ mod win {
                 .max(48.0) as i32;
             let new_x = rect.left + (old_w - new_w) / 2;
             let new_y = rect.top + (old_h - new_h) / 2;
+            let z_band = if data.always_on_top {
+                HWND_TOPMOST
+            } else {
+                HWND_TOP
+            };
             let _ = SetWindowPos(
                 hwnd,
-                Some(HWND_TOPMOST),
+                Some(z_band),
                 new_x,
                 new_y,
                 new_w,
@@ -432,6 +495,61 @@ mod win {
                 SWP_NOACTIVATE,
             );
             let _ = InvalidateRect(Some(hwnd), None, false);
+        }
+    }
+
+    unsafe fn bring_pin_to_front(hwnd: HWND, data: &PinWindowData) {
+        let z = if data.always_on_top {
+            HWND_TOPMOST
+        } else {
+            HWND_TOP
+        };
+        let _ = SetWindowPos(
+            hwnd,
+            Some(z),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        );
+    }
+
+    unsafe fn send_pin_to_back(hwnd: HWND, data: &PinWindowData) {
+        if !data.always_on_top {
+            let _ = SetWindowPos(
+                hwnd,
+                Some(HWND_BOTTOM),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
+            return;
+        }
+        // Keep this pin floating above normal apps, while raising all other live topmost pins above it!
+        let others: Vec<isize> = data
+            .all_hwnds
+            .lock()
+            .map(|g| g.iter().copied().filter(|&h| h != hwnd.0 as isize).collect())
+            .unwrap_or_default();
+        for other_raw in others {
+            let other = HWND(other_raw as *mut _);
+            if IsWindow(Some(other)).as_bool() {
+                let ex = GetWindowLongW(other, GWL_EXSTYLE) as u32;
+                if (ex & WS_EX_TOPMOST.0) != 0 {
+                    let _ = SetWindowPos(
+                        other,
+                        Some(HWND_TOPMOST),
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                    );
+                }
+            }
         }
     }
 
@@ -450,6 +568,29 @@ mod win {
             CMD_RESET_SIZE => {
                 data.scale = 1.0;
                 resize_pin_centered(owner, data);
+            }
+            CMD_BRING_FRONT => {
+                bring_pin_to_front(owner, data);
+            }
+            CMD_SEND_BACK => {
+                send_pin_to_back(owner, data);
+            }
+            CMD_TOGGLE_TOPMOST => {
+                data.always_on_top = !data.always_on_top;
+                let z = if data.always_on_top {
+                    HWND_TOPMOST
+                } else {
+                    HWND_NOTOPMOST
+                };
+                let _ = SetWindowPos(
+                    owner,
+                    Some(z),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                );
             }
             CMD_TOGGLE_BORDER => {
                 data.show_border = !data.show_border;
@@ -628,16 +769,21 @@ mod win {
                     let mem_bmp = CreateCompatibleBitmap(hdc, w, h);
                     let old_bmp = SelectObject(mem_dc, mem_bmp.into());
 
-                    let (opacity, show_border, click_through) =
+                    let (opacity, show_border, always_on_top, click_through) =
                         if IsWindow(Some(mdata.owner)).as_bool() {
                             let op = GetWindowLongPtrW(mdata.owner, GWLP_USERDATA) as *const PinWindowData;
                             if !op.is_null() {
-                                ((*op).opacity, (*op).show_border, (*op).click_through)
+                                (
+                                    (*op).opacity,
+                                    (*op).show_border,
+                                    (*op).always_on_top,
+                                    (*op).click_through,
+                                )
                             } else {
-                                (1.0, true, false)
+                                (1.0, true, true, false)
                             }
                         } else {
-                            (1.0, true, false)
+                            (1.0, true, true, false)
                         };
 
                     let s = mdata.scale;
@@ -812,11 +958,16 @@ mod win {
                                     let _ = SelectObject(mem_dc, op);
                                 }
 
+                                let is_toggle = matches!(
+                                    cmd,
+                                    CMD_TOGGLE_BORDER
+                                        | CMD_TOGGLE_CLICK_THROUGH
+                                        | CMD_TOGGLE_TOPMOST
+                                );
                                 let checked = (cmd == CMD_TOGGLE_BORDER && show_border)
-                                    || (cmd == CMD_TOGGLE_CLICK_THROUGH && click_through);
-                                let full_label = if cmd == CMD_TOGGLE_BORDER
-                                    || cmd == CMD_TOGGLE_CLICK_THROUGH
-                                {
+                                    || (cmd == CMD_TOGGLE_CLICK_THROUGH && click_through)
+                                    || (cmd == CMD_TOGGLE_TOPMOST && always_on_top);
+                                let full_label = if is_toggle {
                                     if checked {
                                         format!("✓  {}", label)
                                     } else {
@@ -992,6 +1143,17 @@ mod win {
         unsafe { IsWindow(Some(HWND(hwnd_raw as *mut _))).as_bool() }
     }
 
+    pub fn is_click_through(hwnd_raw: isize) -> bool {
+        unsafe {
+            let hwnd = HWND(hwnd_raw as *mut _);
+            if !IsWindow(Some(hwnd)).as_bool() {
+                return false;
+            }
+            let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+            (ex & WS_EX_TRANSPARENT.0) != 0
+        }
+    }
+
     pub fn set_visible(hwnd_raw: isize, visible: bool) {
         unsafe {
             let hwnd = HWND(hwnd_raw as *mut _);
@@ -1080,7 +1242,16 @@ mod win {
                 }
                 return LRESULT(HTCAPTION as isize);
             }
+            WM_MOUSEACTIVATE => {
+                // Clicking any visible part of a buried pin immediately raises it to the top of all pins.
+                if !ptr.is_null() {
+                    bring_pin_to_front(hwnd, &*ptr);
+                }
+            }
             WM_NCLBUTTONDOWN => {
+                if !ptr.is_null() {
+                    bring_pin_to_front(hwnd, &*ptr);
+                }
                 let hit = wparam.0 as u32;
                 let is_edge = matches!(
                     hit,
@@ -1173,9 +1344,14 @@ mod win {
 
                             data.scale = (new_w as f64 / ((data.orig_w.max(1) as f64) * dpi_ratio))
                                 .clamp(0.15, 4.0);
+                            let z_band = if data.always_on_top {
+                                HWND_TOPMOST
+                            } else {
+                                HWND_TOP
+                            };
                             let _ = SetWindowPos(
                                 hwnd,
-                                Some(HWND_TOPMOST),
+                                Some(z_band),
                                 new_x,
                                 new_y,
                                 new_w,
@@ -1342,15 +1518,65 @@ mod win {
                     );
 
                     if data.show_border || data.click_through {
-                        // Crisp 1px border (orchid purple normally, muted gray when click-through)
+                        // Crisp 1px border (orchid purple normally, warm amber-gray when click-through)
                         let border_color = if data.click_through {
-                            COLORREF(0x00888888)
+                            rgb(245, 158, 11)
                         } else {
                             COLORREF(0x00EA3393) // BGR for #9333EA
                         };
                         let brush = CreateSolidBrush(border_color);
                         let _ = FrameRect(hdc, &rect, brush);
                         let _ = DeleteObject(brush.into());
+                    }
+
+                    // Clear, unmistakable hint pill while click-through is active so the user always knows how to exit!
+                    if data.click_through && dst_w >= 110 && dst_h >= 34 {
+                        let s = (data.cur_dpi.max(96) as f64) / 96.0;
+                        let badge_w = sc(178.0, s).min(dst_w - sc(12.0, s));
+                        let badge_h = sc(22.0, s);
+                        let bx = sc(6.0, s);
+                        let by = sc(6.0, s);
+                        let pill_pen = CreatePen(PS_SOLID, 1, rgb(245, 158, 11));
+                        let pill_brush = CreateSolidBrush(rgb(24, 21, 36));
+                        let op = SelectObject(hdc, pill_pen.into());
+                        let ob = SelectObject(hdc, pill_brush.into());
+                        let r_pill = sc(10.0, s);
+                        let _ = RoundRect(hdc, bx, by, bx + badge_w, by + badge_h, r_pill, r_pill);
+                        let _ = SelectObject(hdc, ob);
+                        let _ = SelectObject(hdc, op);
+                        let _ = DeleteObject(pill_brush.into());
+                        let _ = DeleteObject(pill_pen.into());
+
+                        let face = to_wide("Microsoft YaHei UI");
+                        let bfont = CreateFontW(
+                            -sc(11.0, s),
+                            0,
+                            0,
+                            0,
+                            FW_MEDIUM.0 as i32,
+                            0,
+                            0,
+                            0,
+                            DEFAULT_CHARSET,
+                            OUT_DEFAULT_PRECIS,
+                            CLIP_DEFAULT_PRECIS,
+                            CLEARTYPE_QUALITY,
+                            (DEFAULT_PITCH.0 | FF_SWISS.0) as u32,
+                            PCWSTR(face.as_ptr()),
+                        );
+                        let of = SelectObject(hdc, bfont.into());
+                        SetBkMode(hdc, TRANSPARENT);
+                        SetTextColor(hdc, rgb(253, 224, 71));
+                        let mut brc = RECT {
+                            left: bx + sc(8.0, s),
+                            top: by,
+                            right: bx + badge_w - sc(6.0, s),
+                            bottom: by + badge_h,
+                        };
+                        let mut btxt = to_wide_no_nul("穿透中 · Ctrl+Shift+T 取消");
+                        DrawTextW(hdc, &mut btxt, &mut brc, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+                        let _ = SelectObject(hdc, of);
+                        let _ = DeleteObject(bfont.into());
                     }
                 }
                 let _ = EndPaint(hwnd, &ps);
@@ -1497,6 +1723,7 @@ mod win {
                 cur_dpi: spawn_dpi,
                 opacity: 1.0,
                 show_border: true,
+                always_on_top: true,
                 click_through,
                 all_hwnds,
                 active_menu: 0,

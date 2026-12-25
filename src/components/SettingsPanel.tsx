@@ -49,6 +49,8 @@ export function SettingsPanel({
   const [logs, setLogs] = useState<ErrorLogEntry[]>([]);
   const [snapStatus, setSnapStatus] = useState<LiteSnapStatus | null>(null);
   const [snapHistory, setSnapHistory] = useState<SnapHistoryEntry[]>([]);
+  const [previewId, setPreviewId] = useState<number | null>(null);
+  const [previewActualSize, setPreviewActualSize] = useState(false);
   const [translateCfg, setTranslateCfg] = useState<TranslateConfig>({
     provider: "baidu",
     baiduAppId: "",
@@ -82,6 +84,35 @@ export function SettingsPanel({
     if (tab === "search") onRefreshEverything();
     if (tab === "litesnap") loadSnapStatus();
   }, [tab, loadLogs, loadSnapStatus, onRefreshEverything]);
+
+  const previewIndex =
+    previewId !== null ? snapHistory.findIndex((item) => item.id === previewId) : -1;
+  const previewItem = previewIndex >= 0 ? snapHistory[previewIndex] : null;
+
+  useEffect(() => {
+    if (previewIndex < 0) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        setPreviewId(null);
+      } else if (e.key === "ArrowLeft" && snapHistory.length > 1) {
+        e.preventDefault();
+        e.stopPropagation();
+        const prevIdx = (previewIndex - 1 + snapHistory.length) % snapHistory.length;
+        setPreviewId(snapHistory[prevIdx].id);
+        setPreviewActualSize(false);
+      } else if (e.key === "ArrowRight" && snapHistory.length > 1) {
+        e.preventDefault();
+        e.stopPropagation();
+        const nextIdx = (previewIndex + 1) % snapHistory.length;
+        setPreviewId(snapHistory[nextIdx].id);
+        setPreviewActualSize(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [previewIndex, snapHistory]);
 
   const togglePlugin = (id: string) => {
     const disabled = new Set(settings.disabledPlugins);
@@ -691,14 +722,35 @@ export function SettingsPanel({
                       key={item.id}
                       className="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--bg)] flex flex-col"
                     >
-                      <div className="relative h-24 bg-black/25 flex items-center justify-center overflow-hidden">
+                      <div
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => {
+                          setPreviewId(item.id);
+                          setPreviewActualSize(false);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            setPreviewId(item.id);
+                            setPreviewActualSize(false);
+                          }
+                        }}
+                        title={
+                          settings.locale === "zh-CN"
+                            ? "点击查看大图预览"
+                            : "Click to preview full image"
+                        }
+                        className="group relative h-24 bg-black/25 flex items-center justify-center overflow-hidden cursor-zoom-in"
+                      >
                         {item.thumbnailDataUrl && (
                           <img
                             src={item.thumbnailDataUrl}
                             alt=""
-                            className="h-full w-full object-contain"
+                            className="h-full w-full object-contain transition-transform duration-150 group-hover:scale-[1.03]"
                           />
                         )}
+                        <span className="pointer-events-none absolute inset-0 bg-black/0 transition-colors group-hover:bg-black/15" />
                         <span className="absolute right-1 bottom-1 rounded bg-black/70 px-1 py-0.5 font-mono text-[10px] text-white">
                           {item.width}×{item.height}
                         </span>
@@ -891,6 +943,157 @@ export function SettingsPanel({
           </div>
         )}
       </main>
+
+      {/* Screenshot History Lightbox Preview */}
+      {previewItem && (
+        <div
+          onClick={() => setPreviewId(null)}
+          className="fixed inset-0 z-50 flex flex-col bg-black/82 backdrop-blur-xs"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex items-center justify-between gap-2 border-b border-white/10 bg-[#14111f]/95 px-4 py-2 text-xs text-white"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="font-mono text-[11px] text-purple-300">
+                {previewItem.width} × {previewItem.height}
+              </span>
+              <span className="text-[11px] text-white/55">
+                {previewIndex + 1} / {snapHistory.length}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setPreviewActualSize((v) => !v)}
+                className="rounded border border-white/15 bg-white/8 px-2 py-1 text-[11px] hover:bg-white/15 cursor-pointer"
+              >
+                {previewActualSize
+                  ? settings.locale === "zh-CN"
+                    ? "适应窗口"
+                    : "Fit"
+                  : settings.locale === "zh-CN"
+                    ? "100% 原图"
+                    : "100%"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const id = previewItem.id;
+                  setPreviewId(null);
+                  invoke("litesnap_open_history", { id }).catch(() => {});
+                }}
+                className="rounded bg-[var(--accent)] px-2.5 py-1 text-[11px] font-medium text-white hover:opacity-90 cursor-pointer"
+              >
+                {t.settings.litesnapHistoryEdit}
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  invoke("litesnap_copy_history", { id: previewItem.id })
+                    .then(() => onToast(t.toast.copied))
+                    .catch(() => {})
+                }
+                className="rounded border border-white/15 bg-white/8 px-2 py-1 text-[11px] hover:bg-white/15 cursor-pointer"
+              >
+                {t.settings.litesnapHistoryCopy}
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  invoke("litesnap_pin_history", { id: previewItem.id })
+                    .then(loadSnapStatus)
+                    .catch(() => {})
+                }
+                className="rounded border border-white/15 bg-white/8 px-2 py-1 text-[11px] hover:bg-white/15 cursor-pointer"
+              >
+                {t.settings.litesnapHistoryPin}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const id = previewItem.id;
+                  invoke("litesnap_delete_history", { id })
+                    .then(() => {
+                      setSnapHistory((prev) => {
+                        const next = prev.filter((x) => x.id !== id);
+                        if (next.length === 0) {
+                          setPreviewId(null);
+                        } else {
+                          const nextIdx = Math.min(previewIndex, next.length - 1);
+                          setPreviewId(next[nextIdx].id);
+                        }
+                        return next;
+                      });
+                    })
+                    .catch(() => {});
+                }}
+                className="rounded border border-rose-400/30 bg-rose-500/15 px-2 py-1 text-[11px] text-rose-300 hover:bg-rose-500/25 cursor-pointer"
+              >
+                ✕
+              </button>
+              <button
+                type="button"
+                onClick={() => setPreviewId(null)}
+                className="rounded border border-white/15 bg-white/8 px-2.5 py-1 text-[11px] hover:bg-white/15 cursor-pointer"
+              >
+                {settings.locale === "zh-CN" ? "关闭 (Esc)" : "Close (Esc)"}
+              </button>
+            </div>
+          </div>
+
+          <div
+            className={`relative flex-1 overflow-auto p-4 ${
+              previewActualSize ? "flex items-start justify-center" : "flex items-center justify-center"
+            }`}
+          >
+            {snapHistory.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    const prevIdx = (previewIndex - 1 + snapHistory.length) % snapHistory.length;
+                    setPreviewId(snapHistory[prevIdx].id);
+                    setPreviewActualSize(false);
+                  }}
+                  className="fixed left-3 top-1/2 -translate-y-1/2 z-10 flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-black/60 text-base text-white hover:bg-black/85 cursor-pointer"
+                >
+                  ‹
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    const nextIdx = (previewIndex + 1) % snapHistory.length;
+                    setPreviewId(snapHistory[nextIdx].id);
+                    setPreviewActualSize(false);
+                  }}
+                  className="fixed right-3 top-1/2 -translate-y-1/2 z-10 flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-black/60 text-base text-white hover:bg-black/85 cursor-pointer"
+                >
+                  ›
+                </button>
+              </>
+            )}
+
+            {previewItem.thumbnailDataUrl && (
+              <img
+                src={previewItem.thumbnailDataUrl}
+                alt=""
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setPreviewActualSize((v) => !v);
+                }}
+                className={
+                  previewActualSize
+                    ? "max-w-none rounded shadow-2xl cursor-zoom-out"
+                    : "max-h-full max-w-full rounded object-contain shadow-2xl cursor-zoom-in"
+                }
+              />
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
