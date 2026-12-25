@@ -176,14 +176,16 @@ mod win {
                     IsWindow, LoadCursorW, PostMessageW, PostQuitMessage, RegisterClassW,
                     SetForegroundWindow, SetLayeredWindowAttributes, SetWindowLongPtrW,
                     SetWindowLongW, SetWindowPos, ShowWindow, TranslateMessage, CS_DBLCLKS,
-                    CS_HREDRAW, CS_VREDRAW, GWLP_USERDATA, GWL_EXSTYLE, HTCAPTION, HWND_TOPMOST,
-                    IDC_ARROW, LWA_ALPHA, MSG, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-                    SWP_NOZORDER, SW_HIDE, SW_SHOWNOACTIVATE, WA_INACTIVE, WM_ACTIVATE, WM_CLOSE,
-                    WM_CONTEXTMENU, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND, WM_EXITSIZEMOVE,
-                    WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP,
-                    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCRBUTTONUP,
-                    WM_PAINT, WM_RBUTTONUP, WM_SIZE, WNDCLASSW, WS_EX_LAYERED, WS_EX_TOOLWINDOW,
-                    WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP, WS_VISIBLE,
+                    CS_HREDRAW, CS_VREDRAW, GWLP_USERDATA, GWL_EXSTYLE, HTBOTTOM, HTBOTTOMLEFT,
+                    HTBOTTOMRIGHT, HTCAPTION, HTLEFT, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT,
+                    HWND_TOPMOST, IDC_ARROW, LWA_ALPHA, MSG, SWP_NOACTIVATE, SWP_NOMOVE,
+                    SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_SHOWNOACTIVATE, WA_INACTIVE, WM_ACTIVATE,
+                    WM_CAPTURECHANGED, WM_CLOSE, WM_CONTEXTMENU, WM_DESTROY, WM_DPICHANGED,
+                    WM_ERASEBKGND, WM_EXITSIZEMOVE, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
+                    WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCHITTEST, WM_NCLBUTTONDBLCLK,
+                    WM_NCLBUTTONDOWN, WM_NCRBUTTONUP, WM_PAINT, WM_RBUTTONUP, WM_SIZE, WNDCLASSW,
+                    WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+                    WS_VISIBLE,
                 },
             },
         },
@@ -207,6 +209,13 @@ mod win {
     const CMD_CLOSE: u32 = 1006;
     const CMD_CLOSE_ALL: u32 = 1007;
 
+    #[derive(Clone, Copy)]
+    struct ResizeDrag {
+        edge: u32,
+        start_pt: POINT,
+        start_rect: RECT,
+    }
+
     struct PinWindowData {
         bgra: Vec<u8>,
         rgba: Vec<u8>,
@@ -220,6 +229,7 @@ mod win {
         click_through: bool,
         all_hwnds: Arc<Mutex<Vec<isize>>>,
         active_menu: isize,
+        resize_drag: Option<ResizeDrag>,
     }
 
     #[derive(Clone, Copy)]
@@ -1038,8 +1048,157 @@ mod win {
 
         match msg {
             WM_NCHITTEST => {
-                // Returning HTCAPTION allows native smooth left-drag without DPI resize drift.
+                // Return 8-direction resize hit zones along the 8px border (native resize cursors!)
+                // and HTCAPTION in the interior for smooth dragging.
+                if !ptr.is_null() {
+                    let data = &*ptr;
+                    let mut rc = RECT::default();
+                    if GetWindowRect(hwnd, &mut rc).is_ok() {
+                        let px = (lparam.0 & 0xFFFF) as i16 as i32;
+                        let py = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
+                        let w = (rc.right - rc.left).max(1);
+                        let h = (rc.bottom - rc.top).max(1);
+                        let base_m = (8.0 * (data.cur_dpi.max(96) as f64 / 96.0)).round() as i32;
+                        let m = base_m.clamp(6, (w / 4).min(h / 4).max(4));
+                        let on_l = px < rc.left + m;
+                        let on_r = px >= rc.right - m;
+                        let on_t = py < rc.top + m;
+                        let on_b = py >= rc.bottom - m;
+                        let hit = match (on_l, on_r, on_t, on_b) {
+                            (true, _, true, _) => HTTOPLEFT,
+                            (_, true, true, _) => HTTOPRIGHT,
+                            (true, _, _, true) => HTBOTTOMLEFT,
+                            (_, true, _, true) => HTBOTTOMRIGHT,
+                            (true, _, _, _) => HTLEFT,
+                            (_, true, _, _) => HTRIGHT,
+                            (_, _, true, _) => HTTOP,
+                            (_, _, _, true) => HTBOTTOM,
+                            _ => HTCAPTION,
+                        };
+                        return LRESULT(hit as isize);
+                    }
+                }
                 return LRESULT(HTCAPTION as isize);
+            }
+            WM_NCLBUTTONDOWN => {
+                let hit = wparam.0 as u32;
+                let is_edge = matches!(
+                    hit,
+                    HTLEFT
+                        | HTRIGHT
+                        | HTTOP
+                        | HTBOTTOM
+                        | HTTOPLEFT
+                        | HTTOPRIGHT
+                        | HTBOTTOMLEFT
+                        | HTBOTTOMRIGHT
+                );
+                if is_edge && !ptr.is_null() {
+                    let data = &mut *ptr;
+                    let mut start_pt = POINT::default();
+                    let _ = GetCursorPos(&mut start_pt);
+                    let mut start_rect = RECT::default();
+                    if GetWindowRect(hwnd, &mut start_rect).is_ok() {
+                        data.resize_drag = Some(ResizeDrag {
+                            edge: hit,
+                            start_pt,
+                            start_rect,
+                        });
+                        let _ = SetCapture(hwnd);
+                        return LRESULT(0);
+                    }
+                }
+            }
+            WM_MOUSEMOVE => {
+                if !ptr.is_null() {
+                    let data = &mut *ptr;
+                    if let Some(drag) = data.resize_drag {
+                        let mut cur = POINT::default();
+                        if GetCursorPos(&mut cur).is_ok() {
+                            let dx = cur.x - drag.start_pt.x;
+                            let dy = cur.y - drag.start_pt.y;
+                            let start_w = (drag.start_rect.right - drag.start_rect.left).max(1) as f64;
+                            let start_h = (drag.start_rect.bottom - drag.start_rect.top).max(1) as f64;
+                            let aspect = (data.orig_w.max(1) as f64) / (data.orig_h.max(1) as f64);
+                            let dpi_ratio = (data.cur_dpi as f64) / (data.init_dpi.max(96) as f64);
+                            let min_w = (48.0f64).max((data.orig_w as f64) * 0.15 * dpi_ratio);
+                            let max_w = ((data.orig_w as f64) * 4.0 * dpi_ratio).max(min_w + 1.0);
+
+                            let mut target_w = match drag.edge {
+                                HTRIGHT => start_w + dx as f64,
+                                HTLEFT => start_w - dx as f64,
+                                HTBOTTOM => (start_h + dy as f64) * aspect,
+                                HTTOP => (start_h - dy as f64) * aspect,
+                                HTBOTTOMRIGHT => {
+                                    let w_x = start_w + dx as f64;
+                                    let w_y = (start_h + dy as f64) * aspect;
+                                    if (w_x - start_w).abs() >= (w_y - start_w).abs() { w_x } else { w_y }
+                                }
+                                HTBOTTOMLEFT => {
+                                    let w_x = start_w - dx as f64;
+                                    let w_y = (start_h + dy as f64) * aspect;
+                                    if (w_x - start_w).abs() >= (w_y - start_w).abs() { w_x } else { w_y }
+                                }
+                                HTTOPRIGHT => {
+                                    let w_x = start_w + dx as f64;
+                                    let w_y = (start_h - dy as f64) * aspect;
+                                    if (w_x - start_w).abs() >= (w_y - start_w).abs() { w_x } else { w_y }
+                                }
+                                HTTOPLEFT => {
+                                    let w_x = start_w - dx as f64;
+                                    let w_y = (start_h - dy as f64) * aspect;
+                                    if (w_x - start_w).abs() >= (w_y - start_w).abs() { w_x } else { w_y }
+                                }
+                                _ => start_w,
+                            };
+
+                            target_w = target_w.clamp(min_w, max_w);
+                            let new_w = target_w.round().max(48.0) as i32;
+                            let new_h = (target_w / aspect).round().max(48.0) as i32;
+
+                            let new_x = match drag.edge {
+                                HTLEFT | HTTOPLEFT | HTBOTTOMLEFT => drag.start_rect.right - new_w,
+                                HTTOP | HTBOTTOM => {
+                                    drag.start_rect.left + ((start_w.round() as i32 - new_w) / 2)
+                                }
+                                _ => drag.start_rect.left,
+                            };
+                            let new_y = match drag.edge {
+                                HTTOP | HTTOPLEFT | HTTOPRIGHT => drag.start_rect.bottom - new_h,
+                                HTLEFT | HTRIGHT => {
+                                    drag.start_rect.top + ((start_h.round() as i32 - new_h) / 2)
+                                }
+                                _ => drag.start_rect.top,
+                            };
+
+                            data.scale = (new_w as f64 / ((data.orig_w.max(1) as f64) * dpi_ratio))
+                                .clamp(0.15, 4.0);
+                            let _ = SetWindowPos(
+                                hwnd,
+                                Some(HWND_TOPMOST),
+                                new_x,
+                                new_y,
+                                new_w,
+                                new_h,
+                                SWP_NOACTIVATE,
+                            );
+                            let _ = InvalidateRect(Some(hwnd), None, false);
+                        }
+                        return LRESULT(0);
+                    }
+                }
+            }
+            WM_LBUTTONUP | WM_CAPTURECHANGED => {
+                if !ptr.is_null() {
+                    let data = &mut *ptr;
+                    if data.resize_drag.take().is_some() {
+                        if msg == WM_LBUTTONUP {
+                            let _ = ReleaseCapture();
+                        }
+                        let _ = InvalidateRect(Some(hwnd), None, false);
+                        return LRESULT(0);
+                    }
+                }
             }
             WM_LBUTTONDBLCLK | WM_NCLBUTTONDBLCLK => {
                 // Double-click copies the pinned image to clipboard (consistent with original LiteSnap).
@@ -1341,6 +1500,7 @@ mod win {
                 click_through,
                 all_hwnds,
                 active_menu: 0,
+                resize_drag: None,
             });
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, Box::into_raw(data) as isize);
 
