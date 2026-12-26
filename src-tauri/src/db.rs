@@ -170,6 +170,16 @@ impl Database {
                 is_open INTEGER NOT NULL DEFAULT 1,
                 updated_at INTEGER NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS dict_bookmarks (
+                word TEXT PRIMARY KEY,
+                phonetic TEXT NOT NULL DEFAULT '',
+                translation TEXT NOT NULL DEFAULT '',
+                note TEXT NOT NULL DEFAULT '',
+                favorite INTEGER NOT NULL DEFAULT 0,
+                updated_at INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_dict_bookmarks_updated
+                ON dict_bookmarks(favorite DESC, updated_at DESC);
             ",
         )?;
         crate::litesnap::history::ensure_history_schema(&conn)?;
@@ -894,5 +904,123 @@ impl Database {
             is_open: row.get::<_, i64>(14)? != 0,
             updated_at: row.get(15)?,
         })
+    }
+
+    // ==================== Dictionary History & Vocabulary Bookmarks ====================
+
+    pub fn dict_list_bookmarks(&self, limit: usize) -> Vec<crate::dictionary::DictBookmarkRecord> {
+        let Ok(conn) = self.conn.lock() else {
+            return Vec::new();
+        };
+        let Ok(mut stmt) = conn.prepare(
+            "SELECT word, phonetic, translation, note, favorite, updated_at
+             FROM dict_bookmarks
+             ORDER BY updated_at DESC
+             LIMIT ?1",
+        ) else {
+            return Vec::new();
+        };
+        stmt.query_map(params![limit.clamp(1, 500) as i64], |r| {
+            Ok(crate::dictionary::DictBookmarkRecord {
+                word: r.get(0)?,
+                phonetic: r.get(1)?,
+                translation: r.get(2)?,
+                note: r.get(3)?,
+                favorite: r.get::<_, i64>(4)? != 0,
+                updated_at: r.get(5)?,
+            })
+        })
+        .ok()
+        .map(|rows| rows.filter_map(Result::ok).collect())
+        .unwrap_or_default()
+    }
+
+    pub fn dict_record_history(&self, word: &str, phonetic: &str, translation: &str) {
+        let clean = word.trim();
+        if clean.is_empty() {
+            return;
+        }
+        let Ok(conn) = self.conn.lock() else {
+            return;
+        };
+        let preview = translation
+            .replace("\\n", " ")
+            .replace('\n', " ")
+            .chars()
+            .take(120)
+            .collect::<String>();
+        let _ = conn.execute(
+            "INSERT INTO dict_bookmarks (word, phonetic, translation, note, favorite, updated_at)
+             VALUES (?1, ?2, ?3, '', 0, ?4)
+             ON CONFLICT(word) DO UPDATE SET
+               phonetic = CASE WHEN excluded.phonetic != '' THEN excluded.phonetic ELSE dict_bookmarks.phonetic END,
+               translation = CASE WHEN excluded.translation != '' THEN excluded.translation ELSE dict_bookmarks.translation END,
+               updated_at = excluded.updated_at",
+            params![clean, phonetic, preview, now_unix_secs()],
+        );
+        // Prune non-favorite history entries beyond 60
+        let _ = conn.execute(
+            "DELETE FROM dict_bookmarks
+             WHERE favorite = 0 AND word NOT IN (
+               SELECT word FROM dict_bookmarks WHERE favorite = 0 ORDER BY updated_at DESC LIMIT 60
+             )",
+            [],
+        );
+    }
+
+    pub fn dict_toggle_favorite(&self, word: &str, phonetic: &str, translation: &str) -> bool {
+        let clean = word.trim();
+        if clean.is_empty() {
+            return false;
+        }
+        let Ok(conn) = self.conn.lock() else {
+            return false;
+        };
+        let existing: Option<i64> = conn
+            .query_row(
+                "SELECT favorite FROM dict_bookmarks WHERE word = ?1",
+                params![clean],
+                |r| r.get(0),
+            )
+            .optional()
+            .ok()
+            .flatten();
+        let next = existing.map(|v| v == 0).unwrap_or(true);
+        let preview = translation
+            .replace("\\n", " ")
+            .replace('\n', " ")
+            .chars()
+            .take(120)
+            .collect::<String>();
+        let _ = conn.execute(
+            "INSERT INTO dict_bookmarks (word, phonetic, translation, note, favorite, updated_at)
+             VALUES (?1, ?2, ?3, '', ?4, ?5)
+             ON CONFLICT(word) DO UPDATE SET
+               favorite = excluded.favorite,
+               phonetic = CASE WHEN excluded.phonetic != '' THEN excluded.phonetic ELSE dict_bookmarks.phonetic END,
+               translation = CASE WHEN excluded.translation != '' THEN excluded.translation ELSE dict_bookmarks.translation END,
+               updated_at = excluded.updated_at",
+            params![clean, phonetic, preview, if next { 1 } else { 0 }, now_unix_secs()],
+        );
+        next
+    }
+
+    pub fn dict_set_note(&self, word: &str, note: &str) {
+        let clean = word.trim();
+        if clean.is_empty() {
+            return;
+        }
+        if let Ok(conn) = self.conn.lock() {
+            let _ = conn.execute(
+                "UPDATE dict_bookmarks SET note = ?2, updated_at = ?3 WHERE word = ?1",
+                params![clean, note, now_unix_secs()],
+            );
+        }
+    }
+
+    pub fn dict_remove_bookmark(&self, word: &str) {
+        if let Ok(conn) = self.conn.lock() {
+            let _ = conn.execute("DELETE FROM dict_bookmarks WHERE word = ?1", params![word.trim()]);
+        }
     }
 }

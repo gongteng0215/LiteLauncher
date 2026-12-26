@@ -1,6 +1,6 @@
 [package]
 name = "litelauncher-air"
-version = "2.0.0-alpha.13"
+version = "2.0.0-alpha.14"
 description = "LiteLauncher Air lightweight Windows desktop launcher"
 authors = ["LiteLauncher"]
 edition = "2021"

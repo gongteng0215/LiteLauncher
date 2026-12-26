@@ -51,6 +51,7 @@ export interface ShellState {
   shortcut: string | null;
   captureShortcut: string | null;
   pinShortcut: string | null;
+  selectionShortcut: string | null;
   totalIndexed: number;
   indexing: boolean;
   everythingRunning: boolean;
@@ -108,6 +109,8 @@ export interface ExecuteResponse {
   hide: boolean;
   openSettings: boolean;
   openMarketplace: boolean;
+  openDictionary: boolean;
+  openDictionaryQuery: string | null;
   openPluginId: string | null;
   messageKey: string | null;
   messageDetail: string | null;

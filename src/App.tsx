@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActionPanel, buildActionsForItem } from "./components/ActionPanel";
+import { DictionaryPanel } from "./components/DictionaryPanel";
 import { PluginMarketplace } from "./components/PluginMarketplace";
 import { PluginRunner } from "./components/PluginRunner";
 import { SettingsPanel } from "./components/SettingsPanel";
@@ -62,7 +63,9 @@ function ItemIcon({
   const glyph =
     item.providerId === "calculator"
       ? "="
-      : (item.title.trim()[0] ?? "?").toUpperCase();
+      : item.providerId === "dictionary"
+        ? "Aa"
+        : (item.title.trim()[0] ?? "?").toUpperCase();
   return (
     <div
       className={`flex ${boxCls} shrink-0 items-center justify-center border ${
@@ -85,6 +88,7 @@ export default function App() {
   }));
   const [shortcut, setShortcut] = useState<string | null>("Alt+Space");
   const [captureShortcut, setCaptureShortcut] = useState<string | null>(null);
+  const [selectionShortcut, setSelectionShortcut] = useState<string | null>("F4");
   const [everythingRunning, setEverythingRunning] = useState(false);
   const [isDebugBuild, setIsDebugBuild] = useState(false);
   const [query, setQuery] = useState("");
@@ -105,6 +109,8 @@ export default function App() {
   const [recentExpanded, setRecentExpanded] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [marketplaceOpen, setMarketplaceOpen] = useState(false);
+  const [dictionaryOpen, setDictionaryOpen] = useState(false);
+  const [dictionaryInitialQuery, setDictionaryInitialQuery] = useState("");
   const [activePluginId, setActivePluginId] = useState<string | null>(null);
   const [activePluginNoteId, setActivePluginNoteId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -179,6 +185,7 @@ export default function App() {
         setSettings(state.settings);
         setShortcut(state.shortcut);
         setCaptureShortcut(state.captureShortcut);
+        setSelectionShortcut(state.selectionShortcut);
         setEverythingRunning(state.everythingRunning);
         setIsDebugBuild(state.isDebugBuild);
         setHome((prev) => ({
@@ -200,6 +207,8 @@ export default function App() {
         setActionsOpen(false);
         setSettingsOpen(false);
         setMarketplaceOpen(false);
+        setDictionaryOpen(false);
+        setDictionaryInitialQuery("");
         setActivePluginId(null);
         setActivePluginNoteId(null);
         setPinnedExpanded(false);
@@ -215,10 +224,19 @@ export default function App() {
         if (event.payload?.pluginId) {
           setSettingsOpen(false);
           setMarketplaceOpen(false);
+          setDictionaryOpen(false);
           setActionsOpen(false);
           setActivePluginNoteId(event.payload.noteId || null);
           setActivePluginId(event.payload.pluginId);
         }
+      }),
+      listen<{ query?: string }>("launcher:open-dictionary", (event) => {
+        setSettingsOpen(false);
+        setMarketplaceOpen(false);
+        setActivePluginId(null);
+        setActionsOpen(false);
+        setDictionaryInitialQuery(event.payload?.query || "");
+        setDictionaryOpen(true);
       }),
       listen<string>("locale:changed", (event) => {
         setSettings((prev) => ({ ...prev, locale: normalizeLocale(event.payload) }));
@@ -248,8 +266,10 @@ export default function App() {
     };
   }, [refreshHome, refreshEverything]);
 
-  // Expand launcher window cleanly when viewing a plugin panel, marketplace, or settings.
-  const isExpandedView = Boolean(activePluginId || marketplaceOpen || settingsOpen);
+  // Expand launcher window cleanly when viewing a plugin panel, marketplace, dictionary, or settings.
+  const isExpandedView = Boolean(
+    activePluginId || marketplaceOpen || settingsOpen || dictionaryOpen
+  );
   useEffect(() => {
     invoke("set_window_expanded", { expanded: isExpandedView }).catch(() => {});
   }, [isExpandedView]);
@@ -316,6 +336,8 @@ export default function App() {
     setActionsOpen(false);
     setSettingsOpen(false);
     setMarketplaceOpen(false);
+    setDictionaryOpen(false);
+    setDictionaryInitialQuery("");
     setActivePluginId(null);
     invoke("hide_window").catch(() => {});
   }, []);
@@ -373,6 +395,14 @@ export default function App() {
             setMarketplaceOpen(true);
             return;
           }
+          if (res.openDictionary) {
+            setSettingsOpen(false);
+            setMarketplaceOpen(false);
+            setActivePluginId(null);
+            setDictionaryInitialQuery(res.openDictionaryQuery ?? "");
+            setDictionaryOpen(true);
+            return;
+          }
           if (res.openPluginId) {
             setMarketplaceOpen(false);
             setActivePluginId(res.openPluginId);
@@ -410,11 +440,14 @@ export default function App() {
       return;
     }
 
-    if (settingsOpen || marketplaceOpen || activePluginId) {
+    if (settingsOpen || marketplaceOpen || activePluginId || dictionaryOpen) {
       if (e.key === "Escape") {
         e.preventDefault();
         if (activePluginId) {
           setActivePluginId(null);
+        } else if (dictionaryOpen) {
+          setDictionaryOpen(false);
+          setDictionaryInitialQuery("");
         } else if (marketplaceOpen) {
           setMarketplaceOpen(false);
         } else {
@@ -492,6 +525,29 @@ export default function App() {
           onClose={() => {
             setActivePluginId(null);
             setActivePluginNoteId(null);
+            requestAnimationFrame(() => inputRef.current?.focus());
+          }}
+        />
+        {toast && (
+          <div className="pointer-events-none fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-lg bg-[var(--fg)] px-3 py-1.5 text-xs font-medium text-[var(--bg)] shadow-lg">
+            {toast}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (dictionaryOpen) {
+    return (
+      <div className="h-full border border-[var(--border)]" onKeyDown={handleKeyDown}>
+        <DictionaryPanel
+          locale={locale}
+          initialQuery={dictionaryInitialQuery}
+          selectionShortcut={selectionShortcut}
+          onToast={showToast}
+          onClose={() => {
+            setDictionaryOpen(false);
+            setDictionaryInitialQuery("");
             requestAnimationFrame(() => inputRef.current?.focus());
           }}
         />
@@ -727,6 +783,22 @@ export default function App() {
         )}
 
         <div data-tauri-drag-region className="h-5 w-1.5 shrink-0" />
+
+        <button
+          type="button"
+          onClick={() => {
+            setDictionaryInitialQuery(query.trim());
+            setDictionaryOpen(true);
+          }}
+          title={t.header.openDictionary}
+          aria-label={t.header.openDictionary}
+          className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--fg-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--fg)] cursor-pointer"
+        >
+          <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
+            <path d="M9 10h6M12 7v6" />
+          </svg>
+        </button>
 
         <button
           type="button"

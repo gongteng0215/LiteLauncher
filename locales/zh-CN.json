@@ -15,6 +15,7 @@
   },
   "header": {
     "switchLanguage": "切换语言",
+    "openDictionary": "离线英汉词典 (F4 划词)",
     "startCapture": "截图 (LiteSnap)",
     "openMarketplace": "插件市场",
     "openSettings": "设置 (Ctrl+,)",

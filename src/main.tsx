@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
+import SelectionPopupApp from "./dictionary/SelectionPopupApp";
 import LongControlsApp from "./litesnap/LongControlsApp";
 import OverlayApp from "./litesnap/OverlayApp";
 import PluginWidgetApp from "./plugins/PluginWidgetApp";
@@ -15,6 +16,8 @@ createRoot(document.getElementById("root")!).render(
       <OverlayApp />
     ) : hash === "#/litesnap-long-controls" ? (
       <LongControlsApp />
+    ) : hash === "#/selection-popup" ? (
+      <SelectionPopupApp />
     ) : hash === "#/reminder-alert" ? (
       <ReminderAlertApp />
     ) : hash.startsWith("#/plugin-widget") ? (
