@@ -13,6 +13,7 @@ const LAUNCHER_FALLBACKS: &[&str] = &[
 
 const CAPTURE_FALLBACKS: &[&str] = &["F1", "Ctrl+Shift+A", "Alt+A"];
 const PIN_FALLBACKS: &[&str] = &["F3", "Ctrl+Shift+P", "Shift+F3"];
+const SELECTION_FALLBACKS: &[&str] = &["F4", "Ctrl+Alt+D"];
 const CLICK_THROUGH_FALLBACKS: &[&str] = &["Ctrl+Shift+T"];
 
 #[derive(Debug, Clone, Default)]
@@ -20,6 +21,7 @@ pub struct RegisteredShortcuts {
     pub launcher: Option<String>,
     pub capture: Option<String>,
     pub pin: Option<String>,
+    pub selection: Option<String>,
 }
 
 fn register_first<F>(app: &AppHandle, candidates: &[String], handler: F) -> Option<String>
@@ -81,9 +83,19 @@ pub fn register_all_shortcuts(app: &AppHandle) -> RegisteredShortcuts {
         snap.pins.toggle_click_through();
     });
 
+    let selection_candidates: Vec<String> =
+        SELECTION_FALLBACKS.iter().map(|s| s.to_string()).collect();
+    let selection = register_first(app, &selection_candidates, |app_handle| {
+        let handle = app_handle.clone();
+        std::thread::spawn(move || {
+            crate::trigger_selection_from_shortcut(&handle);
+        });
+    });
+
     RegisteredShortcuts {
         launcher,
         capture,
         pin,
+        selection,
     }
 }

@@ -12,6 +12,8 @@ impl CommandProvider for SystemCommandsProvider {
 
     fn catalog_items(&self, locale: Locale) -> Vec<LaunchItem> {
         let (
+            dict_t,
+            dict_s,
             market_t,
             market_s,
             settings_t,
@@ -24,6 +26,8 @@ impl CommandProvider for SystemCommandsProvider {
             quit_s,
         ) = match locale {
             Locale::ZhCn => (
+                "离线英汉词典",
+                "ECDICT 音标 / 美英真人发音 / 词形还原 / 汉英反查 / 生词本（支持 F4 划词）",
                 "插件市场",
                 "从 GitHub 浏览、安装、管理或导入本地插件",
                 "打开设置中心",
@@ -36,6 +40,8 @@ impl CommandProvider for SystemCommandsProvider {
                 "完全关闭启动器与后台托盘",
             ),
             Locale::EnUs => (
+                "Offline Dictionary",
+                "ECDICT phonetics, US/UK pronunciation, lemmatization, Chinese reverse lookup & wordbook (F4)",
                 "Plugin Marketplace",
                 "Browse, install, manage GitHub plugins or load local folders",
                 "Open Settings",
@@ -50,6 +56,19 @@ impl CommandProvider for SystemCommandsProvider {
         };
 
         vec![
+            LaunchItem {
+                id: "cmd:dictionary".to_string(),
+                title: dict_t.to_string(),
+                subtitle: dict_s.to_string(),
+                target: "command:system:dictionary".to_string(),
+                item_type: ItemType::Command,
+                keywords: "dictionary dict ecdict word translate 词典 字典 查词 翻译 英语 单词 cd zd fy".to_string(),
+                pinned: false,
+                provider_id: self.id().to_string(),
+                score: 0,
+                copy_value: None,
+                icon_path: None,
+            },
             LaunchItem {
                 id: "cmd:marketplace".to_string(),
                 title: market_t.to_string(),

@@ -1,6 +1,7 @@
 mod autostart;
 mod catalog;
 mod db;
+mod dictionary;
 mod everything;
 mod executor;
 mod file_picker;
@@ -11,6 +12,7 @@ mod plugins;
 mod providers;
 mod reminders;
 mod search;
+mod selection;
 mod settings;
 mod shortcut;
 mod system_tools;
@@ -33,6 +35,7 @@ use std::{
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use catalog::IndexedEntry;
 use db::{Database, PluginReminderRecord, PluginWidgetRecord};
+use dictionary::{DictBookmarkRecord, DictionaryEngine, DictionaryEntry, DictionaryLookupResult, DictionaryStatus};
 use i18n::Locale;
 use icons::IconCache;
 use litesnap::{
@@ -45,6 +48,7 @@ use litesnap::{
 use plugins::{InstalledPluginInfo, MarketplaceResponse, PluginBundle, PluginManager};
 use providers::ProviderRegistry;
 use search::SearchScope;
+use selection::{SelectionPopupPayload, SelectionState};
 use serde::Serialize;
 use settings::AppSettings;
 use shortcut::RegisteredShortcuts;
@@ -58,6 +62,7 @@ use window::WindowState;
 
 struct AppState {
     db: Arc<Database>,
+    dictionary: Arc<DictionaryEngine>,
     providers: Arc<ProviderRegistry>,
     plugins: Arc<PluginManager>,
     catalog: Arc<RwLock<Vec<IndexedEntry>>>,
@@ -94,6 +99,7 @@ struct ShellState {
     shortcut: Option<String>,
     capture_shortcut: Option<String>,
     pin_shortcut: Option<String>,
+    selection_shortcut: Option<String>,
     total_indexed: usize,
     indexing: bool,
     everything_running: bool,
@@ -159,6 +165,7 @@ fn get_shell_state(state: State<'_, AppState>) -> ShellState {
         shortcut: shortcuts.launcher,
         capture_shortcut: shortcuts.capture,
         pin_shortcut: shortcuts.pin,
+        selection_shortcut: shortcuts.selection,
         total_indexed,
         indexing,
         everything_running: everything::is_running(),
@@ -321,6 +328,7 @@ async fn search_items(
     state.latest_search_id.store(request_id, Ordering::Relaxed);
     let locale = state.current_locale();
     let db = Arc::clone(&state.db);
+    let dictionary = Arc::clone(&state.dictionary);
     let providers = Arc::clone(&state.providers);
     let plugins = Arc::clone(&state.plugins);
     let catalog = Arc::clone(&state.catalog);
@@ -360,6 +368,90 @@ async fn search_items(
         }
 
         let mut dynamic_items = providers.query_items(&query, locale, &disabled);
+
+        // Instant offline ECDICT dictionary preview in launcher search (`dict <word>`, `fy <word>`, or plain English word >= 2 chars).
+        if scope == SearchScope::All && !sub_query.is_empty() {
+            let trimmed = sub_query.trim();
+            let lower = trimmed.to_lowercase();
+            let explicit_dict = lower
+                .strip_prefix("dict ")
+                .or_else(|| lower.strip_prefix("cd "))
+                .or_else(|| lower.strip_prefix("fy "))
+                .or_else(|| lower.strip_prefix("查词 "))
+                .map(|rest| trimmed[trimmed.len() - rest.len()..].trim());
+
+            if let Some(q_word) = explicit_dict {
+                if !q_word.is_empty() {
+                    let res = dictionary.lookup(q_word);
+                    if let Some(entry) = res.entry {
+                        let first_line = entry
+                            .translation
+                            .replace("\\n", " · ")
+                            .replace('\n', " · ");
+                        let title = if entry.phonetic.is_empty() {
+                            format!("📖 {}", entry.word)
+                        } else {
+                            format!("📖 {}  /{}/", entry.word, entry.phonetic)
+                        };
+                        dynamic_items.push(LaunchItem {
+                            id: format!("dict:{}", entry.word.to_lowercase()),
+                            title,
+                            subtitle: first_line.clone(),
+                            target: format!("command:dictionary:open:{}", entry.word),
+                            item_type: ItemType::Command,
+                            keywords: String::new(),
+                            pinned: false,
+                            provider_id: "dictionary".to_string(),
+                            score: 1200,
+                            copy_value: Some(first_line),
+                            icon_path: None,
+                        });
+                    } else {
+                        dynamic_items.push(LaunchItem {
+                            id: format!("dict-open:{}", q_word.to_lowercase()),
+                            title: format!("📖 在词典中查询「{}」", q_word),
+                            subtitle: "打开离线英汉词典面板".to_string(),
+                            target: format!("command:dictionary:open:{}", q_word),
+                            item_type: ItemType::Command,
+                            keywords: String::new(),
+                            pinned: false,
+                            provider_id: "dictionary".to_string(),
+                            score: 1150,
+                            copy_value: None,
+                            icon_path: None,
+                        });
+                    }
+                }
+            } else if trimmed.len() >= 2
+                && dictionary::is_english_word_or_phrase(trimmed)
+                && !trimmed.contains(' ')
+            {
+                if let Some(entry) = dictionary.quick_lookup(trimmed) {
+                    let first_line = entry
+                        .translation
+                        .replace("\\n", " · ")
+                        .replace('\n', " · ");
+                    let title = if entry.phonetic.is_empty() {
+                        format!("📖 {}", entry.word)
+                    } else {
+                        format!("📖 {}  /{}/", entry.word, entry.phonetic)
+                    };
+                    dynamic_items.push(LaunchItem {
+                        id: format!("dict:{}", entry.word.to_lowercase()),
+                        title,
+                        subtitle: first_line.clone(),
+                        target: format!("command:dictionary:open:{}", entry.word),
+                        item_type: ItemType::Command,
+                        keywords: String::new(),
+                        pinned: false,
+                        provider_id: "dictionary".to_string(),
+                        score: 540,
+                        copy_value: Some(first_line),
+                        icon_path: None,
+                    });
+                }
+            }
+        }
 
         let should_query_ev = app_settings.enable_everything
             && ((scope == SearchScope::File && !sub_query.is_empty())
@@ -537,6 +629,8 @@ async fn pick_and_pin_custom(
             hide: false,
             open_settings: false,
             open_marketplace: false,
+            open_dictionary: false,
+            open_dictionary_query: None,
             open_plugin_id: None,
             message_key: None,
             message_detail: None,
@@ -785,6 +879,7 @@ async fn litesnap_ocr(
 struct OcrTranslateResult {
     ocr: OcrResult,
     translate: TranslateResult,
+    dictionary_entry: Option<DictionaryEntry>,
 }
 
 #[tauri::command]
@@ -794,21 +889,47 @@ async fn litesnap_ocr_translate(
 ) -> Result<OcrTranslateResult, String> {
     let bytes = decode_data_url_png(&png_base64)?;
     let db = Arc::clone(&state.db);
+    let dict = Arc::clone(&state.dictionary);
     let default_to_zh = state.current_locale() == Locale::ZhCn;
     tauri::async_runtime::spawn_blocking(move || {
         let ocr = litesnap::ocr::recognize_png(&bytes, None).map_err(|e| {
             db.log_error("litesnap-translate", "OCR failed", Some(&e));
             e
         })?;
-        if ocr.text.trim().is_empty() {
+        let cleaned = ocr.text.trim();
+        if cleaned.is_empty() {
             return Err("未识别到可翻译的文字".to_string());
         }
+        // Smart route: single English word / short phrase / short Chinese term hits offline ECDICT first (zero API required!).
+        if let Some(entry) = dict.quick_lookup(cleaned) {
+            db.dict_record_history(&entry.word, &entry.phonetic, &entry.translation);
+            let translated_text = entry.translation.replace("\\n", "\n");
+            let tr = TranslateResult {
+                source_text: cleaned.to_string(),
+                translated_text,
+                provider: "ecdict".to_string(),
+                target_lang: if dictionary::is_chinese_lookup(cleaned) {
+                    "en".to_string()
+                } else {
+                    "zh".to_string()
+                },
+            };
+            return Ok(OcrTranslateResult {
+                ocr,
+                translate: tr,
+                dictionary_entry: Some(entry),
+            });
+        }
         let cfg = TranslateConfig::load(&db);
-        let tr = translate::translate_text(&ocr.text, &cfg, default_to_zh).map_err(|e| {
+        let tr = translate::translate_text(cleaned, &cfg, default_to_zh).map_err(|e| {
             db.log_error("litesnap-translate", "translate failed", Some(&e));
             e
         })?;
-        Ok(OcrTranslateResult { ocr, translate: tr })
+        Ok(OcrTranslateResult {
+            ocr,
+            translate: tr,
+            dictionary_entry: None,
+        })
     })
     .await
     .map_err(|e| e.to_string())?
@@ -1289,6 +1410,10 @@ fn execute_action(
         };
     }
 
+    if let Some(word) = item.target.strip_prefix("command:dictionary:open:") {
+        return ExecuteResponse::ok_open_dictionary(Some(word.to_string()));
+    }
+
     if let Some(plugin_id) = item.target.strip_prefix("command:plugin:open:") {
         record_exec(&app, &state, &item, query.as_deref());
         return ExecuteResponse::ok_open_plugin(plugin_id);
@@ -1296,6 +1421,7 @@ fn execute_action(
 
     if let Some(sys_cmd) = item.target.strip_prefix("command:system:") {
         match sys_cmd {
+            "dictionary" => return ExecuteResponse::ok_open_dictionary(None),
             "marketplace" => return ExecuteResponse::ok_open_marketplace(),
             "settings" => return ExecuteResponse::ok_open_settings(),
             "reindex" => {
@@ -1717,11 +1843,129 @@ fn reminders_close_alert(app: AppHandle) {
     reminders::hide_alert_window(&app);
 }
 
+// ==================== Dictionary & F4 Selection Popup ====================
+
+pub fn trigger_selection_from_shortcut(app: &AppHandle) {
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        let state = handle.state::<AppState>();
+        let db = Arc::clone(&state.db);
+        let dict = Arc::clone(&state.dictionary);
+        let default_to_zh = state.current_locale() == Locale::ZhCn;
+        selection::trigger_selection_lookup(&handle, &db, &dict, default_to_zh);
+    });
+}
+
+#[tauri::command]
+fn dictionary_status(state: State<'_, AppState>) -> DictionaryStatus {
+    state.dictionary.status()
+}
+
+#[tauri::command]
+fn dictionary_lookup(state: State<'_, AppState>, query: String) -> DictionaryLookupResult {
+    state.dictionary.lookup(&query)
+}
+
+#[tauri::command]
+fn dictionary_suggest(
+    state: State<'_, AppState>,
+    prefix: String,
+    limit: Option<usize>,
+) -> Vec<DictionaryEntry> {
+    state.dictionary.suggest(&prefix, limit.unwrap_or(10))
+}
+
+#[tauri::command]
+async fn dictionary_get_audio(
+    state: State<'_, AppState>,
+    word: String,
+    accent: String,
+) -> Result<String, String> {
+    let dict = Arc::clone(&state.dictionary);
+    tauri::async_runtime::spawn_blocking(move || dict.get_audio_data_url(&word, &accent))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn dictionary_download_full_pack(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<DictionaryStatus, String> {
+    let dict = Arc::clone(&state.dictionary);
+    let handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        dict.start_download_full_pack(&handle)?;
+        Ok(dict.status())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn dictionary_list_bookmarks(
+    state: State<'_, AppState>,
+    limit: Option<usize>,
+) -> Vec<DictBookmarkRecord> {
+    state.db.dict_list_bookmarks(limit.unwrap_or(200))
+}
+
+#[tauri::command]
+fn dictionary_record_history(
+    state: State<'_, AppState>,
+    word: String,
+    phonetic: String,
+    translation: String,
+) {
+    state.db.dict_record_history(&word, &phonetic, &translation);
+}
+
+#[tauri::command]
+fn dictionary_toggle_favorite(
+    state: State<'_, AppState>,
+    word: String,
+    phonetic: String,
+    translation: String,
+) -> bool {
+    state.db.dict_toggle_favorite(&word, &phonetic, &translation)
+}
+
+#[tauri::command]
+fn dictionary_set_note(state: State<'_, AppState>, word: String, note: String) {
+    state.db.dict_set_note(&word, &note);
+}
+
+#[tauri::command]
+fn dictionary_remove_bookmark(state: State<'_, AppState>, word: String) {
+    state.db.dict_remove_bookmark(&word);
+}
+
+#[tauri::command]
+fn selection_get_payload(state: State<'_, SelectionState>) -> Option<SelectionPopupPayload> {
+    state.get_payload()
+}
+
+#[tauri::command]
+fn selection_close_popup(app: AppHandle) {
+    selection::hide_popup(&app);
+}
+
+#[tauri::command]
+fn selection_open_in_dictionary(app: AppHandle, query: String) {
+    selection::hide_popup(&app);
+    window::show_main_window(&app);
+    let _ = app.emit(
+        "launcher:open-dictionary",
+        serde_json::json!({ "query": query }),
+    );
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .manage(WindowState::default())
         .manage(LiteSnapState::default())
+        .manage(SelectionState::default())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             window::show_main_window(app);
         }))
@@ -1734,6 +1978,10 @@ pub fn run() {
                 .expect("failed to resolve app data dir");
             let db_path = app_data_dir.join("litelauncher-air.db");
             let db = Arc::new(Database::open(&db_path).expect("failed to open sqlite database"));
+            let dictionary = Arc::new(DictionaryEngine::open(
+                &app_data_dir,
+                handle.path().resource_dir().ok(),
+            ));
             let plugins = Arc::new(PluginManager::open(&app_data_dir));
 
             let initial_locale = db
@@ -1755,6 +2003,7 @@ pub fn run() {
 
             app.manage(AppState {
                 db,
+                dictionary,
                 providers: Arc::new(ProviderRegistry::with_defaults()),
                 plugins,
                 catalog: Arc::new(RwLock::new(cached_catalog)),
@@ -1791,6 +2040,22 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|win, event| {
+            if win.label() == selection::SELECTION_POPUP_LABEL {
+                match event {
+                    WindowEvent::CloseRequested { api, .. } => {
+                        api.prevent_close();
+                        selection::hide_popup(win.app_handle());
+                    }
+                    WindowEvent::Focused(false) => {
+                        let app = win.app_handle();
+                        if app.state::<SelectionState>().should_hide_on_blur() {
+                            selection::hide_popup(app);
+                        }
+                    }
+                    _ => {}
+                }
+                return;
+            }
             if win.label() == litesnap::OVERLAY_LABEL {
                 if let WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
@@ -1914,6 +2179,19 @@ pub fn run() {
             reminders_complete,
             reminders_dismiss,
             reminders_close_alert,
+            dictionary_status,
+            dictionary_lookup,
+            dictionary_suggest,
+            dictionary_get_audio,
+            dictionary_download_full_pack,
+            dictionary_list_bookmarks,
+            dictionary_record_history,
+            dictionary_toggle_favorite,
+            dictionary_set_note,
+            dictionary_remove_bookmark,
+            selection_get_payload,
+            selection_close_popup,
+            selection_open_in_dictionary,
         ])
         .run(tauri::generate_context!())
         .expect("error while running LiteLauncher Air");

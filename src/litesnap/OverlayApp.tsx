@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { DictionaryCard } from "../components/DictionaryCard";
+import type { DictionaryEntry } from "../dictionary/utils";
 import {
   ANNOTATION_COLORS,
   type Annotation,
@@ -41,6 +43,7 @@ interface OcrTranslateResult {
     provider: string;
     targetLang: string;
   };
+  dictionaryEntry?: DictionaryEntry | null;
 }
 
 interface Rect {
@@ -291,6 +294,7 @@ export default function OverlayApp() {
     sourceText?: string;
     badge: string;
     error: string | null;
+    dictionaryEntry?: DictionaryEntry | null;
   } | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
 
@@ -784,13 +788,23 @@ export default function OverlayApp() {
     });
     invoke<OcrTranslateResult>("litesnap_ocr_translate", { pngBase64: dataUrl })
       .then((res) => {
+        const isDict = Boolean(res.dictionaryEntry);
         setOcrState({
           loading: false,
-          title: isZh ? "截图翻译" : "Screenshot Translate",
+          title: isDict
+            ? isZh
+              ? "离线词典 · 截图查词"
+              : "Offline Dictionary"
+            : isZh
+              ? "截图翻译"
+              : "Screenshot Translate",
           sourceText: res.ocr.text,
           text: res.translate.translatedText,
-          badge: `${res.translate.provider} → ${res.translate.targetLang}`,
+          badge: isDict
+            ? "ECDICT 离线"
+            : `${res.translate.provider} → ${res.translate.targetLang}`,
           error: null,
+          dictionaryEntry: res.dictionaryEntry ?? null,
         });
       })
       .catch((err) => {
@@ -2037,6 +2051,36 @@ export default function OverlayApp() {
             </div>
           ) : ocrState.error ? (
             <div className="rounded bg-red-500/20 p-2.5 text-red-200">{ocrState.error}</div>
+          ) : ocrState.dictionaryEntry ? (
+            <div className="space-y-3">
+              <div className="max-h-[340px] overflow-y-auto pr-1">
+                <DictionaryCard
+                  entry={ocrState.dictionaryEntry}
+                  isZh={isZh}
+                  compact
+                  darkSurface
+                  onCopy={(text) => {
+                    invoke("litesnap_copy_color", { text }).catch(() => {});
+                  }}
+                />
+              </div>
+              <div className="flex justify-end gap-2 border-t border-white/10 pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const entry = ocrState.dictionaryEntry!;
+                    const clean = entry.translation.replace(/\\n/g, "\n");
+                    const text = entry.phonetic
+                      ? `${entry.word} /${entry.phonetic}/\n${clean}`
+                      : `${entry.word}\n${clean}`;
+                    invoke("litesnap_copy_color", { text }).catch(() => {});
+                  }}
+                  className="rounded-md bg-[#9d63ff] px-3 py-1.5 font-medium text-white hover:opacity-90 cursor-pointer"
+                >
+                  {isZh ? "复制词条并关闭" : "Copy & Close"}
+                </button>
+              </div>
+            </div>
           ) : (
             <>
               {ocrState.sourceText && (
