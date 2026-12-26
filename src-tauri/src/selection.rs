@@ -296,7 +296,24 @@ fn show_popup_at(app: &AppHandle, payload: SelectionPopupPayload, cursor_px: (i3
     let logical_w = 400.0f64;
     let logical_h = match payload.mode.as_str() {
         "dictionary" => 404.0,
-        "translate" => 270.0,
+        "translate" => {
+            let src_len = payload.source_text.chars().count();
+            let tr_len = payload
+                .translated_text
+                .as_deref()
+                .map(|s| s.chars().count())
+                .unwrap_or(0);
+            let has_upgrade_tip =
+                payload.pack_type != "full" && is_dictionary_lookup_text(&payload.source_text);
+            let extra = if has_upgrade_tip { 36.0 } else { 0.0 };
+            if src_len <= 42 && tr_len <= 42 {
+                198.0 + extra
+            } else if src_len <= 140 && tr_len <= 140 {
+                264.0 + extra
+            } else {
+                340.0 + extra
+            }
+        }
         _ => 176.0,
     };
 

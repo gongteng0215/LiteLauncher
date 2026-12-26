@@ -211,13 +211,13 @@ export default function SelectionPopupApp() {
           </div>
         ) : payload.mode === "translate" ? (
           <div className="space-y-2.5 text-xs">
-            <div className="rounded-lg border border-white/10 bg-black/25 p-2 text-[11px] text-white/70 select-text whitespace-pre-wrap">
+            <div className="max-h-24 overflow-y-auto rounded-lg border border-white/10 bg-black/25 p-2 text-[11px] text-white/70 select-text whitespace-pre-wrap">
               {payload.sourceText}
             </div>
-            <div className="rounded-lg border border-[#9d63ff]/35 bg-[#9333ea]/12 p-2.5 text-[13px] leading-relaxed text-white select-text whitespace-pre-wrap">
+            <div className="max-h-40 overflow-y-auto rounded-lg border border-[#9d63ff]/35 bg-[#9333ea]/12 p-2.5 text-[13px] leading-relaxed text-white select-text whitespace-pre-wrap">
               {payload.translatedText}
             </div>
-            <div className="flex items-center justify-between pt-1">
+            <div className="flex items-center justify-between pt-0.5">
               <button
                 type="button"
                 onClick={() => speakWord(payload.sourceText.slice(0, 60), "us")}
@@ -233,6 +233,24 @@ export default function SelectionPopupApp() {
                 {isZh ? "复制译文" : "Copy"}
               </button>
             </div>
+            {payload.packType !== "full" &&
+              payload.sourceText.trim().split(/\s+/).length <= 3 &&
+              payload.sourceText.trim().length <= 42 && (
+                <div className="flex items-center justify-between rounded-md border border-white/10 bg-white/5 px-2.5 py-1.5 text-[10.5px] text-white/65">
+                  <span>
+                    {isZh
+                      ? "核心词库暂未收录，已走在线翻译"
+                      : "Not in core pack; translated online"}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleOpenInDictionary}
+                    className="shrink-0 font-medium text-purple-300 hover:text-purple-200 hover:underline cursor-pointer"
+                  >
+                    {isZh ? "升级 77 万词库 →" : "Get 770K Pack →"}
+                  </button>
+                </div>
+              )}
           </div>
         ) : (
           <div className="flex h-full flex-col items-center justify-center gap-2.5 text-center text-xs text-white/75">
