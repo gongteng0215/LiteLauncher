@@ -24,23 +24,35 @@ export default function SelectionPopupApp() {
     document.documentElement.setAttribute("data-theme", "dark");
     document.documentElement.style.setProperty("--accent", "#9333ea");
 
-    invoke<SelectionPopupPayload | null>("selection_get_payload")
-      .then((p) => applyPayload(p))
-      .catch(() => {});
+    const fetchLatest = () => {
+      invoke<SelectionPopupPayload | null>("selection_get_payload")
+        .then((p) => applyPayload(p))
+        .catch(() => {});
+    };
+
+    fetchLatest();
 
     const unlistenPromise = listen<SelectionPopupPayload>("selection:payload", (e) => {
       applyPayload(e.payload);
     });
 
+    const onFocus = () => fetchLatest();
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") fetchLatest();
+    };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
         invoke("selection_close_popup").catch(() => {});
       }
     };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("keydown", onKeyDown);
 
     return () => {
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("keydown", onKeyDown);
       unlistenPromise.then((u) => u()).catch(() => {});
     };
