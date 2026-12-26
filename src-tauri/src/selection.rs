@@ -76,15 +76,18 @@ impl SelectionState {
 }
 
 /// Captures currently selected text in the active Windows app by sending Ctrl+C
-/// and safely restoring the user's previous clipboard text afterward.
+/// and checking `GetClipboardSequenceNumber` so we never read stale clipboard data
+/// or pollute Windows Clipboard History (`Win+V`), then restores the original text.
 #[cfg(windows)]
 fn capture_selected_text_windows() -> (String, (i32, i32)) {
     use windows::Win32::{
         Foundation::POINT,
+        System::DataExchange::GetClipboardSequenceNumber,
         UI::{
             Input::KeyboardAndMouse::{
                 GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT,
-                KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_C, VK_CONTROL, VK_F4, VK_MENU, VK_SHIFT,
+                KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_C, VK_CONTROL, VK_F4, VK_LWIN, VK_MENU, VK_RWIN,
+                VK_SHIFT,
             },
             WindowsAndMessaging::GetCursorPos,
         },
@@ -99,20 +102,34 @@ fn capture_selected_text_windows() -> (String, (i32, i32)) {
         .ok()
         .and_then(|mut cb| cb.get_text().ok());
 
-    let sentinel = format!(
-        "__LITEAIR_SEL_SENTINEL_{}__",
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0)
-    );
-    if let Ok(mut cb) = arboard::Clipboard::new() {
-        let _ = cb.set_text(&sentinel);
-    }
+    let make_key = |vk: VIRTUAL_KEY, up: bool| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: vk,
+                dwFlags: if up { KEYEVENTF_KEYUP } else { Default::default() },
+                ..Default::default()
+            },
+        },
+    };
+
+    let send_ctrl_c = || unsafe {
+        let mut inputs = Vec::with_capacity(8);
+        for vk in [VK_F4, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN] {
+            if (GetAsyncKeyState(vk.0 as i32) as u16 & 0x8000) != 0 {
+                inputs.push(make_key(vk, true));
+            }
+        }
+        inputs.push(make_key(VK_CONTROL, false));
+        inputs.push(make_key(VK_C, false));
+        inputs.push(make_key(VK_C, true));
+        inputs.push(make_key(VK_CONTROL, true));
+        let _ = SendInput(&inputs, std::mem::size_of::<INPUT>() as i32);
+    };
 
     // Wait briefly for user to release hotkey modifiers (F4 / Alt / Shift) so Ctrl+C lands cleanly.
     unsafe {
-        for _ in 0..8 {
+        for _ in 0..9 {
             let f4_down = (GetAsyncKeyState(VK_F4.0 as i32) as u16 & 0x8000) != 0;
             let alt_down = (GetAsyncKeyState(VK_MENU.0 as i32) as u16 & 0x8000) != 0;
             if !f4_down && !alt_down {
@@ -120,50 +137,48 @@ fn capture_selected_text_windows() -> (String, (i32, i32)) {
             }
             std::thread::sleep(Duration::from_millis(20));
         }
-
-        let make_key = |vk: VIRTUAL_KEY, up: bool| INPUT {
-            r#type: INPUT_KEYBOARD,
-            Anonymous: INPUT_0 {
-                ki: KEYBDINPUT {
-                    wVk: vk,
-                    dwFlags: if up { KEYEVENTF_KEYUP } else { Default::default() },
-                    ..Default::default()
-                },
-            },
-        };
-
-        let mut inputs = Vec::with_capacity(6);
-        // Ensure Shift/Alt aren't stuck while sending Ctrl+C
-        if (GetAsyncKeyState(VK_MENU.0 as i32) as u16 & 0x8000) != 0 {
-            inputs.push(make_key(VK_MENU, true));
-        }
-        if (GetAsyncKeyState(VK_SHIFT.0 as i32) as u16 & 0x8000) != 0 {
-            inputs.push(make_key(VK_SHIFT, true));
-        }
-        inputs.push(make_key(VK_CONTROL, false));
-        inputs.push(make_key(VK_C, false));
-        inputs.push(make_key(VK_C, true));
-        inputs.push(make_key(VK_CONTROL, true));
-        let _ = SendInput(&inputs, std::mem::size_of::<INPUT>() as i32);
     }
+
+    let seq_before = unsafe { GetClipboardSequenceNumber() };
+    send_ctrl_c();
 
     let mut captured = String::new();
-    for _ in 0..10 {
-        std::thread::sleep(Duration::from_millis(25));
-        if let Ok(mut cb) = arboard::Clipboard::new() {
-            if let Ok(txt) = cb.get_text() {
-                if txt != sentinel && !txt.trim().is_empty() {
-                    captured = txt;
-                    break;
+    let mut changed = false;
+
+    for attempt in 0..2 {
+        for _ in 0..8 {
+            std::thread::sleep(Duration::from_millis(20));
+            let seq_now = unsafe { GetClipboardSequenceNumber() };
+            if seq_now != seq_before {
+                changed = true;
+                // Wait a tiny beat for target app to finish closing the clipboard.
+                for _ in 0..4 {
+                    if let Ok(mut cb) = arboard::Clipboard::new() {
+                        if let Ok(txt) = cb.get_text() {
+                            if !txt.trim().is_empty() {
+                                captured = txt;
+                                break;
+                            }
+                        }
+                    }
+                    std::thread::sleep(Duration::from_millis(15));
                 }
+                break;
             }
         }
+        if changed || attempt == 1 {
+            break;
+        }
+        // Retry Ctrl+C once if the target browser/editor ignored the first chord.
+        send_ctrl_c();
     }
 
-    // Restore original clipboard text so F4 never clobbers what the user copied earlier.
-    if let Some(orig) = prev_text {
-        if let Ok(mut cb) = arboard::Clipboard::new() {
-            let _ = cb.set_text(orig);
+    // Restore original clipboard text if we overwrote it so F4 never clobbers what the user copied.
+    if changed {
+        if let Some(orig) = prev_text {
+            if let Ok(mut cb) = arboard::Clipboard::new() {
+                let _ = cb.set_text(orig);
+            }
         }
     }
 
@@ -278,11 +293,11 @@ fn show_popup_at(app: &AppHandle, payload: SelectionPopupPayload, cursor_px: (i3
     state.set_payload(payload.clone());
     state.mark_shown();
 
-    let logical_w = 390.0f64;
+    let logical_w = 400.0f64;
     let logical_h = match payload.mode.as_str() {
-        "dictionary" => 360.0,
-        "translate" => 260.0,
-        _ => 170.0,
+        "dictionary" => 404.0,
+        "translate" => 270.0,
+        _ => 176.0,
     };
 
     let (px_x, px_y, px_w, px_h) = compute_cursor_anchored_rect(app, cursor_px, logical_w, logical_h);
