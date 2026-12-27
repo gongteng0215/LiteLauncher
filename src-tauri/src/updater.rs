@@ -13,6 +13,8 @@ use serde_json::Value;
 use tauri::{AppHandle, Emitter};
 
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
+const LATEST_MANIFEST_URL: &str =
+    "https://github.com/gongteng0215/LiteLauncher/releases/latest/download/air-latest.json";
 const RELEASES_API_URL: &str =
     "https://api.github.com/repos/gongteng0215/LiteLauncher/releases?per_page=15";
 
@@ -91,7 +93,78 @@ pub fn is_newer_version(latest: &str, current: &str) -> bool {
     }
 }
 
+fn check_via_manifest() -> Result<UpdateCheckResult, String> {
+    let agent = ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(8))
+        .timeout(Duration::from_secs(15))
+        .build();
+    let resp = agent
+        .get(LATEST_MANIFEST_URL)
+        .set("User-Agent", "LiteLauncher-Air-Updater/2.0")
+        .call()
+        .map_err(|e| format!("manifest fetch failed: {}", e))?;
+
+    let raw = resp.into_string().map_err(|e| e.to_string())?;
+    let cleaned = raw.trim_start_matches('\u{feff}').trim();
+    let v: Value = serde_json::from_str(cleaned).map_err(|e| e.to_string())?;
+
+    let latest_version = v
+        .get("version")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if latest_version.is_empty() {
+        return Err("manifest missing version".to_string());
+    }
+    let tag_name = v
+        .get("tag")
+        .and_then(Value::as_str)
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| format!("air-v{}", latest_version));
+    let download_url = v
+        .get("downloadUrl")
+        .and_then(Value::as_str)
+        .map(|s| s.to_string());
+    let asset_name = v
+        .get("assetName")
+        .and_then(Value::as_str)
+        .map(|s| s.to_string());
+    let release_notes = v
+        .get("releaseNotes")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let published_at = v
+        .get("publishedAt")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+
+    Ok(UpdateCheckResult {
+        current_version: CURRENT_VERSION.to_string(),
+        latest_version: latest_version.clone(),
+        has_update: is_newer_version(&latest_version, CURRENT_VERSION),
+        tag_name: tag_name.clone(),
+        release_name: format!("LiteLauncher Air v{}", latest_version),
+        release_notes,
+        download_url,
+        asset_name,
+        release_url: format!(
+            "https://github.com/gongteng0215/LiteLauncher/releases/tag/{}",
+            tag_name
+        ),
+        published_at,
+    })
+}
+
 pub fn check_for_update() -> Result<UpdateCheckResult, String> {
+    // 1. Primary: direct CDN manifest (zero GitHub API rate limit, never 403 on shared IPs).
+    if let Ok(res) = check_via_manifest() {
+        return Ok(res);
+    }
+
+    // 2. Fallback: GitHub Releases API.
     let agent = ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(8))
         .timeout(Duration::from_secs(15))
