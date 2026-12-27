@@ -1,68 +1,177 @@
+<div align="center">
+
+<img src="docs/assets/logo.png" alt="LiteLauncher Air Logo" width="96" height="96" />
+
 # LiteLauncher Air
 
-[English](README.md) | [简体中文](README.zh-CN.md)
+**基于 Rust + Tauri 2 + React 19 全新重写的极速、超轻量级 Windows 桌面启动器与效率中枢。**
 
-基于 **Rust + Tauri 2 + React 19 + Tailwind CSS** 全新重写的轻量级 Windows 桌面启动器与效率中枢，安装包仅约 **5.5 MB**。
+<p>
+  <a href="https://github.com/gongteng0215/LiteLauncher/releases/latest">
+    <img src="https://img.shields.io/github/v/release/gongteng0215/LiteLauncher?label=Latest&color=9333ea&style=flat-square" alt="Latest Release" />
+  </a>
+  <img src="https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-0078d4?style=flat-square&logo=windows" alt="Windows x64" />
+  <img src="https://img.shields.io/badge/Stack-Rust%20%2B%20Tauri%202%20%2B%20React%2019-f97316?style=flat-square&logo=rust" alt="Rust + Tauri 2" />
+  <img src="https://img.shields.io/badge/Installer-~5.5%20MB-10b981?style=flat-square" alt="Installer Size" />
+  <a href="https://github.com/gongteng0215/LiteLauncher/stargazers">
+    <img src="https://img.shields.io/github/stars/gongteng0215/LiteLauncher?style=flat-square&color=f59e0b" alt="GitHub Stars" />
+  </a>
+  <img src="https://img.shields.io/badge/License-ISC-64748b?style=flat-square" alt="License" />
+</p>
 
-> **`main` 主分支** 当前为 **LiteLauncher Air (`v2.0.0+`)**；
-> 旧版 Electron 版本（`v1.x`）完整归档在 [`legacy-v1`](https://github.com/gongteng0215/LiteLauncher/tree/legacy-v1) 分支。
+<p>
+  <a href="README.md">English</a> · <strong>简体中文</strong> ·
+  <a href="https://github.com/gongteng0215/LiteLauncher/releases/latest"><strong>下载最新版安装包</strong></a> ·
+  <a href="plugins/README.md">插件 SDK 文档</a> ·
+  <a href="https://github.com/gongteng0215/LiteLauncher/tree/legacy-v1">旧版 Electron (legacy-v1)</a>
+</p>
 
-## 从旧版 v1.x 升级说明（完全可选）
+<br />
 
-- **并行共存安装**：LiteLauncher Air 使用独立应用标识（`com.litelauncher.air`）、独立安装目录、独立数据目录（`%APPDATA%\com.litelauncher.air\`）与独立 `air-v*` 更新通道。
-- **不升级也可继续使用旧版**：已安装的 `v1.1.27` 不会被强制升级或覆盖，可继续正常使用。
-- **随时按需升级**：前往 [GitHub Releases 最新版](https://github.com/gongteng0215/LiteLauncher/releases/latest) 下载 `LiteLauncher Air` 安装包，与旧版并行体验后再按需决定是否卸载旧版。
+<img src="docs/screenshots/air-01-launcher.png" alt="LiteLauncher Air 主界面" width="84%" />
 
-## 核心功能
+</div>
 
-### 1. 极速启动器与全局搜索 (`Alt+Space`)
-- 支持多显示器与混合 DPI 环境，自动跟随鼠标所在屏幕居中唤起。
-- 支持中文拼音/首字母匹配、英文 1 字符容错搜索，以及 `app:` / `file:` / `win:` / `cmd:` / `web:` 范围过滤。
-- 支持 Everything IPC 毫秒级全盘文件检索。
-- 自动扫描开始菜单、桌面、注册表已安装应用、`Program Files` 绿色便携软件与自定义应用目录。
-- 内置窗口快速切换、即时计算器、快捷网页搜索（`g` / `bd` / `bing` / `gh`）、置顶网格与历史频次排序。
+---
 
-### 2. LiteSnap 原生截图、长截图与贴图 (`F1` / `F3`)
-- 无闪烁瞬时截图与窗口区域自动吸附。
-- 完整标注工具：矩形、椭圆、直线、渐变箭头、画笔、荧光笔、自动换行文字、序号、马赛克、模糊、橡皮擦、撤销/重做与拖拽缩放。
-- 支持双向滚动长截图拼接、屏幕取色器、本机 Windows WinRT OCR 识别、截图历史与大图预览。
-- 纯 Win32 原生贴图窗口（`F3`）：自定义右键菜单、实时透明度滑条、8 方向边框等比缩放、多图层级管理、`Ctrl+Shift+T` 点击穿透与一键恢复。
+## 为什么选择 LiteLauncher Air？
 
-### 3. 离线英汉词典、美/英发音与国际 5 引擎翻译 (`F4`)
-- 内置 7,110 词核心离线 ECDICT 词库，支持词典内一键下载 **75.9 万词完整离线库 (`ecdict-fts.db`)**。
-- 支持词形自动还原、前缀联想、FTS5 中文反查、牛津 3000 / 柯林斯星级 / 考纲标签、词性分色排版、个人笔记与 CSV (Anki) / Markdown 生词本导出。
-- 美式 / 英式真人发音本地缓存，断网自动降级本机朗读。
-- **5 大翻译引擎**覆盖 `F4` 全局划词弹窗、`F1` 截图翻译与内置「长文翻译」工作台：
-  - **Microsoft Bing 翻译**（默认，免 Key 免费，国内直连与海外均稳定）
-  - **Google 翻译**（免 Key 免费）
-  - **DeepL 官方 API**（自动识别 Free `:fx` 与 Pro 端点）
-  - **OpenAI 兼容大模型**（内置 OpenAI / DeepSeek / Gemini / OpenRouter / Ollama 快捷预设）
-  - **百度翻译**（可选）
+**LiteLauncher Air (`v2.0+`)** 使用 **Rust (`windows-rs`) + Tauri 2** 从零重写，在保留完整效率能力的同时大幅缩减体积与内存占用；旧版 Electron 代码完整归档在 [`legacy-v1`](https://github.com/gongteng0215/LiteLauncher/tree/legacy-v1) 分支。
 
-### 4. 剪贴板历史工作台 (`Ctrl+Shift+V` / `clip`)
-- 低占用后台自动采集复制过的文本、代码、链接、色值与图片（SHA-256 自动去重）。
-- `F4` 划词取词期间自动抑制采集，绝不污染剪贴板历史。
-- 支持实时搜索、分类筛选、置顶保护、暂停/恢复采集，以及 `Enter` / 双击一键粘贴回原窗口。
+| 对比维度 | LiteLauncher Air (`v2.0+`, Rust + Tauri 2) | 旧版 LiteLauncher (`v1.x`, Electron) |
+| :--- | :--- | :--- |
+| **Windows 安装包体积** | **约 5.5 MB**（缩小 18 倍） | 约 102 MB |
+| **桌面贴图窗口 (`F3`)** | **纯 Win32 GDI/DWM 原生窗口**（零 WebView 开销） | 每张贴图独立 Electron 窗口 |
+| **离线英汉词典** | **75.9 万词 ECDICT** + 美/英真人发音缓存与离线朗读 | 离线查词（无发音缓存） |
+| **翻译引擎** | **5 大引擎**：Bing / Google（免 Key）、DeepL、大模型、百度 | 百度翻译为主 |
+| **插件生态** | **开放插件 SDK v1.1** + 按需安装的 GitHub 插件市场 | 内置单体面板 |
+| **多屏与混合 DPI** | 鼠标所在屏居中唤起 + 物理坐标精准缩放 | 基础缩放适配 |
 
-### 5. 开放插件生态与独立自动更新
-- 默认零预装工具插件，可通过内置 GitHub 插件市场按需安装（支持已安装优先、镜像竞速与本地目录加载）。
-- 插件开发规范详见 [plugins/README.md](plugins/README.md)。
-- 在 **设置 → 系统** 中提供独立的 `air-v*` 通道更新检测与一键安装。
+---
 
-## 本地开发环境（Windows）
+## 核心功能一览
+
+### 离线英汉词典 & 国际 5 引擎长文翻译
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/air-02-dictionary.png" alt="离线英汉词典面板" />
+      <p align="center"><strong>离线 ECDICT 词典（75.9 万词完整库）</strong><br />支持美/英真人发音本地缓存与断网朗读、牛津 3000 / 柯林斯星级 / 考纲标签、词性分布条、词形还原、个人学习笔记及 Anki CSV / Markdown 生词本导出。</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/air-03-translator.png" alt="长文翻译工作台" />
+      <p align="center"><strong>5 引擎长文翻译工作台</strong><br />默认内置免 Key 免费的 <strong>Microsoft Bing</strong> 与 <strong>Google 翻译</strong>，同时支持 <strong>DeepL (Free/Pro 自动识别)</strong>、<strong>OpenAI / DeepSeek / Gemini / OpenRouter / Ollama</strong> 快捷预设与百度翻译。</p>
+    </td>
+  </tr>
+</table>
+
+### 剪贴板历史工作台 & 开放 GitHub 插件市场
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/air-04-clipboard.png" alt="剪贴板历史工作台" />
+      <p align="center"><strong>剪贴板历史工作台（<code>Ctrl+Shift+V</code>）</strong><br />低占用后台自动采集文本、代码、链接、色值与图片，SHA-256 去重、星标置顶保护、实时检索、<code>Enter</code> 一键回填粘贴（并与 <code>F4</code> 划词互斥防污染）。</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/air-05-marketplace.png" alt="开放 GitHub 插件市场" />
+      <p align="center"><strong>按需安装的 GitHub 插件市场</strong><br />默认零预装不臃肿，按需一键安装密码生成器、二次元四季昼夜桌面日历与 DDL 提醒、硬件检测、端口助手、文件哈希校验，也支持通过 <a href="plugins/README.md">SDK v1.1</a> 开发并导入本地插件。</p>
+    </td>
+  </tr>
+</table>
+
+### 全局 `F4` 划词查词 & `F1` / `F3` LiteSnap 原生截图贴图
+
+<table>
+  <tr>
+    <td width="42%" align="center" valign="middle">
+      <img src="docs/screenshots/air-06-selection-popup.png" alt="F4 全局划词词典浮窗" width="96%" />
+    </td>
+    <td width="58%" valign="top">
+      <h4>全局 <code>F4</code> 划词查词与翻译</h4>
+      <ul>
+        <li>在浏览器、论文 PDF 或 IDE 里划选任意单词或句子按 <code>F4</code> 即可在光标旁弹出卡片。</li>
+        <li>基于 Win32 剪贴板序列号无痕取词，自动备份并还原原有剪贴板内容。</li>
+        <li>智能路由：单词优先走离线 ECDICT 展示音标与发音胶囊，整句自动走 Bing / Google / DeepL / 大模型翻译。</li>
+      </ul>
+      <h4>LiteSnap 截图、长截图与原生 Win32 贴图</h4>
+      <ul>
+        <li><strong><code>F1</code> 区域截图</strong>：无闪烁瞬时遮罩、窗口自动吸附、完整标注工具（渐变箭头、自动换行文字、马赛克、模糊、橡皮擦）、双向滚动长截图拼接、像素取色与本机 Windows WinRT OCR。</li>
+        <li><strong><code>F3</code> 原生贴图</strong>：自定义深色右键菜单、实时透明度滑条、8 方向边框等比缩放、多图 Z 轴层级管理与 <code>Ctrl+Shift+T</code> 点击穿透一键恢复。</li>
+      </ul>
+    </td>
+  </tr>
+</table>
+
+---
+
+## 全局快捷键速查
+
+| 快捷键 | 功能说明 |
+| :--- | :--- |
+| `Alt+Space` | 跟随鼠标所在显示器居中唤起 / 隐藏启动器 |
+| `Ctrl+Shift+V` | 打开剪贴板历史工作台（也可输入 `clip`） |
+| `F1` | 启动 LiteSnap 区域截图、OCR 识别与截图翻译 |
+| `F3` | 将剪贴板图片钉在桌面成为原生贴图窗口 |
+| `F4` | 对当前划选的单词或句子进行离线查词 / 翻译 |
+| `Ctrl+Shift+T` | 切换桌面贴图点击穿透状态（再次按下恢复） |
+| `Ctrl+K` | 打开当前选中搜索结果的二级动作面板 |
+| `Ctrl+,` | 打开设置中心（外观、搜索、截图、翻译引擎、自动更新） |
+
+---
+
+## 系统架构
+
+```mermaid
+flowchart LR
+  UI["React 19 + Tailwind CSS v4<br/>主启动器 · 词典/翻译 · 剪贴板 · 截图遮罩 · F4 浮窗"]
+  SDK["沙箱插件宿主<br/>Plugin SDK v1.1 + 桌面悬浮窗 + 后台提醒"]
+  CORE["Rust + Tauri 2 核心引擎"]
+  WIN["Windows 原生能力层 (windows-rs)<br/>GDI 截屏 · Win32 贴图 · WinRT OCR · SendInput · Everything IPC"]
+  DATA["本地 SQLite 与离线资产<br/>应用索引 · 频次 · 剪贴板 · 75.9 万词 ECDICT + 发音缓存"]
+  NET["可选在线能力<br/>Bing / Google / DeepL / LLM · GitHub 插件市场 · 独立更新器"]
+
+  UI <--> CORE
+  SDK <--> CORE
+  CORE --> WIN
+  CORE --> DATA
+  CORE --> NET
+```
+
+---
+
+## 安装与从旧版 v1.x 升级说明（完全可选）
+
+1. 前往 [GitHub Releases 最新版](https://github.com/gongteng0215/LiteLauncher/releases/latest) 下载 **`LiteLauncher.Air_x.x.x_x64-setup.exe`** 安装即可。
+2. **旧版 Electron `v1.x` 用户平滑过渡**：
+   - LiteLauncher Air 采用独立标识（`com.litelauncher.air`）、独立安装目录、独立数据目录（`%APPDATA%\com.litelauncher.air\`）与独立 `air-v*` 自动更新通道，与旧版完全并行共存。
+   - 旧版 `v1.1.27` 用户会收到最终过渡版 **`v1.1.28`**（源码保留在 [`legacy-v1`](https://github.com/gongteng0215/LiteLauncher/tree/legacy-v1)），在 **设置 → 系统** 中会提供可选的 **「升级到 LiteLauncher Air (v2.0+)」** 按钮；不想升级点「不再提示」即可一直安心继续使用旧版。
+
+---
+
+## 本地开发
+
+### 环境依赖（Windows）
 
 - Node.js + `pnpm` (`10.x`)
 - Rust (`stable-x86_64-pc-windows-msvc`)
 - Visual Studio Build Tools 2022（使用 C++ 的桌面开发 / MSVC）
 - WebView2 Runtime（Windows 10/11 系统自带）
 
-## 常用命令
+### 常用命令
 
 ```powershell
 pnpm install
-pnpm run tauri:dev
-pnpm run typecheck
-pnpm run build
-pnpm run tauri:check
-pnpm run tauri:build
+pnpm run tauri:dev      # 启动开发调试
+pnpm run typecheck      # TypeScript 类型检查
+pnpm run build          # 前端生产构建
+pnpm run tauri:check    # Rust 编译检查
+pnpm run tauri:build    # 构建 Windows x64 NSIS 安装包
 ```
+
+---
+
+<div align="center">
+  <sub>基于 Rust、Tauri 2 与 React 19 构建 · ISC 开源协议。</sub>
+</div>
