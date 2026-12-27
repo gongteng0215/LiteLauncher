@@ -1,12 +1,13 @@
-# LiteLauncher
+﻿# LiteLauncher
 
-Last updated: 2026-09-21
-Released baseline: `v1.1.21`; local candidate: `v1.1.22` (not published).
+[English](README.md) | [Chinese](README.zh-CN.md)
 
-LiteLauncher is a lightweight Windows desktop launcher built with **Electron + TypeScript + SQLite**.  
-One fast loop: **invoke → search → run**.
+> **New Release:** Check out **[LiteLauncher Air v2.0.0](https://github.com/gongteng0215/LiteLauncher/releases/tag/air-v2.0.0)** on the [`rust-rewrite`](https://github.com/gongteng0215/LiteLauncher/tree/rust-rewrite) branch — a ~5.5 MB native Rust + Tauri 2 rewrite with LiteSnap capture/pin, offline ECDICT dictionary with US/UK audio, 5 international translation engines, clipboard history workbench, and an open GitHub plugin marketplace.
 
-默认全局唤起：`Alt+Space`
+LiteLauncher (`main` branch, `v1.x`) is a lightweight Windows desktop launcher built with **Electron + TypeScript + SQLite**.
+One fast loop: **invoke -> search -> run**.
+
+Default global hotkey: `Alt+Space`
 
 ---
 
@@ -16,68 +17,66 @@ One fast loop: **invoke → search → run**.
 
 ![Home](docs/screenshots/01-home.png)
 
-首页：快捷能力、全局搜索、系统入口与插件网格。
+Home view with quick actions, unified search, system entries, and plugin grid.
 
 ### Search
 
 ![Search](docs/screenshots/02-search.png)
 
-输入关键词即时检索应用、命令与插件。
+Instant fuzzy search across applications, commands, and plugins.
 
-### Settings · Appearance
+### Settings - Appearance
 
 ![Settings theme](docs/screenshots/03-settings-theme.png)
 
-设置中心支持外观主题预设与自定义主色，改完即时预览并持久保存。
+Theme presets and custom accent color with live preview and persistence.
 
-### Settings · Plugins
+### Settings - Plugins
 
 ![Settings plugins](docs/screenshots/04-settings-plugins.png)
 
-按分类管理插件可见性与置顶。
+Manage plugin visibility and pinning by category.
 
-### Plugin · Password
+### Plugin - Password
 
 ![Password tool](docs/screenshots/05-plugin-password.png)
 
-内置密码工具：预设、强度摘要、批量生成与复制。
+Built-in password generator with presets, strength summary, and batch generation.
 
-### Plugin · Clipboard
+### Plugin - Clipboard
 
 ![Clipboard workbench](docs/screenshots/06-plugin-clipboard.png)
 
-剪贴板工作台：自动采集、分类筛选与详情预览。
+Clipboard workbench with automatic capture, category filters, and detail preview.
 
 ---
 
-## English
+## Highlights
 
-### Overview
-
-Keyboard-first desktop launcher for Windows (macOS packaging exists in-repo).  
-It combines launcher search, clipboard history, plugin panels, indexing controls, and a growing set of built-in tools in one window.
-
-### Highlights
-
-- Global invoke shortcut with fallback registration
+- Global invoke shortcut with automatic fallback registration (`Alt+Space`)
 - Unified search for apps, files, folders, web actions, commands, and plugins
 - Command Center home: quick actions, search, system entries, plugin grid
 - Search scopes: `app:`, `cmd:`, `web:`, `plugin:`
-- Chinese search with initials / pinyin fragments
-- Pin / unpin, run as administrator, open containing folder
-- Settings groups:
-  - Appearance theme (presets + custom accent)
-  - Search display
-  - Index scan
-  - Custom pins
-  - Plugin visibility
-  - System & updates
-  - Error logs
-- Rebuild index without restart
-- Unified error log capture (Main / Renderer / IPC / execute)
-- Built-in tools: clipboard workbench, LiteSnap, hardware inspector, file hash, port helper, image prompt, CodeAgent Switch, and many webtools panels
+- Chinese pinyin initials, fuzzy fragments, and alias matching
+- Context actions: pin / unpin, run as administrator, open file location
+- Settings groups: Appearance theme, Search display, Index scan, Custom pins, Plugin visibility, System & updates, Error logs
+- Rebuild index without restart and unified error log capture
+- Built-in tools: Clipboard workbench, LiteSnap, Hardware Inspector, File Hash, Port Helper, Offline Dictionary & Selection Translate, Image Prompt, CodeAgent Switch, and WebTools panels
 
-### Development
+## Common Commands
+
+| Command | Action |
+| --- | --- |
+| `calc 1+2*3` | Evaluate expression and copy result |
+| `g <query>` | Web search |
+| `clip` | Open Clipboard Workbench |
+| `settings` | Open Settings |
+| `hardware` / `hw` | Hardware Inspector |
+| `wt-json` / `wt-hash` / `wt-port` | JSON / Hash / Port tools |
+| `codex` / `codeagent` | CodeAgent Switch |
+| `exit` | Quit LiteLauncher |
+
+## Development
 
 ```bash
 pnpm install
@@ -91,7 +90,7 @@ Watch mode:
 pnpm dev
 ```
 
-Regression:
+Regression checks:
 
 ```bash
 pnpm run test:regression
@@ -99,7 +98,7 @@ pnpm run test:e2e:smoke
 pnpm run test:regression:full
 ```
 
-### Packaging
+## Packaging
 
 Windows:
 
@@ -116,88 +115,4 @@ pnpm run dist:mac:arm64
 pnpm run dist:mac:x64
 ```
 
-Outputs: `release/`
-
----
-
-## 中文
-
-### 项目简介
-
-LiteLauncher 是一个基于 `Electron + TypeScript + SQLite` 的轻量桌面启动器，目标是把高频操作压缩成一条动作链：
-
-**唤起 → 输入 → 搜索 → 执行**
-
-当前重点是搜索稳定性、插件一致性、主题统一和自动回归，而不是继续堆功能数量。
-
-### 主要能力
-
-- 全局快捷键唤起（默认 `Alt+Space`，冲突时自动回退）
-- 统一搜索应用、文件、文件夹、网页动作、命令和插件
-- Command Center 首页：快捷能力、搜索框、系统入口、插件网格
-- 搜索范围前缀：`app:`、`cmd:`、`web:`、`plugin:`
-- 中文搜索增强：首字母、拼音片段、别名映射
-- 结果右键：置顶 / 管理员运行 / 打开所在位置
-- 设置中心：
-  - 外观主题（预设 + 自定义主色）
-  - 搜索展示
-  - 索引扫描
-  - 自定义置顶
-  - 插件可见性
-  - 系统与更新
-  - 错误日志
-- 不重启重建索引
-- 统一错误日志（Main / Renderer / IPC / 执行链路）
-- 内置插件：剪贴板、LiteSnap、硬件检测、文件哈希、端口助手、图片提示词、CodeAgent Switch，以及多款 WebTools 工具面板
-
-### 常用命令
-
-| 命令 | 作用 |
-| --- | --- |
-| `calc 1+2*3` | 快速计算并复制 |
-| `g 关键词` | 网页搜索 |
-| `clip` | 剪贴板工作台 |
-| `settings` | 打开设置 |
-| `hardware` / `hw` | 硬件检测 |
-| `wt-json` / `wt-hash` / `wt-port` | JSON / 哈希 / 端口工具 |
-| `wt-prompt` / `提示词` | 图片提示词 |
-| `codex` / `codeagent` | CodeAgent Switch |
-| `exit` | 退出应用 |
-
-### 开发方式
-
-```bash
-pnpm install
-pnpm run build
-pnpm start
-```
-
-开发模式：
-
-```bash
-pnpm dev
-```
-
-回归检查：
-
-```bash
-pnpm run test:regression
-pnpm run test:e2e:smoke
-pnpm run test:regression:full
-pnpm run test:cashflow
-pnpm run check:encoding
-```
-
-### 截图复拍（可选）
-
-构建完成后可用：
-
-```bash
-node scripts/capture-readme-screenshots.cjs
-```
-
-截图输出到 `docs/screenshots/`。
-
-### 更多文档
-
-- 功能清单与 UI 参考：[`FEATURES.md`](./FEATURES.md)
+Outputs are written to `release/`.
