@@ -291,7 +291,14 @@ pub fn download_and_launch_installer(
 
     Command::new(&dest)
         .spawn()
-        .map_err(|e| format!("启动安装程序失败: {}", e))?;
+        .map_err(|e| format!("Failed to launch installer: {}", e))?;
+
+    // Exit cleanly shortly after spawning the NSIS installer so the exe file lock is released.
+    let exit_app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(600));
+        exit_app.exit(0);
+    });
 
     Ok(dest.to_string_lossy().to_string())
 }
