@@ -2004,12 +2004,56 @@ export function registerIpcHandlers(
   });
 
   ipcMain.handle(IPC_CHANNELS.checkAirUpgrade, async () => {
+    // 1. Primary: fetch direct CDN manifest (avoids GitHub API 403 rate limits on shared IPs).
+    try {
+      const manifestResp = await fetch(
+        "https://github.com/gongteng0215/LiteLauncher/releases/latest/download/air-latest.json",
+        {
+          redirect: "follow",
+          headers: {
+            "User-Agent": "LiteLauncher-Legacy-Bridge/1.1.29",
+            Accept: "application/json"
+          }
+        }
+      );
+      if (manifestResp.ok) {
+        const rawText = (await manifestResp.text()).replace(/^\uFEFF/, "").trim();
+        const manifest = JSON.parse(rawText) as {
+          version?: string;
+          tag?: string;
+          downloadUrl?: string;
+          assetName?: string;
+          releaseUrl?: string;
+        };
+        const version = String(manifest.version ?? "").trim();
+        const downloadUrl = String(manifest.downloadUrl ?? "").trim();
+        if (version && downloadUrl) {
+          const tagName = String(manifest.tag ?? "").trim() || `air-v${version}`;
+          return {
+            ok: true,
+            tagName,
+            version,
+            releaseUrl:
+              String(manifest.releaseUrl ?? "").trim() ||
+              `https://github.com/gongteng0215/LiteLauncher/releases/tag/${tagName}`,
+            downloadUrl,
+            assetName:
+              String(manifest.assetName ?? "").trim() ||
+              `LiteLauncher.Air_${version}_x64-setup.exe`
+          };
+        }
+      }
+    } catch {
+      // Fall through to GitHub Releases API fallback below.
+    }
+
+    // 2. Fallback: GitHub Releases API.
     try {
       const resp = await fetch(
         "https://api.github.com/repos/gongteng0215/LiteLauncher/releases?per_page=15",
         {
           headers: {
-            "User-Agent": "LiteLauncher-Legacy-Bridge/1.1.28",
+            "User-Agent": "LiteLauncher-Legacy-Bridge/1.1.29",
             Accept: "application/vnd.github+json"
           }
         }
@@ -2076,7 +2120,7 @@ export function registerIpcHandlers(
 
         const resp = await fetch(downloadUrl, {
           redirect: "follow",
-          headers: { "User-Agent": "LiteLauncher-Legacy-Bridge/1.1.28" }
+          headers: { "User-Agent": "LiteLauncher-Legacy-Bridge/1.1.29" }
         });
         if (!resp.ok) {
           return { ok: false, error: `Download failed (HTTP ${resp.status})` };
