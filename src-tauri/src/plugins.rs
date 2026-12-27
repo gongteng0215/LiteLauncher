@@ -25,9 +25,9 @@ use crate::{
 };
 
 pub const GITHUB_RAW_PLUGINS_BASE: &str =
-    "https://raw.githubusercontent.com/gongteng0215/LiteLauncher/rust-rewrite/plugins";
+    "https://raw.githubusercontent.com/gongteng0215/LiteLauncher/main/plugins";
 pub const JSDELIVR_PLUGINS_BASE: &str =
-    "https://cdn.jsdelivr.net/gh/gongteng0215/LiteLauncher@rust-rewrite/plugins";
+    "https://cdn.jsdelivr.net/gh/gongteng0215/LiteLauncher@main/plugins";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

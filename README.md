@@ -4,8 +4,14 @@
 
 A lightweight, high-performance Windows desktop launcher and productivity hub built with **Rust + Tauri 2 + React 19 + Tailwind CSS** (~5.5 MB installer).
 
-> This branch (`rust-rewrite`) hosts **LiteLauncher Air (`v2.0.0+`)**.
-> The legacy Electron edition (`v1.x`) remains preserved on `main` and installs side-by-side without sharing data or update channels.
+> **`main` branch** hosts **LiteLauncher Air (`v2.0.0+`)**.
+> The legacy Electron edition (`v1.x`) is preserved on the [`legacy-v1`](https://github.com/gongteng0215/LiteLauncher/tree/legacy-v1) branch.
+
+## Upgrading from Legacy v1.x (Optional)
+
+- **Side-by-side install**: LiteLauncher Air uses an isolated app ID (`com.litelauncher.air`), install folder, data directory (`%APPDATA%\com.litelauncher.air\`), and independent `air-v*` update channel.
+- **Stay on v1.x if you prefer**: Existing `v1.1.27` installations are never forced to upgrade and will continue working normally.
+- **Upgrade anytime**: Download the latest `LiteLauncher Air` installer from [GitHub Releases](https://github.com/gongteng0215/LiteLauncher/releases/latest) to run alongside `v1.x` (and uninstall `v1.x` whenever you are ready).
 
 ## Key Features
 

@@ -4,8 +4,14 @@
 
 基于 **Rust + Tauri 2 + React 19 + Tailwind CSS** 全新重写的轻量级 Windows 桌面启动器与效率中枢，安装包仅约 **5.5 MB**。
 
-> 当前分支（`rust-rewrite`）为 **LiteLauncher Air (`v2.0.0+`)**；
-> 旧版 Electron 版本（`v1.x`）保留在 `main` 分支，两者安装目录、数据目录与更新通道完全独立，可并行共存。
+> **`main` 主分支** 当前为 **LiteLauncher Air (`v2.0.0+`)**；
+> 旧版 Electron 版本（`v1.x`）完整归档在 [`legacy-v1`](https://github.com/gongteng0215/LiteLauncher/tree/legacy-v1) 分支。
+
+## 从旧版 v1.x 升级说明（完全可选）
+
+- **并行共存安装**：LiteLauncher Air 使用独立应用标识（`com.litelauncher.air`）、独立安装目录、独立数据目录（`%APPDATA%\com.litelauncher.air\`）与独立 `air-v*` 更新通道。
+- **不升级也可继续使用旧版**：已安装的 `v1.1.27` 不会被强制升级或覆盖，可继续正常使用。
+- **随时按需升级**：前往 [GitHub Releases 最新版](https://github.com/gongteng0215/LiteLauncher/releases/latest) 下载 `LiteLauncher Air` 安装包，与旧版并行体验后再按需决定是否卸载旧版。
 
 ## 核心功能
 
