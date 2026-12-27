@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/assets/logo.png" alt="LiteLauncher Air Logo" width="96" height="96" />
+<img src="https://cdn.jsdelivr.net/gh/gongteng0215/LiteLauncher@main/docs/assets/logo.png" alt="LiteLauncher Air Logo" width="96" height="96" />
 
 # LiteLauncher Air
 
@@ -28,7 +28,7 @@
 
 <br />
 
-<img src="docs/screenshots/air-01-launcher.png" alt="LiteLauncher Air Home" width="84%" />
+<img src="https://cdn.jsdelivr.net/gh/gongteng0215/LiteLauncher@main/docs/screenshots/air-01-launcher.png" alt="LiteLauncher Air Home" width="84%" />
 
 </div>
 
@@ -56,11 +56,11 @@ Rewritten from the ground up in **Rust (`windows-rs`) + Tauri 2**, **LiteLaunche
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/screenshots/air-02-dictionary.png" alt="Offline Dictionary Panel" />
+      <img src="https://cdn.jsdelivr.net/gh/gongteng0215/LiteLauncher@main/docs/screenshots/air-02-dictionary.png" alt="Offline Dictionary Panel" />
       <p align="center"><strong>Offline ECDICT Dictionary (759K Words)</strong><br />US/UK human pronunciation with local disk cache & offline TTS fallback, Oxford 3000 / Collins stars / exam tags, POS corpus distribution, lemmatization, study notes, and Anki CSV / Markdown export.</p>
     </td>
     <td width="50%" valign="top">
-      <img src="docs/screenshots/air-03-translator.png" alt="Long-Text Translator" />
+      <img src="https://cdn.jsdelivr.net/gh/gongteng0215/LiteLauncher@main/docs/screenshots/air-03-translator.png" alt="Long-Text Translator" />
       <p align="center"><strong>5-Engine Long-Text Translator</strong><br />Zero-config <strong>Microsoft Bing</strong> (default) and <strong>Google Translate</strong> out of the box, plus <strong>DeepL Free/Pro</strong>, <strong>OpenAI / DeepSeek / Gemini / OpenRouter / Ollama</strong> presets, and optional Baidu.</p>
     </td>
   </tr>
@@ -71,11 +71,11 @@ Rewritten from the ground up in **Rust (`windows-rs`) + Tauri 2**, **LiteLaunche
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/screenshots/air-04-clipboard.png" alt="Clipboard History Workbench" />
+      <img src="https://cdn.jsdelivr.net/gh/gongteng0215/LiteLauncher@main/docs/screenshots/air-04-clipboard.png" alt="Clipboard History Workbench" />
       <p align="center"><strong>Clipboard History Workbench (<code>Ctrl+Shift+V</code>)</strong><br />Low-CPU background capture for text, code, URLs, colors, and images with SHA-256 deduplication, pin protection, instant search, and <code>Enter</code> paste-back (automatically suppressed during <code>F4</code> lookups).</p>
     </td>
     <td width="50%" valign="top">
-      <img src="docs/screenshots/air-05-marketplace.png" alt="Open Plugin Marketplace" />
+      <img src="https://cdn.jsdelivr.net/gh/gongteng0215/LiteLauncher@main/docs/screenshots/air-05-marketplace.png" alt="Open Plugin Marketplace" />
       <p align="center"><strong>On-Demand GitHub Plugin Marketplace</strong><br />Ships with zero bloat; install only what you need (Password Generator, Calendar & Desktop Schedule Widget, Hardware Inspector, Port Helper, File Hash Checker) or load local plugins via <a href="plugins/README.md">Plugin SDK v1.1</a>.</p>
     </td>
   </tr>
@@ -86,7 +86,7 @@ Rewritten from the ground up in **Rust (`windows-rs`) + Tauri 2**, **LiteLaunche
 <table>
   <tr>
     <td width="42%" align="center" valign="middle">
-      <img src="docs/screenshots/air-06-selection-popup.png" alt="F4 Selection Lookup Popup" width="96%" />
+      <img src="https://cdn.jsdelivr.net/gh/gongteng0215/LiteLauncher@main/docs/screenshots/air-06-selection-popup.png" alt="F4 Selection Lookup Popup" width="96%" />
     </td>
     <td width="58%" valign="top">
       <h4>Instant <code>F4</code> Selection Lookup</h4>

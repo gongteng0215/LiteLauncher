@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/assets/logo.png" alt="LiteLauncher Air Logo" width="96" height="96" />
+<img src="https://cdn.jsdelivr.net/gh/gongteng0215/LiteLauncher@main/docs/assets/logo.png" alt="LiteLauncher Air Logo" width="96" height="96" />
 
 # LiteLauncher Air
 
@@ -28,7 +28,7 @@
 
 <br />
 
-<img src="docs/screenshots/air-01-launcher.png" alt="LiteLauncher Air 主界面" width="84%" />
+<img src="https://cdn.jsdelivr.net/gh/gongteng0215/LiteLauncher@main/docs/screenshots/air-01-launcher.png" alt="LiteLauncher Air 主界面" width="84%" />
 
 </div>
 
@@ -56,11 +56,11 @@
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/screenshots/air-02-dictionary.png" alt="离线英汉词典面板" />
+      <img src="https://cdn.jsdelivr.net/gh/gongteng0215/LiteLauncher@main/docs/screenshots/air-02-dictionary.png" alt="离线英汉词典面板" />
       <p align="center"><strong>离线 ECDICT 词典（75.9 万词完整库）</strong><br />支持美/英真人发音本地缓存与断网朗读、牛津 3000 / 柯林斯星级 / 考纲标签、词性分布条、词形还原、个人学习笔记及 Anki CSV / Markdown 生词本导出。</p>
     </td>
     <td width="50%" valign="top">
-      <img src="docs/screenshots/air-03-translator.png" alt="长文翻译工作台" />
+      <img src="https://cdn.jsdelivr.net/gh/gongteng0215/LiteLauncher@main/docs/screenshots/air-03-translator.png" alt="长文翻译工作台" />
       <p align="center"><strong>5 引擎长文翻译工作台</strong><br />默认内置免 Key 免费的 <strong>Microsoft Bing</strong> 与 <strong>Google 翻译</strong>，同时支持 <strong>DeepL (Free/Pro 自动识别)</strong>、<strong>OpenAI / DeepSeek / Gemini / OpenRouter / Ollama</strong> 快捷预设与百度翻译。</p>
     </td>
   </tr>
@@ -71,11 +71,11 @@
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/screenshots/air-04-clipboard.png" alt="剪贴板历史工作台" />
+      <img src="https://cdn.jsdelivr.net/gh/gongteng0215/LiteLauncher@main/docs/screenshots/air-04-clipboard.png" alt="剪贴板历史工作台" />
       <p align="center"><strong>剪贴板历史工作台（<code>Ctrl+Shift+V</code>）</strong><br />低占用后台自动采集文本、代码、链接、色值与图片，SHA-256 去重、星标置顶保护、实时检索、<code>Enter</code> 一键回填粘贴（并与 <code>F4</code> 划词互斥防污染）。</p>
     </td>
     <td width="50%" valign="top">
-      <img src="docs/screenshots/air-05-marketplace.png" alt="开放 GitHub 插件市场" />
+      <img src="https://cdn.jsdelivr.net/gh/gongteng0215/LiteLauncher@main/docs/screenshots/air-05-marketplace.png" alt="开放 GitHub 插件市场" />
       <p align="center"><strong>按需安装的 GitHub 插件市场</strong><br />默认零预装不臃肿，按需一键安装密码生成器、二次元四季昼夜桌面日历与 DDL 提醒、硬件检测、端口助手、文件哈希校验，也支持通过 <a href="plugins/README.md">SDK v1.1</a> 开发并导入本地插件。</p>
     </td>
   </tr>
@@ -86,7 +86,7 @@
 <table>
   <tr>
     <td width="42%" align="center" valign="middle">
-      <img src="docs/screenshots/air-06-selection-popup.png" alt="F4 全局划词词典浮窗" width="96%" />
+      <img src="https://cdn.jsdelivr.net/gh/gongteng0215/LiteLauncher@main/docs/screenshots/air-06-selection-popup.png" alt="F4 全局划词词典浮窗" width="96%" />
     </td>
     <td width="58%" valign="top">
       <h4>全局 <code>F4</code> 划词查词与翻译</h4>
