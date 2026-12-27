@@ -5,8 +5,14 @@ use std::{
     fs,
     io::{Read, Write},
     process::Command,
+    sync::atomic::{AtomicBool, Ordering},
     time::Duration,
 };
+
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
+
+static UPDATE_INSTALL_LOCK: AtomicBool = AtomicBool::new(false);
 
 use serde::Serialize;
 use serde_json::Value;
@@ -267,6 +273,22 @@ pub fn download_and_launch_installer(
     download_url: &str,
     asset_name: &str,
 ) -> Result<String, String> {
+    if UPDATE_INSTALL_LOCK.swap(true, Ordering::SeqCst) {
+        return Err("更新已在下载或安装中，请稍候...".to_string());
+    }
+
+    let result = download_and_launch_installer_inner(app, download_url, asset_name);
+    if result.is_err() {
+        UPDATE_INSTALL_LOCK.store(false, Ordering::SeqCst);
+    }
+    result
+}
+
+fn download_and_launch_installer_inner(
+    app: &AppHandle,
+    download_url: &str,
+    asset_name: &str,
+) -> Result<String, String> {
     let url = download_url.trim();
     if !url.starts_with("https://github.com/")
         && !url.starts_with("https://objects.githubusercontent.com/")
@@ -358,18 +380,73 @@ pub fn download_and_launch_installer(
             percent: 100,
             downloaded_mb: downloaded as f64 / (1024.0 * 1024.0),
             total_mb: total as f64 / (1024.0 * 1024.0),
-            message: "下载完成，正在启动安装程序...".to_string(),
+            message: "下载完成，正在静默升级并自动重启...".to_string(),
         },
     );
 
-    Command::new(&dest)
-        .spawn()
-        .map_err(|e| format!("Failed to launch installer: {}", e))?;
+    #[cfg(windows)]
+    {
+        let current_exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let install_dir = current_exe
+            .parent()
+            .ok_or_else(|| "Unable to resolve install directory".to_string())?
+            .to_path_buf();
+        let script_path = dir.join("apply-update.ps1");
+        let ps_script = r#"param(
+  [int]$ParentPid,
+  [string]$Installer,
+  [string]$InstallDir,
+  [string]$ExePath
+)
+try {
+  Wait-Process -Id $ParentPid -Timeout 12 -ErrorAction SilentlyContinue
+} catch {}
+Start-Sleep -Milliseconds 350
+$proc = Start-Process -FilePath $Installer -ArgumentList '/S', "/D=$InstallDir" -Wait -PassThru
+Start-Sleep -Milliseconds 450
+if (Test-Path -LiteralPath $ExePath) {
+  Start-Process -FilePath $ExePath
+}
+"#;
+        fs::write(&script_path, ps_script).map_err(|e| e.to_string())?;
 
-    // Exit cleanly shortly after spawning the NSIS installer so the exe file lock is released.
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        Command::new("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-WindowStyle",
+                "Hidden",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                &script_path.to_string_lossy(),
+                "-ParentPid",
+                &std::process::id().to_string(),
+                "-Installer",
+                &dest.to_string_lossy(),
+                "-InstallDir",
+                &install_dir.to_string_lossy(),
+                "-ExePath",
+                &current_exe.to_string_lossy(),
+            ])
+            .creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS)
+            .spawn()
+            .map_err(|e| format!("Failed to launch update helper: {}", e))?;
+    }
+
+    #[cfg(not(windows))]
+    {
+        Command::new(&dest)
+            .spawn()
+            .map_err(|e| format!("Failed to launch installer: {}", e))?;
+    }
+
+    // Exit cleanly so the background update helper can overwrite the exe and relaunch automatically.
     let exit_app = app.clone();
     std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(600));
+        std::thread::sleep(Duration::from_millis(250));
         exit_app.exit(0);
     });
 

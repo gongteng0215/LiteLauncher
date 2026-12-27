@@ -77,6 +77,7 @@ export function SettingsPanel({
   });
   const [testingTranslate, setTestingTranslate] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [installingUpdate, setInstallingUpdate] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
   const [updateProgress, setUpdateProgress] = useState<UpdateDownloadProgress | null>(null);
   const isZh = settings.locale === "zh-CN";
@@ -1070,16 +1071,27 @@ export function SettingsPanel({
                     {updateInfo.hasUpdate && updateInfo.downloadUrl && (
                       <button
                         type="button"
-                        disabled={Boolean(updateProgress && updateProgress.phase === "downloading")}
+                        disabled={installingUpdate}
                         onClick={() => {
+                          if (installingUpdate) return;
+                          setInstallingUpdate(true);
                           invoke("updater_download_and_install", {
                             downloadUrl: updateInfo.downloadUrl,
                             assetName: updateInfo.assetName || `LiteLauncher-Air-${updateInfo.latestVersion}-setup.exe`,
-                          }).catch((e) => onToast(String(e)));
+                          }).catch((e) => {
+                            setInstallingUpdate(false);
+                            onToast(String(e));
+                          });
                         }}
                         className="rounded-md bg-[var(--accent)] px-2.5 py-1 text-[11px] font-medium text-white hover:opacity-90 disabled:opacity-50 cursor-pointer"
                       >
-                        {isZh ? "一键下载并安装" : "Download & Install"}
+                        {installingUpdate
+                          ? isZh
+                            ? "升级中..."
+                            : "Updating..."
+                          : isZh
+                            ? "一键下载并安装"
+                            : "Download & Install"}
                       </button>
                     )}
                   </div>
