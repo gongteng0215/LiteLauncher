@@ -318,6 +318,9 @@ const HANDLED_CHANNELS = [
   IPC_CHANNELS.setE2EAppUpdaterCheckFailure,
   IPC_CHANNELS.checkForAppUpdates,
   IPC_CHANNELS.installAppUpdateNow,
+  IPC_CHANNELS.checkAirUpgrade,
+  IPC_CHANNELS.downloadAirUpgrade,
+  IPC_CHANNELS.openAirReleasePage,
   IPC_CHANNELS.setItemPinned,
   IPC_CHANNELS.addCustomPinnedPath,
   IPC_CHANNELS.search,
@@ -1998,6 +2001,114 @@ export function registerIpcHandlers(
 
   ipcMain.handle(IPC_CHANNELS.installAppUpdateNow, async () => {
     return options.updaterProvider.installUpdateNow();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.checkAirUpgrade, async () => {
+    try {
+      const resp = await fetch(
+        "https://api.github.com/repos/gongteng0215/LiteLauncher/releases?per_page=15",
+        {
+          headers: {
+            "User-Agent": "LiteLauncher-Legacy-Bridge/1.1.28",
+            Accept: "application/vnd.github+json"
+          }
+        }
+      );
+      if (!resp.ok) {
+        return { ok: false, error: `HTTP ${resp.status}` };
+      }
+      const releases = (await resp.json()) as Array<{
+        draft?: boolean;
+        prerelease?: boolean;
+        tag_name?: string;
+        html_url?: string;
+        assets?: Array<{ name?: string; browser_download_url?: string }>;
+      }>;
+      const airRelease = releases.find(
+        (r) => !r.draft && !r.prerelease && String(r.tag_name ?? "").startsWith("air-v")
+      );
+      if (!airRelease) {
+        return {
+          ok: false,
+          error: "No stable LiteLauncher Air release found."
+        };
+      }
+      const exeAsset = (airRelease.assets ?? []).find((a) => {
+        const name = String(a.name ?? "").toLowerCase();
+        return name.endsWith(".exe") && name.includes("setup");
+      });
+      const tagName = String(airRelease.tag_name ?? "air-v2.0.0");
+      return {
+        ok: true,
+        tagName,
+        version: tagName.replace(/^air-v/, ""),
+        releaseUrl:
+          airRelease.html_url ||
+          "https://github.com/gongteng0215/LiteLauncher/releases/latest",
+        downloadUrl: exeAsset?.browser_download_url || "",
+        assetName: exeAsset?.name || `LiteLauncher.Air_${tagName.replace(/^air-v/, "")}_x64-setup.exe`
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : String(err)
+      };
+    }
+  });
+
+  ipcMain.handle(
+    IPC_CHANNELS.downloadAirUpgrade,
+    async (_, downloadUrlInput: unknown, assetNameInput: unknown) => {
+      const downloadUrl = String(downloadUrlInput ?? "").trim();
+      const assetName = String(assetNameInput ?? "LiteLauncher-Air-Setup.exe")
+        .replace(/[^a-zA-Z0-9._-]/g, "_");
+      if (
+        !downloadUrl.startsWith("https://github.com/") &&
+        !downloadUrl.startsWith("https://objects.githubusercontent.com/")
+      ) {
+        return { ok: false, error: "Invalid download URL." };
+      }
+      try {
+        const fsPromises = await import("node:fs/promises");
+        const osMod = await import("node:os");
+        const pathMod = await import("node:path");
+        const cpMod = await import("node:child_process");
+
+        const resp = await fetch(downloadUrl, {
+          redirect: "follow",
+          headers: { "User-Agent": "LiteLauncher-Legacy-Bridge/1.1.28" }
+        });
+        if (!resp.ok) {
+          return { ok: false, error: `Download failed (HTTP ${resp.status})` };
+        }
+        const buf = Buffer.from(await resp.arrayBuffer());
+        const dir = pathMod.join(osMod.tmpdir(), "LiteLauncherAir-Upgrade");
+        await fsPromises.mkdir(dir, { recursive: true });
+        const dest = pathMod.join(
+          dir,
+          assetName.endsWith(".exe") ? assetName : "LiteLauncher-Air-Setup.exe"
+        );
+        await fsPromises.writeFile(dest, buf);
+        const child = cpMod.spawn(dest, [], { detached: true, stdio: "ignore" });
+        child.unref();
+        return { ok: true, filePath: dest };
+      } catch (err) {
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : String(err)
+        };
+      }
+    }
+  );
+
+  ipcMain.handle(IPC_CHANNELS.openAirReleasePage, async (_, urlInput: unknown) => {
+    const raw = String(urlInput ?? "").trim();
+    const target = raw.startsWith("https://github.com/")
+      ? raw
+      : "https://github.com/gongteng0215/LiteLauncher/releases/latest";
+    const { shell } = await import("electron");
+    await shell.openExternal(target);
+    return true;
   });
 
   ipcMain.handle(

@@ -395,6 +395,20 @@ interface LauncherApi {
   setLaunchAtLoginEnabled(enabled: boolean): Promise<LaunchAtLoginStatus>;
   checkForAppUpdates(): Promise<AppUpdaterStatus>;
   installAppUpdateNow(): Promise<boolean>;
+  checkAirUpgrade?(): Promise<{
+    ok: boolean;
+    tagName?: string;
+    version?: string;
+    releaseUrl?: string;
+    downloadUrl?: string;
+    assetName?: string;
+    error?: string;
+  }>;
+  downloadAirUpgrade?(
+    downloadUrl: string,
+    assetName: string
+  ): Promise<{ ok: boolean; filePath?: string; error?: string }>;
+  openAirReleasePage?(url?: string): Promise<boolean>;
   setItemPinned(
     itemId: string,
     pinned: boolean,

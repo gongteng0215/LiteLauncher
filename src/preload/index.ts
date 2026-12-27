@@ -380,6 +380,26 @@ const api = {
   installAppUpdateNow(): Promise<boolean> {
     return ipcRenderer.invoke(IPC_CHANNELS.installAppUpdateNow);
   },
+  checkAirUpgrade(): Promise<{
+    ok: boolean;
+    tagName?: string;
+    version?: string;
+    releaseUrl?: string;
+    downloadUrl?: string;
+    assetName?: string;
+    error?: string;
+  }> {
+    return ipcRenderer.invoke(IPC_CHANNELS.checkAirUpgrade);
+  },
+  downloadAirUpgrade(
+    downloadUrl: string,
+    assetName: string
+  ): Promise<{ ok: boolean; filePath?: string; error?: string }> {
+    return ipcRenderer.invoke(IPC_CHANNELS.downloadAirUpgrade, downloadUrl, assetName);
+  },
+  openAirReleasePage(url?: string): Promise<boolean> {
+    return ipcRenderer.invoke(IPC_CHANNELS.openAirReleasePage, url ?? "");
+  },
   setItemPinned(
     itemId: string,
     pinned: boolean,

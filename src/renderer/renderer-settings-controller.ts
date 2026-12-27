@@ -1892,6 +1892,123 @@ function renderSettingsPanel(
   };
   let liveUpdaterRow = renderUpdaterRow();
   systemGroup.body.appendChild(liveUpdaterRow);
+
+  // Optional LiteLauncher Air v2.0+ upgrade card (never auto-downloads; dismissible so users can stay on v1.x).
+  const AIR_DISMISS_STORAGE_KEY = "litelauncher.v1.airUpgradeDismissed";
+  const renderAirUpgradeRow = (): HTMLDivElement => {
+    let dismissed = false;
+    try {
+      dismissed = window.localStorage.getItem(AIR_DISMISS_STORAGE_KEY) === "1";
+    } catch {
+      dismissed = false;
+    }
+    const {
+      row: airRow,
+      control: airControl,
+      hint: airHint
+    } = createRow(
+      "LiteLauncher Air (v2.0+)",
+      dismissed
+        ? "已选择继续使用旧版 v1.x（随时可重新展开升级入口）"
+        : "全新 Rust + Tauri 2 轻量版（仅约 5.5 MB），与当前 v1.x 并行安装互不覆盖；不升级也可一直使用旧版。"
+    );
+    airHint.dataset.compact = "true";
+
+    const airCard = document.createElement("div");
+    airCard.className = "settings-system-update-card";
+
+    if (dismissed) {
+      const restoreBtn = document.createElement("button");
+      restoreBtn.type = "button";
+      restoreBtn.className = "settings-btn settings-btn-secondary settings-system-action-btn";
+      restoreBtn.textContent = "显示 LiteLauncher Air 升级入口";
+      restoreBtn.addEventListener("click", () => {
+        try {
+          window.localStorage.removeItem(AIR_DISMISS_STORAGE_KEY);
+        } catch {}
+        const nextRow = renderAirUpgradeRow();
+        airRow.replaceWith(nextRow);
+      });
+      airCard.append(airHint, restoreBtn);
+    } else {
+      const airStatusChip = document.createElement("div");
+      airStatusChip.className = "settings-static-value settings-system-value-chip";
+      airStatusChip.textContent = "可选升级：Rust 轻量版（不自动下载，不覆盖旧版）";
+
+      const airActions = document.createElement("div");
+      airActions.className = "settings-inline-actions settings-system-update-actions";
+
+      const upgradeAirBtn = document.createElement("button");
+      upgradeAirBtn.type = "button";
+      upgradeAirBtn.className = "settings-btn settings-btn-primary settings-system-action-btn";
+      upgradeAirBtn.textContent = "升级到 LiteLauncher Air (v2.0+)";
+      upgradeAirBtn.addEventListener("click", async () => {
+        const launcher = getLauncherApi();
+        if (!launcher?.checkAirUpgrade || !launcher?.downloadAirUpgrade) {
+          setStatus("桥接层未加载，请前往 GitHub Releases 手动下载");
+          return;
+        }
+        upgradeAirBtn.disabled = true;
+        airStatusChip.textContent = "正在获取最新 LiteLauncher Air 版本...";
+        setStatus("正在获取 LiteLauncher Air 最新版本...");
+        try {
+          const info = await launcher.checkAirUpgrade();
+          if (!info.ok || !info.downloadUrl) {
+            airStatusChip.textContent = `获取失败：${info.error || "未找到安装包"}`;
+            setStatus("获取 LiteLauncher Air 失败");
+            upgradeAirBtn.disabled = false;
+            return;
+          }
+          airStatusChip.textContent = `正在下载 LiteLauncher Air v${info.version ?? "2.0"}...`;
+          setStatus(`正在下载 LiteLauncher Air v${info.version ?? "2.0"}...`);
+          const dl = await launcher.downloadAirUpgrade(
+            info.downloadUrl,
+            info.assetName || "LiteLauncher-Air-Setup.exe"
+          );
+          if (!dl.ok) {
+            airStatusChip.textContent = `下载失败：${dl.error || "请检查网络"}`;
+            setStatus("下载 LiteLauncher Air 失败");
+            upgradeAirBtn.disabled = false;
+            return;
+          }
+          airStatusChip.textContent = `已启动 v${info.version ?? "2.0"} 安装向导（与旧版并行共存）`;
+          setStatus("已启动 LiteLauncher Air 安装程序");
+          upgradeAirBtn.disabled = false;
+        } catch (err) {
+          airStatusChip.textContent = `升级失败：${err instanceof Error ? err.message : String(err)}`;
+          upgradeAirBtn.disabled = false;
+        }
+      });
+
+      const releasePageBtn = document.createElement("button");
+      releasePageBtn.type = "button";
+      releasePageBtn.className = "settings-btn settings-btn-secondary settings-system-action-btn";
+      releasePageBtn.textContent = "查看新版介绍";
+      releasePageBtn.addEventListener("click", () => {
+        void getLauncherApi()?.openAirReleasePage?.();
+      });
+
+      const dismissBtn = document.createElement("button");
+      dismissBtn.type = "button";
+      dismissBtn.className = "settings-btn settings-btn-secondary settings-system-action-btn";
+      dismissBtn.textContent = "继续用旧版（不再提示）";
+      dismissBtn.addEventListener("click", () => {
+        try {
+          window.localStorage.setItem(AIR_DISMISS_STORAGE_KEY, "1");
+        } catch {}
+        setStatus("已关闭 LiteLauncher Air 升级提示，可继续使用当前旧版");
+        const nextRow = renderAirUpgradeRow();
+        airRow.replaceWith(nextRow);
+      });
+
+      airActions.append(upgradeAirBtn, releasePageBtn, dismissBtn);
+      airCard.append(airStatusChip, airHint, airActions);
+    }
+
+    airControl.appendChild(airCard);
+    return airRow;
+  };
+  systemGroup.body.appendChild(renderAirUpgradeRow());
   let updatingStatus = false;
   const updaterRefreshTimer = window.setInterval(async () => {
     if (!liveUpdaterRow.isConnected) {
