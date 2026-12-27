@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActionPanel, buildActionsForItem } from "./components/ActionPanel";
+import { ClipboardPanel } from "./components/ClipboardPanel";
 import { DictionaryPanel } from "./components/DictionaryPanel";
 import { PluginMarketplace } from "./components/PluginMarketplace";
 import { PluginRunner } from "./components/PluginRunner";
@@ -86,9 +87,11 @@ export default function App() {
     ...DEFAULT_SETTINGS,
     locale: normalizeLocale(navigator.language),
   }));
+  const [appVersion, setAppVersion] = useState<string>("2.0.0");
   const [shortcut, setShortcut] = useState<string | null>("Alt+Space");
   const [captureShortcut, setCaptureShortcut] = useState<string | null>(null);
   const [selectionShortcut, setSelectionShortcut] = useState<string | null>("F4");
+  const [clipboardShortcut, setClipboardShortcut] = useState<string | null>("Ctrl+Shift+V");
   const [everythingRunning, setEverythingRunning] = useState(false);
   const [isDebugBuild, setIsDebugBuild] = useState(false);
   const [query, setQuery] = useState("");
@@ -111,6 +114,7 @@ export default function App() {
   const [marketplaceOpen, setMarketplaceOpen] = useState(false);
   const [dictionaryOpen, setDictionaryOpen] = useState(false);
   const [dictionaryInitialQuery, setDictionaryInitialQuery] = useState("");
+  const [clipboardOpen, setClipboardOpen] = useState(false);
   const [activePluginId, setActivePluginId] = useState<string | null>(null);
   const [activePluginNoteId, setActivePluginNoteId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -182,10 +186,12 @@ export default function App() {
     invoke<ShellState>("get_shell_state")
       .then((state) => {
         if (!active) return;
+        setAppVersion(state.appVersion || "2.0.0");
         setSettings(state.settings);
         setShortcut(state.shortcut);
         setCaptureShortcut(state.captureShortcut);
         setSelectionShortcut(state.selectionShortcut);
+        setClipboardShortcut(state.clipboardShortcut);
         setEverythingRunning(state.everythingRunning);
         setIsDebugBuild(state.isDebugBuild);
         setHome((prev) => ({
@@ -209,6 +215,7 @@ export default function App() {
         setMarketplaceOpen(false);
         setDictionaryOpen(false);
         setDictionaryInitialQuery("");
+        setClipboardOpen(false);
         setActivePluginId(null);
         setActivePluginNoteId(null);
         setPinnedExpanded(false);
@@ -225,6 +232,7 @@ export default function App() {
           setSettingsOpen(false);
           setMarketplaceOpen(false);
           setDictionaryOpen(false);
+          setClipboardOpen(false);
           setActionsOpen(false);
           setActivePluginNoteId(event.payload.noteId || null);
           setActivePluginId(event.payload.pluginId);
@@ -233,10 +241,19 @@ export default function App() {
       listen<{ query?: string }>("launcher:open-dictionary", (event) => {
         setSettingsOpen(false);
         setMarketplaceOpen(false);
+        setClipboardOpen(false);
         setActivePluginId(null);
         setActionsOpen(false);
         setDictionaryInitialQuery(event.payload?.query || "");
         setDictionaryOpen(true);
+      }),
+      listen("launcher:open-clipboard", () => {
+        setSettingsOpen(false);
+        setMarketplaceOpen(false);
+        setDictionaryOpen(false);
+        setActivePluginId(null);
+        setActionsOpen(false);
+        setClipboardOpen(true);
       }),
       listen<string>("locale:changed", (event) => {
         setSettings((prev) => ({ ...prev, locale: normalizeLocale(event.payload) }));
@@ -266,9 +283,9 @@ export default function App() {
     };
   }, [refreshHome, refreshEverything]);
 
-  // Expand launcher window cleanly when viewing a plugin panel, marketplace, dictionary, or settings.
+  // Expand launcher window cleanly when viewing a plugin panel, marketplace, dictionary, clipboard, or settings.
   const isExpandedView = Boolean(
-    activePluginId || marketplaceOpen || settingsOpen || dictionaryOpen
+    activePluginId || marketplaceOpen || settingsOpen || dictionaryOpen || clipboardOpen
   );
   useEffect(() => {
     invoke("set_window_expanded", { expanded: isExpandedView }).catch(() => {});
@@ -338,6 +355,7 @@ export default function App() {
     setMarketplaceOpen(false);
     setDictionaryOpen(false);
     setDictionaryInitialQuery("");
+    setClipboardOpen(false);
     setActivePluginId(null);
     invoke("hide_window").catch(() => {});
   }, []);
@@ -398,9 +416,18 @@ export default function App() {
           if (res.openDictionary) {
             setSettingsOpen(false);
             setMarketplaceOpen(false);
+            setClipboardOpen(false);
             setActivePluginId(null);
             setDictionaryInitialQuery(res.openDictionaryQuery ?? "");
             setDictionaryOpen(true);
+            return;
+          }
+          if (res.openClipboard) {
+            setSettingsOpen(false);
+            setMarketplaceOpen(false);
+            setDictionaryOpen(false);
+            setActivePluginId(null);
+            setClipboardOpen(true);
             return;
           }
           if (res.openPluginId) {
@@ -440,11 +467,13 @@ export default function App() {
       return;
     }
 
-    if (settingsOpen || marketplaceOpen || activePluginId || dictionaryOpen) {
+    if (settingsOpen || marketplaceOpen || activePluginId || dictionaryOpen || clipboardOpen) {
       if (e.key === "Escape") {
         e.preventDefault();
         if (activePluginId) {
           setActivePluginId(null);
+        } else if (clipboardOpen) {
+          setClipboardOpen(false);
         } else if (dictionaryOpen) {
           setDictionaryOpen(false);
           setDictionaryInitialQuery("");
@@ -537,6 +566,27 @@ export default function App() {
     );
   }
 
+  if (clipboardOpen) {
+    return (
+      <div className="h-full border border-[var(--border)]" onKeyDown={handleKeyDown}>
+        <ClipboardPanel
+          locale={locale}
+          clipboardShortcut={clipboardShortcut}
+          onToast={showToast}
+          onClose={() => {
+            setClipboardOpen(false);
+            requestAnimationFrame(() => inputRef.current?.focus());
+          }}
+        />
+        {toast && (
+          <div className="pointer-events-none fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-lg bg-[var(--fg)] px-3 py-1.5 text-xs font-medium text-[var(--bg)] shadow-lg">
+            {toast}
+          </div>
+        )}
+      </div>
+    );
+  }
+
   if (dictionaryOpen) {
     return (
       <div className="h-full border border-[var(--border)]" onKeyDown={handleKeyDown}>
@@ -591,6 +641,7 @@ export default function App() {
       <div className="h-full border border-[var(--border)]" onKeyDown={handleKeyDown}>
         <SettingsPanel
           t={t}
+          appVersion={appVersion}
           settings={settings}
           shortcut={shortcut}
           everythingRunning={everythingRunning}
@@ -783,6 +834,19 @@ export default function App() {
         )}
 
         <div data-tauri-drag-region className="h-5 w-1.5 shrink-0" />
+
+        <button
+          type="button"
+          onClick={() => setClipboardOpen(true)}
+          title={t.header.openClipboard}
+          aria-label={t.header.openClipboard}
+          className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--fg-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--fg)] cursor-pointer"
+        >
+          <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="8" y="2" width="8" height="4" rx="1" />
+            <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+          </svg>
+        </button>
 
         <button
           type="button"

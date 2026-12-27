@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useState } from "react";
 import { interpolate, type Messages } from "../i18n";
 import type {
@@ -8,14 +9,26 @@ import type {
   SnapHistoryEntry,
   ThemeMode,
   TranslateConfig,
+  TranslateResult,
+  UpdateCheckResult,
+  UpdateDownloadProgress,
 } from "../types";
 
 type TabId = "appearance" | "search" | "litesnap" | "system" | "logs";
 
 const ACCENT_PRESETS = ["#9333ea", "#a855f7", "#7c3aed", "#2563eb", "#059669", "#e11d48"];
 
+const LLM_PRESETS: { label: string; url: string; model: string }[] = [
+  { label: "OpenAI", url: "https://api.openai.com/v1/chat/completions", model: "gpt-4o-mini" },
+  { label: "DeepSeek", url: "https://api.deepseek.com/v1/chat/completions", model: "deepseek-chat" },
+  { label: "Gemini", url: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", model: "gemini-2.5-flash" },
+  { label: "OpenRouter", url: "https://openrouter.ai/api/v1/chat/completions", model: "openai/gpt-4o-mini" },
+  { label: "Ollama", url: "http://localhost:11434/v1/chat/completions", model: "qwen2.5:7b" },
+];
+
 interface SettingsPanelProps {
   t: Messages;
+  appVersion: string;
   settings: AppSettings;
   shortcut: string | null;
   everythingRunning: boolean;
@@ -32,6 +45,7 @@ interface SettingsPanelProps {
 
 export function SettingsPanel({
   t,
+  appVersion,
   settings,
   shortcut,
   everythingRunning,
@@ -52,7 +66,8 @@ export function SettingsPanel({
   const [previewId, setPreviewId] = useState<number | null>(null);
   const [previewActualSize, setPreviewActualSize] = useState(false);
   const [translateCfg, setTranslateCfg] = useState<TranslateConfig>({
-    provider: "baidu",
+    provider: "bing",
+    deeplApiKey: "",
     baiduAppId: "",
     baiduSecret: "",
     llmApiUrl: "https://api.openai.com/v1/chat/completions",
@@ -60,6 +75,11 @@ export function SettingsPanel({
     llmModel: "gpt-4o-mini",
     targetLang: "auto",
   });
+  const [testingTranslate, setTestingTranslate] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
+  const [updateProgress, setUpdateProgress] = useState<UpdateDownloadProgress | null>(null);
+  const isZh = settings.locale === "zh-CN";
 
   const loadLogs = useCallback(() => {
     invoke<ErrorLogEntry[]>("get_error_logs", { limit: 100 })
@@ -84,6 +104,15 @@ export function SettingsPanel({
     if (tab === "search") onRefreshEverything();
     if (tab === "litesnap") loadSnapStatus();
   }, [tab, loadLogs, loadSnapStatus, onRefreshEverything]);
+
+  useEffect(() => {
+    const unlistenPromise = listen<UpdateDownloadProgress>("updater:progress", (e) => {
+      setUpdateProgress(e.payload);
+    });
+    return () => {
+      unlistenPromise.then((u) => u()).catch(() => {});
+    };
+  }, []);
 
   const previewIndex =
     previewId !== null ? snapHistory.findIndex((item) => item.id === previewId) : -1;
@@ -576,12 +605,15 @@ export function SettingsPanel({
 
             {/* Translate Engine Config */}
             <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-sm font-medium">{t.settings.litesnapTranslate}</div>
-                <div className="flex items-center gap-1 rounded-lg bg-[var(--surface-subtle)] p-0.5">
+                <div className="flex flex-wrap items-center gap-1 rounded-lg bg-[var(--surface-subtle)] p-0.5">
                   {[
-                    { id: "baidu", label: t.settings.litesnapTranslateBaidu },
-                    { id: "llm", label: t.settings.litesnapTranslateLlm },
+                    { id: "bing", label: isZh ? "Bing 翻译 (免Key)" : "Bing (Free)" },
+                    { id: "google", label: isZh ? "Google (免Key)" : "Google (Free)" },
+                    { id: "deepl", label: "DeepL" },
+                    { id: "llm", label: isZh ? "大模型 (LLM)" : "LLM" },
+                    { id: "baidu", label: isZh ? "百度" : "Baidu" },
                   ].map((opt) => (
                     <button
                       key={opt.id}
@@ -599,7 +631,40 @@ export function SettingsPanel({
                 </div>
               </div>
 
-              {translateCfg.provider === "baidu" ? (
+              {translateCfg.provider === "bing" ? (
+                <div className="rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-3 py-2 text-[11px] text-emerald-600 dark:text-emerald-300">
+                  {isZh
+                    ? "Microsoft Bing / Edge 国际翻译引擎：无需申请 API Key，国内直连与海外均稳定，开箱即用。"
+                    : "Microsoft Bing / Edge Translator: zero-config & free, works reliably out of the box."}
+                </div>
+              ) : translateCfg.provider === "google" ? (
+                <div className="rounded-lg border border-sky-500/25 bg-sky-500/10 px-3 py-2 text-[11px] text-sky-600 dark:text-sky-300">
+                  {isZh
+                    ? "Google Translate 国际翻译引擎：无需 API Key，支持自动语种检测（需可直连或配置系统代理）。"
+                    : "Google Translate: zero-config & free with automatic language detection."}
+                </div>
+              ) : translateCfg.provider === "deepl" ? (
+                <div className="space-y-1.5">
+                  <input
+                    type="password"
+                    placeholder={
+                      isZh
+                        ? "DeepL Auth Key（以 :fx 结尾自动走 Free 免费版接口）"
+                        : "DeepL Auth Key (:fx automatically routes to Free API)"
+                    }
+                    value={translateCfg.deeplApiKey}
+                    onChange={(e) =>
+                      setTranslateCfg((c) => ({ ...c, deeplApiKey: e.target.value }))
+                    }
+                    className="w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-xs focus:outline-none focus:border-[var(--accent)]"
+                  />
+                  <div className="text-[11px] text-[var(--fg-muted)]">
+                    {isZh
+                      ? "学术论文翻译首选，支持自动识别 DeepL Free（每月 50 万字符免费）与 DeepL Pro。"
+                      : "Ideal for academic papers; auto-detects DeepL Free (500K chars/mo) and Pro keys."}
+                  </div>
+                </div>
+              ) : translateCfg.provider === "baidu" ? (
                 <div className="grid grid-cols-2 gap-2">
                   <input
                     type="text"
@@ -622,6 +687,27 @@ export function SettingsPanel({
                 </div>
               ) : (
                 <div className="space-y-2">
+                  <div className="flex flex-wrap items-center gap-1">
+                    <span className="text-[11px] text-[var(--fg-muted)]">
+                      {isZh ? "快捷预设：" : "Presets:"}
+                    </span>
+                    {LLM_PRESETS.map((p) => (
+                      <button
+                        key={p.label}
+                        type="button"
+                        onClick={() =>
+                          setTranslateCfg((c) => ({
+                            ...c,
+                            llmApiUrl: p.url,
+                            llmModel: p.model,
+                          }))
+                        }
+                        className="rounded border border-[var(--border)] bg-[var(--surface-subtle)] px-2 py-0.5 text-[10.5px] hover:border-[var(--accent)] hover:text-[var(--accent)] cursor-pointer"
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                  </div>
                   <input
                     type="text"
                     placeholder="API URL (https://.../v1/chat/completions)"
@@ -634,7 +720,7 @@ export function SettingsPanel({
                   <div className="grid grid-cols-2 gap-2">
                     <input
                       type="password"
-                      placeholder="API Key"
+                      placeholder="API Key (Ollama 可留空)"
                       value={translateCfg.llmApiKey}
                       onChange={(e) =>
                         setTranslateCfg((c) => ({ ...c, llmApiKey: e.target.value }))
@@ -667,19 +753,52 @@ export function SettingsPanel({
                     <option value="auto">{t.settings.litesnapTranslateAuto}</option>
                     <option value="zh">中文 (zh)</option>
                     <option value="en">English (en)</option>
+                    <option value="ja">日本語 (ja)</option>
+                    <option value="ko">한국어 (ko)</option>
+                    <option value="fr">Français (fr)</option>
+                    <option value="de">Deutsch (de)</option>
                   </select>
                 </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    invoke("save_translate_config", { config: translateCfg })
-                      .then(() => onToast(t.settings.litesnapTranslateSaved))
-                      .catch((e) => onToast(String(e)))
-                  }
-                  className="rounded-md bg-[var(--accent)] px-3 py-1 font-medium text-white hover:opacity-90 cursor-pointer"
-                >
-                  {t.settings.litesnapTranslateSave}
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={testingTranslate}
+                    onClick={() => {
+                      setTestingTranslate(true);
+                      invoke<TranslateResult>("translate_text_direct", {
+                        text: "Hello, LiteLauncher Air!",
+                        providerOverride: null,
+                        targetLangOverride: null,
+                        configOverride: translateCfg,
+                      })
+                        .then((res) =>
+                          onToast(`✓ [${res.provider}] ${res.translatedText}`)
+                        )
+                        .catch((e) => onToast(`✗ ${String(e)}`))
+                        .finally(() => setTestingTranslate(false));
+                    }}
+                    className="rounded-md border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-1 text-xs hover:border-[var(--accent)] disabled:opacity-50 cursor-pointer"
+                  >
+                    {testingTranslate
+                      ? isZh
+                        ? "测试中..."
+                        : "Testing..."
+                      : isZh
+                        ? "测试翻译"
+                        : "Test"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      invoke("save_translate_config", { config: translateCfg })
+                        .then(() => onToast(t.settings.litesnapTranslateSaved))
+                        .catch((e) => onToast(String(e)))
+                    }
+                    className="rounded-md bg-[var(--accent)] px-3 py-1 font-medium text-white hover:opacity-90 cursor-pointer"
+                  >
+                    {t.settings.litesnapTranslateSave}
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -881,6 +1000,110 @@ export function SettingsPanel({
               >
                 {t.footer.reindex}
               </button>
+            </div>
+
+            {/* Independent Air Version & Update Checker */}
+            <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <div className="flex items-center gap-2 text-sm font-medium">
+                    <span>{isZh ? "版本与自动更新" : "Version & Updates"}</span>
+                    <span className="rounded-full border border-[var(--border)] bg-[var(--surface-subtle)] px-2 py-0.5 font-mono text-[10.5px] text-[var(--fg-muted)]">
+                      v{appVersion}
+                    </span>
+                  </div>
+                  <div className="text-[var(--fg-muted)] mt-0.5">
+                    {isZh
+                      ? "独立追踪 LiteLauncher Air (air-v*) 发布通道，与旧版完全隔离"
+                      : "Tracks LiteLauncher Air (air-v*) releases independently"}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={checkingUpdate}
+                  onClick={() => {
+                    setCheckingUpdate(true);
+                    invoke<UpdateCheckResult>("updater_check")
+                      .then((res) => {
+                        setUpdateInfo(res);
+                        if (!res.hasUpdate) {
+                          onToast(
+                            isZh
+                              ? `当前已是最新版本 v${res.currentVersion}`
+                              : `Already on latest v${res.currentVersion}`
+                          );
+                        }
+                      })
+                      .catch((e) => onToast(String(e)))
+                      .finally(() => setCheckingUpdate(false));
+                  }}
+                  className="shrink-0 rounded-md border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-1.5 font-medium hover:border-[var(--accent)] disabled:opacity-50 cursor-pointer"
+                >
+                  {checkingUpdate
+                    ? isZh
+                      ? "检查中..."
+                      : "Checking..."
+                    : isZh
+                      ? "检查更新"
+                      : "Check Updates"}
+                </button>
+              </div>
+
+              {updateInfo && (
+                <div className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-2.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-xs font-medium">
+                      {updateInfo.hasUpdate ? (
+                        <span className="text-[var(--accent)]">
+                          {isZh
+                            ? `发现新版本 v${updateInfo.latestVersion}`
+                            : `New version available: v${updateInfo.latestVersion}`}
+                        </span>
+                      ) : (
+                        <span className="text-emerald-500">
+                          {isZh
+                            ? `✓ 已是最新正式版 (v${updateInfo.currentVersion})`
+                            : `✓ Up to date (v${updateInfo.currentVersion})`}
+                        </span>
+                      )}
+                    </div>
+                    {updateInfo.hasUpdate && updateInfo.downloadUrl && (
+                      <button
+                        type="button"
+                        disabled={Boolean(updateProgress && updateProgress.phase === "downloading")}
+                        onClick={() => {
+                          invoke("updater_download_and_install", {
+                            downloadUrl: updateInfo.downloadUrl,
+                            assetName: updateInfo.assetName || `LiteLauncher-Air-${updateInfo.latestVersion}-setup.exe`,
+                          }).catch((e) => onToast(String(e)));
+                        }}
+                        className="rounded-md bg-[var(--accent)] px-2.5 py-1 text-[11px] font-medium text-white hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                      >
+                        {isZh ? "一键下载并安装" : "Download & Install"}
+                      </button>
+                    )}
+                  </div>
+                  {updateInfo.releaseNotes && (
+                    <pre className="max-h-28 overflow-y-auto whitespace-pre-wrap text-[11px] text-[var(--fg-muted)] font-sans">
+                      {updateInfo.releaseNotes}
+                    </pre>
+                  )}
+                  {updateProgress && (
+                    <div className="space-y-1">
+                      <div className="flex justify-between text-[10.5px] text-[var(--fg-muted)]">
+                        <span>{updateProgress.message}</span>
+                        <span className="font-mono">{updateProgress.percent}%</span>
+                      </div>
+                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/15">
+                        <div
+                          className="h-full bg-[var(--accent)] transition-all"
+                          style={{ width: `${updateProgress.percent}%` }}
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </>
         )}

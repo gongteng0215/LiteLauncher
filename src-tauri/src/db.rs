@@ -180,6 +180,21 @@ impl Database {
             );
             CREATE INDEX IF NOT EXISTS idx_dict_bookmarks_updated
                 ON dict_bookmarks(favorite DESC, updated_at DESC);
+            CREATE TABLE IF NOT EXISTS clipboard_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                kind TEXT NOT NULL,
+                content TEXT NOT NULL,
+                preview TEXT NOT NULL,
+                content_hash TEXT NOT NULL UNIQUE,
+                image_width INTEGER NOT NULL DEFAULT 0,
+                image_height INTEGER NOT NULL DEFAULT 0,
+                char_count INTEGER NOT NULL DEFAULT 0,
+                pinned INTEGER NOT NULL DEFAULT 0,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_clipboard_history_sort
+                ON clipboard_history(pinned DESC, updated_at DESC);
             ",
         )?;
         crate::litesnap::history::ensure_history_schema(&conn)?;
@@ -1022,5 +1037,222 @@ impl Database {
         if let Ok(conn) = self.conn.lock() {
             let _ = conn.execute("DELETE FROM dict_bookmarks WHERE word = ?1", params![word.trim()]);
         }
+    }
+
+    // ==================== Clipboard History ====================
+
+    pub fn clipboard_upsert(
+        &self,
+        kind: &str,
+        content: &str,
+        preview: &str,
+        content_hash: &str,
+        image_width: i32,
+        image_height: i32,
+        char_count: i32,
+    ) -> rusqlite::Result<()> {
+        let now = now_unix_ms();
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.execute(
+            "INSERT INTO clipboard_history
+                (kind, content, preview, content_hash, image_width, image_height, char_count, pinned, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, ?8, ?8)
+             ON CONFLICT(content_hash) DO UPDATE SET
+                preview = excluded.preview,
+                updated_at = excluded.updated_at",
+            params![kind, content, preview, content_hash, image_width, image_height, char_count, now],
+        )?;
+        Ok(())
+    }
+
+    pub fn clipboard_list(
+        &self,
+        query: &str,
+        kind: &str,
+        pinned_only: bool,
+        limit: usize,
+    ) -> Vec<crate::clipboard::ClipboardEntry> {
+        let Ok(conn) = self.conn.lock() else {
+            return Vec::new();
+        };
+        let mut clauses: Vec<String> = Vec::new();
+        let mut bind_vals: Vec<rusqlite::types::Value> = Vec::new();
+
+        if pinned_only {
+            clauses.push("pinned = 1".to_string());
+        }
+        if !kind.is_empty() && kind != "all" {
+            bind_vals.push(rusqlite::types::Value::Text(kind.to_string()));
+            clauses.push(format!("kind = ?{}", bind_vals.len()));
+        }
+        let q = query.trim();
+        if !q.is_empty() {
+            let pat = format!("%{}%", q);
+            bind_vals.push(rusqlite::types::Value::Text(pat.clone()));
+            let p1 = bind_vals.len();
+            bind_vals.push(rusqlite::types::Value::Text(pat));
+            let p2 = bind_vals.len();
+            clauses.push(format!("(content LIKE ?{} OR preview LIKE ?{})", p1, p2));
+        }
+
+        let where_sql = if clauses.is_empty() {
+            String::new()
+        } else {
+            format!("WHERE {}", clauses.join(" AND "))
+        };
+        bind_vals.push(rusqlite::types::Value::Integer(limit.clamp(1, 300) as i64));
+        let limit_param = bind_vals.len();
+        let sql = format!(
+            "SELECT id, kind, content, preview, image_width, image_height, char_count, pinned, created_at, updated_at
+             FROM clipboard_history
+             {}
+             ORDER BY pinned DESC, updated_at DESC
+             LIMIT ?{}",
+            where_sql, limit_param
+        );
+
+        let Ok(mut stmt) = conn.prepare(&sql) else {
+            return Vec::new();
+        };
+        let params_refs: Vec<&dyn rusqlite::ToSql> =
+            bind_vals.iter().map(|v| v as &dyn rusqlite::ToSql).collect();
+        stmt.query_map(params_refs.as_slice(), Self::map_clipboard_row)
+            .ok()
+            .map(|rows| rows.filter_map(Result::ok).collect())
+            .unwrap_or_default()
+    }
+
+    pub fn clipboard_get(&self, id: i64) -> Option<crate::clipboard::ClipboardEntry> {
+        let conn = self.conn.lock().ok()?;
+        conn.query_row(
+            "SELECT id, kind, content, preview, image_width, image_height, char_count, pinned, created_at, updated_at
+             FROM clipboard_history WHERE id = ?1",
+            params![id],
+            Self::map_clipboard_row,
+        )
+        .optional()
+        .ok()
+        .flatten()
+    }
+
+    pub fn clipboard_counts(&self) -> (usize, usize) {
+        let Ok(conn) = self.conn.lock() else {
+            return (0, 0);
+        };
+        let total: usize = conn
+            .query_row("SELECT COUNT(*) FROM clipboard_history", [], |r| r.get::<_, i64>(0))
+            .map(|v| v.max(0) as usize)
+            .unwrap_or(0);
+        let pinned: usize = conn
+            .query_row("SELECT COUNT(*) FROM clipboard_history WHERE pinned = 1", [], |r| r.get::<_, i64>(0))
+            .map(|v| v.max(0) as usize)
+            .unwrap_or(0);
+        (total, pinned)
+    }
+
+    pub fn clipboard_touch(&self, id: i64) {
+        if let Ok(conn) = self.conn.lock() {
+            let _ = conn.execute(
+                "UPDATE clipboard_history SET updated_at = ?2 WHERE id = ?1",
+                params![id, now_unix_ms()],
+            );
+        }
+    }
+
+    pub fn clipboard_toggle_pin(&self, id: i64) -> rusqlite::Result<bool> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let cur: i64 = conn
+            .query_row(
+                "SELECT pinned FROM clipboard_history WHERE id = ?1",
+                params![id],
+                |r| r.get(0),
+            )
+            .unwrap_or(0);
+        let next = if cur == 0 { 1 } else { 0 };
+        conn.execute(
+            "UPDATE clipboard_history SET pinned = ?2 WHERE id = ?1",
+            params![id, next],
+        )?;
+        Ok(next != 0)
+    }
+
+    pub fn clipboard_delete(&self, id: i64) -> rusqlite::Result<Option<String>> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let img_path: Option<String> = conn
+            .query_row(
+                "SELECT content FROM clipboard_history WHERE id = ?1 AND kind = 'image'",
+                params![id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        conn.execute("DELETE FROM clipboard_history WHERE id = ?1", params![id])?;
+        Ok(img_path)
+    }
+
+    pub fn clipboard_clear(&self, keep_pinned: bool) -> rusqlite::Result<Vec<String>> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let select_sql = if keep_pinned {
+            "SELECT content FROM clipboard_history WHERE pinned = 0 AND kind = 'image'"
+        } else {
+            "SELECT content FROM clipboard_history WHERE kind = 'image'"
+        };
+        let mut paths = Vec::new();
+        if let Ok(mut stmt) = conn.prepare(select_sql) {
+            if let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(0)) {
+                for p in rows.flatten() {
+                    paths.push(p);
+                }
+            }
+        }
+        let delete_sql = if keep_pinned {
+            "DELETE FROM clipboard_history WHERE pinned = 0"
+        } else {
+            "DELETE FROM clipboard_history"
+        };
+        conn.execute(delete_sql, [])?;
+        Ok(paths)
+    }
+
+    pub fn clipboard_prune(&self, max_unpinned: usize) -> Vec<String> {
+        let Ok(conn) = self.conn.lock() else {
+            return Vec::new();
+        };
+        let mut removed_imgs = Vec::new();
+        if let Ok(mut stmt) = conn.prepare(
+            "SELECT content FROM clipboard_history
+             WHERE pinned = 0 AND kind = 'image' AND id NOT IN (
+                SELECT id FROM clipboard_history WHERE pinned = 0 ORDER BY updated_at DESC LIMIT ?1
+             )",
+        ) {
+            if let Ok(rows) = stmt.query_map(params![max_unpinned as i64], |r| r.get::<_, String>(0)) {
+                for p in rows.flatten() {
+                    removed_imgs.push(p);
+                }
+            }
+        }
+        let _ = conn.execute(
+            "DELETE FROM clipboard_history
+             WHERE pinned = 0 AND id NOT IN (
+                SELECT id FROM clipboard_history WHERE pinned = 0 ORDER BY updated_at DESC LIMIT ?1
+             )",
+            params![max_unpinned as i64],
+        );
+        removed_imgs
+    }
+
+    fn map_clipboard_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<crate::clipboard::ClipboardEntry> {
+        Ok(crate::clipboard::ClipboardEntry {
+            id: row.get(0)?,
+            kind: row.get(1)?,
+            content: row.get(2)?,
+            preview: row.get(3)?,
+            image_width: row.get(4)?,
+            image_height: row.get(5)?,
+            char_count: row.get(6)?,
+            pinned: row.get::<_, i64>(7)? != 0,
+            created_at: row.get(8)?,
+            updated_at: row.get(9)?,
+            thumbnail_data_url: None,
+        })
     }
 }

@@ -11,6 +11,7 @@ import {
   speakWord,
 } from "../dictionary/utils";
 import type { Locale } from "../i18n";
+import type { TranslateConfig, TranslateResult } from "../types";
 import { DictionaryCard } from "./DictionaryCard";
 
 interface DictionaryPanelProps {
@@ -34,7 +35,15 @@ export function DictionaryPanel({
   onClose,
 }: DictionaryPanelProps) {
   const isZh = locale === "zh-CN";
+  const [panelTab, setPanelTab] = useState<"dict" | "translate">("dict");
   const [query, setQuery] = useState(initialQuery);
+  const [trSource, setTrSource] = useState("");
+  const [trOutput, setTrOutput] = useState("");
+  const [trProvider, setTrProvider] = useState("bing");
+  const [trTargetLang, setTrTargetLang] = useState("auto");
+  const [trLoading, setTrLoading] = useState(false);
+  const [trError, setTrError] = useState<string | null>(null);
+  const [trUsedProvider, setTrUsedProvider] = useState<string | null>(null);
   const [result, setResult] = useState<DictionaryLookupResult | null>(null);
   const [suggestions, setSuggestions] = useState<DictionaryEntry[]>([]);
   const [showSuggest, setShowSuggest] = useState(false);
@@ -103,6 +112,12 @@ export function DictionaryPanel({
   useEffect(() => {
     refreshStatus();
     refreshBookmarks();
+    invoke<TranslateConfig>("get_translate_config")
+      .then((cfg) => {
+        setTrProvider(cfg.provider || "bing");
+        setTrTargetLang(cfg.targetLang || "auto");
+      })
+      .catch(() => {});
     requestAnimationFrame(() => inputRef.current?.focus());
 
     const unlistenPromise = listen<DictionaryDownloadProgress>(
@@ -294,6 +309,27 @@ export function DictionaryPanel({
     );
   };
 
+  const handleRunTranslate = useCallback(() => {
+    const clean = trSource.trim();
+    if (!clean || trLoading) return;
+    setTrLoading(true);
+    setTrError(null);
+    invoke<TranslateResult>("translate_text_direct", {
+      text: clean,
+      providerOverride: trProvider,
+      targetLangOverride: trTargetLang,
+      configOverride: null,
+    })
+      .then((res) => {
+        setTrOutput(res.translatedText);
+        setTrUsedProvider(res.provider);
+      })
+      .catch((err) => {
+        setTrError(String(err));
+      })
+      .finally(() => setTrLoading(false));
+  }, [trSource, trLoading, trProvider, trTargetLang]);
+
   const packIsFull = status?.packType === "full";
   const packDownloading = Boolean(status?.downloading || (downloadProgress && downloadProgress.phase !== "done" && downloadProgress.phase !== "error"));
 
@@ -305,29 +341,48 @@ export function DictionaryPanel({
           <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--accent)]/15 text-xs font-bold text-[var(--accent)]">
             Aa
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-sm font-semibold">
-                {isZh ? "离线英汉词典" : "Offline Dictionary"}
-              </h1>
-              {status && (
-                <span
-                  className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${
-                    packIsFull
-                      ? "border-emerald-500/35 bg-emerald-500/12 text-emerald-500"
-                      : "border-[var(--border)] bg-[var(--surface-subtle)] text-[var(--fg-muted)]"
-                  }`}
-                >
-                  {packIsFull
-                    ? isZh
-                      ? `完整词库 · ${status.wordCount.toLocaleString()} 词`
-                      : `Full · ${status.wordCount.toLocaleString()}`
-                    : isZh
-                      ? `核心词库 · ${status.wordCount.toLocaleString()} 词`
-                      : `Core · ${status.wordCount.toLocaleString()}`}
-                </span>
-              )}
+          <div className="flex items-center gap-2">
+            <div className="flex items-center rounded-lg bg-[var(--surface-subtle)] p-0.5 text-xs">
+              <button
+                type="button"
+                onClick={() => setPanelTab("dict")}
+                className={`rounded-md px-2.5 py-1 font-medium transition-colors cursor-pointer ${
+                  panelTab === "dict"
+                    ? "bg-[var(--accent)] text-white"
+                    : "text-[var(--fg-muted)] hover:text-[var(--fg)]"
+                }`}
+              >
+                {isZh ? "离线词典" : "Dictionary"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPanelTab("translate")}
+                className={`rounded-md px-2.5 py-1 font-medium transition-colors cursor-pointer ${
+                  panelTab === "translate"
+                    ? "bg-[var(--accent)] text-white"
+                    : "text-[var(--fg-muted)] hover:text-[var(--fg)]"
+                }`}
+              >
+                {isZh ? "长文翻译" : "Translate"}
+              </button>
             </div>
+            {panelTab === "dict" && status && (
+              <span
+                className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${
+                  packIsFull
+                    ? "border-emerald-500/35 bg-emerald-500/12 text-emerald-500"
+                    : "border-[var(--border)] bg-[var(--surface-subtle)] text-[var(--fg-muted)]"
+                }`}
+              >
+                {packIsFull
+                  ? isZh
+                    ? `完整词库 · ${status.wordCount.toLocaleString()} 词`
+                    : `Full · ${status.wordCount.toLocaleString()}`
+                  : isZh
+                    ? `核心词库 · ${status.wordCount.toLocaleString()} 词`
+                    : `Core · ${status.wordCount.toLocaleString()}`}
+              </span>
+            )}
           </div>
         </div>
 
@@ -406,7 +461,177 @@ export function DictionaryPanel({
         </div>
       )}
 
-      {/* Search bar */}
+      {/* Body: Dictionary or Long-Text Translator */}
+      {panelTab === "translate" ? (
+        <div className="flex min-h-0 flex-1 flex-col gap-3 p-4 overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {[
+                { id: "bing", label: isZh ? "Bing 翻译 (免费)" : "Bing (Free)" },
+                { id: "google", label: isZh ? "Google (免费)" : "Google (Free)" },
+                { id: "deepl", label: "DeepL" },
+                { id: "llm", label: isZh ? "大模型 (LLM)" : "LLM" },
+                { id: "baidu", label: isZh ? "百度" : "Baidu" },
+              ].map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setTrProvider(opt.id)}
+                  className={`rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                    trProvider === opt.id
+                      ? "border-[var(--accent)] bg-[var(--accent)] text-white"
+                      : "border-[var(--border)] bg-[var(--surface)] text-[var(--fg-muted)] hover:text-[var(--fg)]"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex items-center gap-2">
+              <select
+                value={trTargetLang}
+                onChange={(e) => setTrTargetLang(e.target.value)}
+                className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs focus:outline-none"
+              >
+                <option value="auto">{isZh ? "自动中英互译" : "Auto (ZH ⇄ EN)"}</option>
+                <option value="zh">中文 (zh)</option>
+                <option value="en">English (en)</option>
+                <option value="ja">日本語 (ja)</option>
+                <option value="ko">한국어 (ko)</option>
+                <option value="fr">Français (fr)</option>
+                <option value="de">Deutsch (de)</option>
+              </select>
+              <button
+                type="button"
+                disabled={trLoading || !trSource.trim()}
+                onClick={handleRunTranslate}
+                className="rounded-md bg-[var(--accent)] px-3.5 py-1 text-xs font-medium text-white hover:opacity-90 disabled:opacity-45 cursor-pointer"
+              >
+                {trLoading
+                  ? isZh
+                    ? "翻译中..."
+                    : "Translating..."
+                  : isZh
+                    ? "翻译 (Ctrl+Enter)"
+                    : "Translate"}
+              </button>
+            </div>
+          </div>
+
+          <div className="grid min-h-0 flex-1 grid-cols-2 gap-3">
+            {/* Source pane */}
+            <div className="flex min-h-0 flex-col rounded-xl border border-[var(--border)] bg-[var(--surface)] overflow-hidden">
+              <div className="flex items-center justify-between border-b border-[var(--border)] px-3 py-1.5 text-[11px] text-[var(--fg-muted)]">
+                <span>
+                  {isZh ? "原文" : "Source"} ({trSource.length})
+                </span>
+                <div className="flex items-center gap-1.5">
+                  {trSource.trim() && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => speakWord(trSource.slice(0, 120), "us")}
+                        className="rounded px-1.5 py-0.5 hover:bg-[var(--surface-subtle)] hover:text-[var(--fg)] cursor-pointer"
+                      >
+                        🔊 {isZh ? "朗读" : "Speak"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTrSource("");
+                          setTrOutput("");
+                          setTrError(null);
+                        }}
+                        className="rounded px-1.5 py-0.5 hover:bg-[var(--surface-subtle)] hover:text-[var(--fg)] cursor-pointer"
+                      >
+                        {isZh ? "清空" : "Clear"}
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+              <textarea
+                value={trSource}
+                onChange={(e) => setTrSource(e.target.value)}
+                onKeyDown={(e) => {
+                  if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+                    e.preventDefault();
+                    handleRunTranslate();
+                  }
+                }}
+                placeholder={
+                  isZh
+                    ? "粘贴论文段落、技术文档或任意句子，按 Ctrl+Enter 立即翻译..."
+                    : "Paste paragraphs, paper abstracts, or sentences and press Ctrl+Enter..."
+                }
+                className="min-h-0 flex-1 resize-none bg-transparent p-3 text-[13px] leading-relaxed text-[var(--fg)] placeholder:text-[var(--fg-muted)] focus:outline-none"
+              />
+            </div>
+
+            {/* Output pane */}
+            <div className="flex min-h-0 flex-col rounded-xl border border-[var(--border)] bg-[var(--surface)] overflow-hidden">
+              <div className="flex items-center justify-between border-b border-[var(--border)] px-3 py-1.5 text-[11px] text-[var(--fg-muted)]">
+                <div className="flex items-center gap-1.5">
+                  <span>{isZh ? "译文" : "Translation"}</span>
+                  {trUsedProvider && (
+                    <span className="rounded bg-[var(--accent-soft)] px-1.5 py-0.2 font-mono text-[10px] text-[var(--accent)]">
+                      {trUsedProvider}
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {trOutput && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTrSource(trOutput);
+                          setTrOutput("");
+                        }}
+                        className="rounded px-1.5 py-0.5 hover:bg-[var(--surface-subtle)] hover:text-[var(--fg)] cursor-pointer"
+                      >
+                        ⇄ {isZh ? "回译" : "Swap"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard
+                            ?.writeText(trOutput)
+                            .then(() => onToast(isZh ? "已复制译文" : "Copied translation"))
+                            .catch(() => {});
+                        }}
+                        className="rounded bg-[var(--accent)]/15 px-2 py-0.5 font-medium text-[var(--accent)] hover:bg-[var(--accent)]/25 cursor-pointer"
+                      >
+                        {isZh ? "复制译文" : "Copy"}
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+              <div className="min-h-0 flex-1 overflow-y-auto p-3">
+                {trError ? (
+                  <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-400">
+                    {trError}
+                  </div>
+                ) : trOutput ? (
+                  <div className="whitespace-pre-wrap select-text text-[13px] leading-relaxed">
+                    {trOutput}
+                  </div>
+                ) : (
+                  <div className="flex h-full items-center justify-center text-xs text-[var(--fg-muted)]">
+                    {isZh
+                      ? "默认使用 Microsoft Bing 免 Key 国际翻译，支持随时切换 Google / DeepL / 大模型"
+                      : "Powered by zero-config Microsoft Bing, Google, DeepL, and LLMs"}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <>
+          {/* Search bar */}
       <div className="relative shrink-0 border-b border-[var(--border)] bg-[var(--surface)]/70 px-4 py-2.5">
         <div className="flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 focus-within:border-[var(--accent)]">
           <svg
@@ -760,6 +985,8 @@ export function DictionaryPanel({
           </div>
         </aside>
       </div>
+        </>
+      )}
     </div>
   );
 }

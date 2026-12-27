@@ -98,6 +98,9 @@ fn capture_selected_text_windows() -> (String, (i32, i32)) {
         let _ = GetCursorPos(&mut pt);
     }
 
+    // Suppress background clipboard history watcher while F4 sends Ctrl+C and restores clipboard.
+    let _clip_guard = crate::clipboard::suppress_capture();
+
     let prev_text = arboard::Clipboard::new()
         .ok()
         .and_then(|mut cb| cb.get_text().ok());
@@ -180,6 +183,8 @@ fn capture_selected_text_windows() -> (String, (i32, i32)) {
                 let _ = cb.set_text(orig);
             }
         }
+        // Let clipboard watcher observe the restored sequence before lifting the suppression guard.
+        std::thread::sleep(Duration::from_millis(80));
     }
 
     (captured, (pt.x, pt.y))

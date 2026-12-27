@@ -47,11 +47,13 @@ export interface AppSettings {
 }
 
 export interface ShellState {
+  appVersion: string;
   locale: string;
   shortcut: string | null;
   captureShortcut: string | null;
   pinShortcut: string | null;
   selectionShortcut: string | null;
+  clipboardShortcut: string | null;
   totalIndexed: number;
   indexing: boolean;
   everythingRunning: boolean;
@@ -81,12 +83,62 @@ export interface SnapHistoryEntry {
 
 export interface TranslateConfig {
   provider: string;
+  deeplApiKey: string;
   baiduAppId: string;
   baiduSecret: string;
   llmApiUrl: string;
   llmApiKey: string;
   llmModel: string;
   targetLang: string;
+}
+
+export interface TranslateResult {
+  sourceText: string;
+  translatedText: string;
+  provider: string;
+  targetLang: string;
+}
+
+export interface ClipboardEntry {
+  id: number;
+  kind: "text" | "url" | "code" | "color" | "image" | string;
+  content: string;
+  preview: string;
+  imageWidth: number;
+  imageHeight: number;
+  charCount: number;
+  pinned: boolean;
+  createdAt: number;
+  updatedAt: number;
+  thumbnailDataUrl: string | null;
+}
+
+export interface ClipboardStatus {
+  paused: boolean;
+  totalCount: number;
+  pinnedCount: number;
+  shortcut: string | null;
+}
+
+export interface UpdateCheckResult {
+  currentVersion: string;
+  latestVersion: string;
+  hasUpdate: boolean;
+  tagName: string;
+  releaseName: string;
+  releaseNotes: string;
+  downloadUrl: string | null;
+  assetName: string | null;
+  releaseUrl: string;
+  publishedAt: string;
+}
+
+export interface UpdateDownloadProgress {
+  phase: string;
+  percent: number;
+  downloadedMb: number;
+  totalMb: number;
+  message: string;
 }
 
 export interface HomeData {
@@ -111,6 +163,7 @@ export interface ExecuteResponse {
   openMarketplace: boolean;
   openDictionary: boolean;
   openDictionaryQuery: string | null;
+  openClipboard: boolean;
   openPluginId: string | null;
   messageKey: string | null;
   messageDetail: string | null;

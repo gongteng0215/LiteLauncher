@@ -1,5 +1,6 @@
 mod autostart;
 mod catalog;
+mod clipboard;
 mod db;
 mod dictionary;
 mod everything;
@@ -19,6 +20,7 @@ mod system_tools;
 mod translate;
 mod tray;
 mod types;
+mod updater;
 mod widgets;
 mod window;
 mod windows_list;
@@ -34,6 +36,7 @@ use std::{
 
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use catalog::IndexedEntry;
+use clipboard::{ClipboardEntry, ClipboardService, ClipboardStatus};
 use db::{Database, PluginReminderRecord, PluginWidgetRecord};
 use dictionary::{DictBookmarkRecord, DictionaryEngine, DictionaryEntry, DictionaryLookupResult, DictionaryStatus};
 use i18n::Locale;
@@ -58,11 +61,13 @@ use types::{
     ActionKind, ErrorLogEntry, ExecuteResponse, HomeData, ItemType, LaunchItem, SearchResponse,
     UsageRecord,
 };
+use updater::UpdateCheckResult;
 use window::WindowState;
 
 struct AppState {
     db: Arc<Database>,
     dictionary: Arc<DictionaryEngine>,
+    clipboard: Arc<ClipboardService>,
     providers: Arc<ProviderRegistry>,
     plugins: Arc<PluginManager>,
     catalog: Arc<RwLock<Vec<IndexedEntry>>>,
@@ -95,11 +100,13 @@ impl AppState {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ShellState {
+    app_version: String,
     locale: String,
     shortcut: Option<String>,
     capture_shortcut: Option<String>,
     pin_shortcut: Option<String>,
     selection_shortcut: Option<String>,
+    clipboard_shortcut: Option<String>,
     total_indexed: usize,
     indexing: bool,
     everything_running: bool,
@@ -161,11 +168,13 @@ fn get_shell_state(state: State<'_, AppState>) -> ShellState {
     let indexing = state.indexing.load(Ordering::SeqCst);
     let app_settings = AppSettings::load(&state.db, locale);
     ShellState {
+        app_version: updater::CURRENT_VERSION.to_string(),
         locale: locale.code().to_string(),
         shortcut: shortcuts.launcher,
         capture_shortcut: shortcuts.capture,
         pin_shortcut: shortcuts.pin,
         selection_shortcut: shortcuts.selection,
+        clipboard_shortcut: shortcuts.clipboard,
         total_indexed,
         indexing,
         everything_running: everything::is_running(),
@@ -631,6 +640,7 @@ async fn pick_and_pin_custom(
             open_marketplace: false,
             open_dictionary: false,
             open_dictionary_query: None,
+            open_clipboard: false,
             open_plugin_id: None,
             message_key: None,
             message_detail: None,
@@ -1421,6 +1431,7 @@ fn execute_action(
 
     if let Some(sys_cmd) = item.target.strip_prefix("command:system:") {
         match sys_cmd {
+            "clipboard" => return ExecuteResponse::ok_open_clipboard(),
             "dictionary" => return ExecuteResponse::ok_open_dictionary(None),
             "marketplace" => return ExecuteResponse::ok_open_marketplace(),
             "settings" => return ExecuteResponse::ok_open_settings(),
@@ -1960,6 +1971,145 @@ fn selection_open_in_dictionary(app: AppHandle, query: String) {
     );
 }
 
+// ==================== Direct Long-Text Translation ====================
+
+#[tauri::command]
+async fn translate_text_direct(
+    state: State<'_, AppState>,
+    text: String,
+    provider_override: Option<String>,
+    target_lang_override: Option<String>,
+    config_override: Option<TranslateConfig>,
+) -> Result<TranslateResult, String> {
+    let mut cfg = config_override.unwrap_or_else(|| TranslateConfig::load(&state.db));
+    if let Some(p) = provider_override {
+        if !p.trim().is_empty() {
+            cfg.provider = p;
+        }
+    }
+    if let Some(tl) = target_lang_override {
+        if !tl.trim().is_empty() {
+            cfg.target_lang = tl;
+        }
+    }
+    let default_to_zh = state.current_locale() == Locale::ZhCn;
+    tauri::async_runtime::spawn_blocking(move || {
+        translate::translate_text(&text, &cfg, default_to_zh)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+// ==================== Clipboard History Workbench ====================
+
+pub fn trigger_clipboard_from_shortcut(app: &AppHandle) {
+    window::show_main_window(app);
+    let _ = app.emit("launcher:open-clipboard", ());
+}
+
+#[tauri::command]
+fn clipboard_list(
+    state: State<'_, AppState>,
+    query: Option<String>,
+    kind: Option<String>,
+    pinned_only: Option<bool>,
+    limit: Option<usize>,
+) -> Vec<ClipboardEntry> {
+    state.clipboard.list(
+        query.as_deref(),
+        kind.as_deref(),
+        pinned_only.unwrap_or(false),
+        limit.unwrap_or(150),
+    )
+}
+
+#[tauri::command]
+fn clipboard_get_status(state: State<'_, AppState>) -> ClipboardStatus {
+    let (total_count, pinned_count) = state.clipboard.counts();
+    let shortcut = state
+        .shortcuts
+        .lock()
+        .ok()
+        .and_then(|g| g.clipboard.clone());
+    ClipboardStatus {
+        paused: state.clipboard.is_paused(),
+        total_count,
+        pinned_count,
+        shortcut,
+    }
+}
+
+#[tauri::command]
+fn clipboard_set_paused(state: State<'_, AppState>, paused: bool) {
+    state.clipboard.set_paused(paused);
+}
+
+#[tauri::command]
+async fn clipboard_copy(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: i64,
+    paste_after: Option<bool>,
+) -> Result<(), String> {
+    let svc = Arc::clone(&state.clipboard);
+    let do_paste = paste_after.unwrap_or(false);
+    let handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        svc.copy_entry(id)?;
+        if do_paste {
+            window::hide_main_window(&handle);
+            std::thread::sleep(std::time::Duration::from_millis(110));
+            clipboard::send_paste_shortcut();
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn clipboard_toggle_pin(state: State<'_, AppState>, id: i64) -> Result<bool, String> {
+    state.clipboard.toggle_pin(id)
+}
+
+#[tauri::command]
+fn clipboard_delete(state: State<'_, AppState>, id: i64) -> Result<(), String> {
+    state.clipboard.delete(id)
+}
+
+#[tauri::command]
+fn clipboard_clear(state: State<'_, AppState>, keep_pinned: Option<bool>) -> Result<usize, String> {
+    state.clipboard.clear(keep_pinned.unwrap_or(true))
+}
+
+// ==================== Independent Air Auto-Updater ====================
+
+#[tauri::command]
+fn updater_get_version() -> String {
+    updater::CURRENT_VERSION.to_string()
+}
+
+#[tauri::command]
+async fn updater_check() -> Result<UpdateCheckResult, String> {
+    tauri::async_runtime::spawn_blocking(updater::check_for_update)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn updater_download_and_install(
+    app: AppHandle,
+    download_url: String,
+    asset_name: String,
+) -> Result<String, String> {
+    let handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        updater::download_and_launch_installer(&handle, &download_url, &asset_name)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -1982,6 +2132,7 @@ pub fn run() {
                 &app_data_dir,
                 handle.path().resource_dir().ok(),
             ));
+            let clipboard = Arc::new(ClipboardService::new(Arc::clone(&db), &app_data_dir));
             let plugins = Arc::new(PluginManager::open(&app_data_dir));
 
             let initial_locale = db
@@ -2000,10 +2151,12 @@ pub fn run() {
             let db_for_widgets = Arc::clone(&db);
             let db_for_fs_watcher = Arc::clone(&db);
             let plugins_for_widgets = Arc::clone(&plugins);
+            let clipboard_for_watcher = Arc::clone(&clipboard);
 
             app.manage(AppState {
                 db,
                 dictionary,
+                clipboard,
                 providers: Arc::new(ProviderRegistry::with_defaults()),
                 plugins,
                 catalog: Arc::new(RwLock::new(cached_catalog)),
@@ -2026,6 +2179,8 @@ pub fn run() {
             spawn_reindex(handle.clone());
             // Start background reminder scheduler for plugin DDL/schedule alerts.
             reminders::spawn_scheduler(handle.clone(), db_for_reminders);
+            // Start low-CPU background clipboard history watcher.
+            clipboard_for_watcher.spawn_watcher(handle.clone());
             // Auto-hide floating desktop widgets whenever a fullscreen app/video/game covers their monitor.
             widgets::spawn_fullscreen_watcher(handle.clone(), db_for_fs_watcher);
 
@@ -2192,6 +2347,17 @@ pub fn run() {
             selection_get_payload,
             selection_close_popup,
             selection_open_in_dictionary,
+            translate_text_direct,
+            clipboard_list,
+            clipboard_get_status,
+            clipboard_set_paused,
+            clipboard_copy,
+            clipboard_toggle_pin,
+            clipboard_delete,
+            clipboard_clear,
+            updater_get_version,
+            updater_check,
+            updater_download_and_install,
         ])
         .run(tauri::generate_context!())
         .expect("error while running LiteLauncher Air");

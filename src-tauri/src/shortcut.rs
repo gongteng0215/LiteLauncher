@@ -14,6 +14,7 @@ const LAUNCHER_FALLBACKS: &[&str] = &[
 const CAPTURE_FALLBACKS: &[&str] = &["F1", "Ctrl+Shift+A", "Alt+A"];
 const PIN_FALLBACKS: &[&str] = &["F3", "Ctrl+Shift+P", "Shift+F3"];
 const SELECTION_FALLBACKS: &[&str] = &["F4", "Ctrl+Alt+D"];
+const CLIPBOARD_FALLBACKS: &[&str] = &["Ctrl+Shift+V", "Alt+Shift+V"];
 const CLICK_THROUGH_FALLBACKS: &[&str] = &["Ctrl+Shift+T"];
 
 #[derive(Debug, Clone, Default)]
@@ -22,6 +23,7 @@ pub struct RegisteredShortcuts {
     pub capture: Option<String>,
     pub pin: Option<String>,
     pub selection: Option<String>,
+    pub clipboard: Option<String>,
 }
 
 fn register_first<F>(app: &AppHandle, candidates: &[String], handler: F) -> Option<String>
@@ -92,10 +94,17 @@ pub fn register_all_shortcuts(app: &AppHandle) -> RegisteredShortcuts {
         });
     });
 
+    let clipboard_candidates: Vec<String> =
+        CLIPBOARD_FALLBACKS.iter().map(|s| s.to_string()).collect();
+    let clipboard = register_first(app, &clipboard_candidates, |app_handle| {
+        crate::trigger_clipboard_from_shortcut(app_handle);
+    });
+
     RegisteredShortcuts {
         launcher,
         capture,
         pin,
         selection,
+        clipboard,
     }
 }

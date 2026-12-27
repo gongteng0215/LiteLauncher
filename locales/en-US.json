@@ -15,7 +15,8 @@
   },
   "header": {
     "switchLanguage": "Switch language",
-    "openDictionary": "Offline Dictionary (F4 Lookup)",
+    "openClipboard": "Clipboard History (Ctrl+Shift+V)",
+    "openDictionary": "Offline Dictionary & Translate (F4)",
     "startCapture": "Screenshot (LiteSnap)",
     "openMarketplace": "Plugin Marketplace",
     "openSettings": "Settings (Ctrl+,)",
