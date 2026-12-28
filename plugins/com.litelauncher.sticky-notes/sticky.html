@@ -1200,7 +1200,13 @@
         stage.classList.remove("is-expanded");
         expWrap.style.display = "none";
         dockWrap.style.display = "block";
+        const now = new Date();
+        viewYear = now.getFullYear();
+        viewMonth = now.getMonth();
+        yearPageStart = Math.floor(viewYear / 12) * 12;
+        selectedDateKey = "";
         calViewMode = "days";
+        quickAddOpen = false;
         document.getElementById("opacityPop").classList.remove("open");
         document.getElementById("atmoPop").classList.remove("open");
       } else {
