@@ -33,6 +33,7 @@ pub struct CaptureMeta {
     pub window_rects: Vec<WindowRect>,
 }
 
+#[allow(dead_code)]
 pub fn capture_active_monitor() -> Result<CapturedFrame, String> {
     #[cfg(windows)]
     {
@@ -41,6 +42,28 @@ pub fn capture_active_monitor() -> Result<CapturedFrame, String> {
     #[cfg(not(windows))]
     {
         Err("Unsupported platform".to_string())
+    }
+}
+
+pub fn capture_all_monitors() -> Result<(Vec<CapturedFrame>, usize), String> {
+    #[cfg(windows)]
+    {
+        win::capture_all_monitors()
+    }
+    #[cfg(not(windows))]
+    {
+        Err("Unsupported platform".to_string())
+    }
+}
+
+pub fn monitor_rect_under_cursor() -> Option<(i32, i32, u32, u32)> {
+    #[cfg(windows)]
+    {
+        win::monitor_rect_under_cursor()
+    }
+    #[cfg(not(windows))]
+    {
+        None
     }
 }
 
@@ -112,9 +135,9 @@ mod win {
                 Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS},
                 Gdi::{
                     BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject,
-                    GetDC, GetDIBits, GetMonitorInfoW, MonitorFromPoint, ReleaseDC, SelectObject,
-                    BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, MONITORINFO,
-                    MONITOR_DEFAULTTONEAREST, SRCCOPY,
+                    EnumDisplayMonitors, GetDC, GetDIBits, GetMonitorInfoW, MonitorFromPoint,
+                    ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
+                    HDC, HMONITOR, MONITORINFO, MONITOR_DEFAULTTONEAREST, SRCCOPY,
                 },
             },
             UI::WindowsAndMessaging::{
@@ -322,6 +345,126 @@ mod win {
         ctx.rects
     }
 
+    unsafe extern "system" fn enum_monitors_cb(
+        hmon: HMONITOR,
+        _hdc: HDC,
+        _rc: *mut RECT,
+        lparam: LPARAM,
+    ) -> BOOL {
+        let list = &mut *(lparam.0 as *mut Vec<RECT>);
+        let mut mi = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if GetMonitorInfoW(hmon, &mut mi).as_bool() {
+            list.push(mi.rcMonitor);
+        }
+        BOOL(1)
+    }
+
+    pub fn monitor_rect_under_cursor() -> Option<(i32, i32, u32, u32)> {
+        unsafe {
+            let mut pt = POINT::default();
+            if GetCursorPos(&mut pt).is_err() {
+                return None;
+            }
+            let hmon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
+            let mut mi = MONITORINFO {
+                cbSize: size_of::<MONITORINFO>() as u32,
+                ..Default::default()
+            };
+            if !GetMonitorInfoW(hmon, &mut mi).as_bool() {
+                return None;
+            }
+            let r = mi.rcMonitor;
+            Some((
+                r.left,
+                r.top,
+                (r.right - r.left).max(1) as u32,
+                (r.bottom - r.top).max(1) as u32,
+            ))
+        }
+    }
+
+    unsafe fn capture_monitor_rect(screen_dc: HDC, rect: RECT) -> Result<CapturedFrame, String> {
+        let width = (rect.right - rect.left).max(1) as u32;
+        let height = (rect.bottom - rect.top).max(1) as u32;
+        let window_rects = collect_window_rects(rect);
+
+        let mem_dc = CreateCompatibleDC(Some(screen_dc));
+        if mem_dc.is_invalid() {
+            return Err("CreateCompatibleDC failed".to_string());
+        }
+        let bitmap = CreateCompatibleBitmap(screen_dc, width as i32, height as i32);
+        if bitmap.is_invalid() {
+            let _ = DeleteDC(mem_dc);
+            return Err("CreateCompatibleBitmap failed".to_string());
+        }
+
+        let old = SelectObject(mem_dc, bitmap.into());
+        let blt_ok = BitBlt(
+            mem_dc,
+            0,
+            0,
+            width as i32,
+            height as i32,
+            Some(screen_dc),
+            rect.left,
+            rect.top,
+            SRCCOPY,
+        );
+        SelectObject(mem_dc, old);
+
+        if blt_ok.is_err() {
+            let _ = DeleteObject(bitmap.into());
+            let _ = DeleteDC(mem_dc);
+            return Err("BitBlt failed".to_string());
+        }
+
+        let mut bmi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: width as i32,
+                biHeight: -(height as i32),
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+
+        let pixel_bytes = width * height * 4;
+        let mut bmp_bytes = vec![0u8; 54 + pixel_bytes as usize];
+        write_bmp_header(&mut bmp_bytes[..54], width, height, pixel_bytes);
+
+        let lines = GetDIBits(
+            mem_dc,
+            bitmap,
+            0,
+            height,
+            Some(bmp_bytes[54..].as_mut_ptr() as *mut _),
+            &mut bmi,
+            DIB_RGB_COLORS,
+        );
+
+        let _ = DeleteObject(bitmap.into());
+        let _ = DeleteDC(mem_dc);
+
+        if lines == 0 {
+            return Err("GetDIBits failed".to_string());
+        }
+
+        Ok(CapturedFrame {
+            x: rect.left,
+            y: rect.top,
+            width,
+            height,
+            bmp_bytes,
+            window_rects,
+        })
+    }
+
     pub fn capture_monitor_under_cursor() -> Result<CapturedFrame, String> {
         unsafe {
             let mut pt = POINT::default();
@@ -334,92 +477,57 @@ mod win {
             if !GetMonitorInfoW(hmon, &mut mi).as_bool() {
                 return Err("GetMonitorInfoW failed".to_string());
             }
-            let rect = mi.rcMonitor;
-            let width = (rect.right - rect.left).max(1) as u32;
-            let height = (rect.bottom - rect.top).max(1) as u32;
+            let screen_dc = GetDC(None);
+            if screen_dc.is_invalid() {
+                return Err("GetDC(NULL) failed".to_string());
+            }
+            let res = capture_monitor_rect(screen_dc, mi.rcMonitor);
+            let _ = ReleaseDC(None, screen_dc);
+            res
+        }
+    }
 
-            let window_rects = collect_window_rects(rect);
+    pub fn capture_all_monitors() -> Result<(Vec<CapturedFrame>, usize), String> {
+        unsafe {
+            let active_bounds = monitor_rect_under_cursor();
+            let mut rects: Vec<RECT> = Vec::new();
+            let _ = EnumDisplayMonitors(
+                None,
+                None,
+                Some(enum_monitors_cb),
+                LPARAM(&mut rects as *mut Vec<RECT> as isize),
+            );
+            if rects.is_empty() {
+                let single = capture_monitor_under_cursor()?;
+                return Ok((vec![single], 0));
+            }
 
             let screen_dc = GetDC(None);
             if screen_dc.is_invalid() {
                 return Err("GetDC(NULL) failed".to_string());
             }
-            let mem_dc = CreateCompatibleDC(Some(screen_dc));
-            if mem_dc.is_invalid() {
-                let _ = ReleaseDC(None, screen_dc);
-                return Err("CreateCompatibleDC failed".to_string());
+
+            let mut frames = Vec::with_capacity(rects.len());
+            for r in rects {
+                if let Ok(frame) = capture_monitor_rect(screen_dc, r) {
+                    frames.push(frame);
+                }
             }
-            let bitmap = CreateCompatibleBitmap(screen_dc, width as i32, height as i32);
-            if bitmap.is_invalid() {
-                let _ = DeleteDC(mem_dc);
-                let _ = ReleaseDC(None, screen_dc);
-                return Err("CreateCompatibleBitmap failed".to_string());
-            }
-
-            let old = SelectObject(mem_dc, bitmap.into());
-            let blt_ok = BitBlt(
-                mem_dc,
-                0,
-                0,
-                width as i32,
-                height as i32,
-                Some(screen_dc),
-                rect.left,
-                rect.top,
-                SRCCOPY,
-            );
-            SelectObject(mem_dc, old);
-
-            if blt_ok.is_err() {
-                let _ = DeleteObject(bitmap.into());
-                let _ = DeleteDC(mem_dc);
-                let _ = ReleaseDC(None, screen_dc);
-                return Err("BitBlt failed".to_string());
-            }
-
-            let mut bmi = BITMAPINFO {
-                bmiHeader: BITMAPINFOHEADER {
-                    biSize: size_of::<BITMAPINFOHEADER>() as u32,
-                    biWidth: width as i32,
-                    biHeight: -(height as i32),
-                    biPlanes: 1,
-                    biBitCount: 32,
-                    biCompression: BI_RGB.0,
-                    ..Default::default()
-                },
-                ..Default::default()
-            };
-
-            let pixel_bytes = width * height * 4;
-            let mut bmp_bytes = vec![0u8; 54 + pixel_bytes as usize];
-            write_bmp_header(&mut bmp_bytes[..54], width, height, pixel_bytes);
-
-            let lines = GetDIBits(
-                mem_dc,
-                bitmap,
-                0,
-                height,
-                Some(bmp_bytes[54..].as_mut_ptr() as *mut _),
-                &mut bmi,
-                DIB_RGB_COLORS,
-            );
-
-            let _ = DeleteObject(bitmap.into());
-            let _ = DeleteDC(mem_dc);
             let _ = ReleaseDC(None, screen_dc);
 
-            if lines == 0 {
-                return Err("GetDIBits failed".to_string());
+            if frames.is_empty() {
+                return Err("Failed to capture any display monitor".to_string());
             }
 
-            Ok(CapturedFrame {
-                x: rect.left,
-                y: rect.top,
-                width,
-                height,
-                bmp_bytes,
-                window_rects,
-            })
+            let active_idx = active_bounds
+                .and_then(|(ax, ay, aw, ah)| {
+                    frames
+                        .iter()
+                        .position(|f| f.x == ax && f.y == ay && f.width == aw && f.height == ah)
+                })
+                .unwrap_or(0);
+
+            Ok((frames, active_idx))
         }
     }
 }

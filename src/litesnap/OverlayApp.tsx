@@ -260,7 +260,6 @@ export default function OverlayApp() {
   const [meta, setMeta] = useState<CaptureMeta | null>(null);
   const [mode, setMode] = useState<"capture" | "picker" | "editor">("capture");
   const [sel, setSel] = useState<Rect | null>(null);
-  const [hoverRect, setHoverRect] = useState<Rect | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [tool, setTool] = useState<ToolKind>("select");
   const [color, setColor] = useState<string>("#ff3b30");
@@ -270,7 +269,6 @@ export default function OverlayApp() {
   const [undoStack, setUndoStack] = useState<Annotation[][]>([]);
   const [redoStack, setRedoStack] = useState<Annotation[][]>([]);
   const [selectedAnnId, setSelectedAnnId] = useState<number | null>(null);
-  const [draftAnn, setDraftAnn] = useState<Annotation | null>(null);
   const [textEditor, setTextEditor] = useState<{
     x: number;
     y: number;
@@ -279,14 +277,7 @@ export default function OverlayApp() {
     editId: number | null;
     openedAt: number;
   } | null>(null);
-  const [cursor, setCursor] = useState<{ x: number; y: number; hex: string; rgb: string } | null>(
-    null
-  );
-  const [pointerCss, setPointerCss] = useState<{
-    x: number;
-    y: number;
-    insideSel: boolean;
-  } | null>(null);
+  const [hideNativeCursor, setHideNativeCursor] = useState(false);
   const [ocrState, setOcrState] = useState<{
     loading: boolean;
     title: string;
@@ -298,16 +289,55 @@ export default function OverlayApp() {
   } | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
 
+  const bgCanvasRef = useRef<HTMLCanvasElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const dimContainerRef = useRef<HTMLDivElement>(null);
+  const dimTopRef = useRef<HTMLDivElement>(null);
+  const dimBottomRef = useRef<HTMLDivElement>(null);
+  const dimLeftRef = useRef<HTMLDivElement>(null);
+  const dimRightRef = useRef<HTMLDivElement>(null);
+  const selBoxRef = useRef<HTMLDivElement>(null);
+  const sizePillRef = useRef<HTMLDivElement>(null);
+  const loupeBoxRef = useRef<HTMLDivElement>(null);
   const loupeRef = useRef<HTMLCanvasElement>(null);
+  const loupeSwatchRef = useRef<HTMLSpanElement>(null);
+  const loupeHexRef = useRef<HTMLSpanElement>(null);
+  const brushPreviewRef = useRef<HTMLDivElement>(null);
   const textInputRef = useRef<HTMLTextAreaElement>(null);
   const sourceCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const sourceCtxRef = useRef<CanvasRenderingContext2D | null>(null);
   const sourcePixelsRef = useRef<ImageData | null>(null);
+  const pixelProbeRef = useRef<{ canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null>(null);
+  const canvasRectRef = useRef<DOMRect | null>(null);
+  const canvasHasPaintRef = useRef(false);
+  const annRafRef = useRef<number | null>(null);
   const latestSeqRef = useRef(0);
   const nextIdRef = useRef(1);
   const stepCounterRef = useRef(1);
   const recentQuickAnnsRef = useRef<{ id: number; time: number; x: number; y: number }[]>([]);
+
+  // Live state mirrors so pointer moves update GPU-composited DOM refs with ZERO React re-renders.
+  const metaRef = useRef<CaptureMeta | null>(null);
+  const modeRef = useRef<"capture" | "picker" | "editor">("capture");
+  const selRef = useRef<Rect | null>(null);
+  const hoverRectRef = useRef<Rect | null>(null);
+  const isDraggingRef = useRef(false);
+  const toolRef = useRef<ToolKind>("select");
+  const annotationsRef = useRef<Annotation[]>([]);
+  const draftAnnRef = useRef<Annotation | null>(null);
+  const selectedAnnIdRef = useRef<number | null>(null);
+  const textEditorRef = useRef<typeof textEditor>(null);
+  const ocrStateRef = useRef<typeof ocrState>(null);
+  const cursorRef = useRef<{ x: number; y: number; hex: string; rgb: string } | null>(null);
+  const hideNativeCursorRef = useRef(false);
+
+  metaRef.current = meta;
+  modeRef.current = mode;
+  toolRef.current = tool;
+  annotationsRef.current = annotations;
+  selectedAnnIdRef.current = selectedAnnId;
+  textEditorRef.current = textEditor;
+  ocrStateRef.current = ocrState;
 
   const dragRef = useRef<
     | { kind: "new-sel"; startX: number; startY: number; snapCandidate: Rect | null }
@@ -338,37 +368,148 @@ export default function OverlayApp() {
 
   const isZh = navigator.language.toLowerCase().startsWith("zh");
 
+  const hideLoupeDom = useCallback(() => {
+    if (loupeBoxRef.current) {
+      loupeBoxRef.current.style.display = "none";
+    }
+  }, []);
+
+  const hideBrushPreviewDom = useCallback(() => {
+    if (brushPreviewRef.current) {
+      brushPreviewRef.current.style.display = "none";
+    }
+    if (hideNativeCursorRef.current) {
+      hideNativeCursorRef.current = false;
+      setHideNativeCursor(false);
+    }
+  }, []);
+
+  const applySelectionDom = useCallback((box: Rect | null) => {
+    const dimCont = dimContainerRef.current;
+    const dimTop = dimTopRef.current;
+    const dimBottom = dimBottomRef.current;
+    const dimLeft = dimLeftRef.current;
+    const dimRight = dimRightRef.current;
+    const selBox = selBoxRef.current;
+    const sizePill = sizePillRef.current;
+    const curMeta = metaRef.current;
+    const curMode = modeRef.current;
+
+    if (!dimCont || !dimTop || !dimBottom || !dimLeft || !dimRight || !selBox || !sizePill) return;
+
+    if (curMode !== "capture" || !curMeta) {
+      dimCont.style.display = "none";
+      selBox.style.display = "none";
+      sizePill.style.display = "none";
+      return;
+    }
+
+    dimCont.style.display = "block";
+    const rect = canvasRectRef.current ?? canvasRef.current?.getBoundingClientRect() ?? null;
+    if (rect && rect.width > 0 && rect.height > 0) {
+      canvasRectRef.current = rect;
+    }
+
+    if (!box || box.w < 2 || box.h < 2 || !rect || rect.width <= 0 || rect.height <= 0) {
+      dimTop.style.cssText = "position:fixed;top:0;left:0;right:0;bottom:0;display:block;";
+      dimBottom.style.display = "none";
+      dimLeft.style.display = "none";
+      dimRight.style.display = "none";
+      selBox.style.display = "none";
+      sizePill.style.display = "none";
+      return;
+    }
+
+    const sx = rect.width / curMeta.width;
+    const sy = rect.height / curMeta.height;
+    const left = Math.round(rect.left + box.x * sx);
+    const top = Math.round(rect.top + box.y * sy);
+    const right = Math.round(rect.left + (box.x + box.w) * sx);
+    const bottom = Math.round(rect.top + (box.y + box.h) * sy);
+    const w = Math.max(0, right - left);
+    const h = Math.max(0, bottom - top);
+
+    dimTop.style.cssText = `position:fixed;top:0;left:0;right:0;height:${Math.max(0, top)}px;display:block;`;
+    dimBottom.style.cssText = `position:fixed;top:${bottom}px;left:0;right:0;bottom:0;display:block;`;
+    dimLeft.style.cssText = `position:fixed;top:${top}px;left:0;width:${Math.max(0, left)}px;height:${h}px;display:block;`;
+    dimRight.style.cssText = `position:fixed;top:${top}px;left:${right}px;right:0;height:${h}px;display:block;`;
+
+    selBox.style.display = "block";
+    selBox.style.left = `${left}px`;
+    selBox.style.top = `${top}px`;
+    selBox.style.width = `${w}px`;
+    selBox.style.height = `${h}px`;
+
+    if (box.w >= 6 && box.h >= 6) {
+      sizePill.style.display = "block";
+      sizePill.style.left = `${Math.max(6, left)}px`;
+      sizePill.style.top = `${Math.max(6, top - 30)}px`;
+      sizePill.textContent = `${box.w} × ${box.h}`;
+    } else {
+      sizePill.style.display = "none";
+    }
+  }, []);
+
   const resetSession = useCallback(() => {
+    if (annRafRef.current !== null) {
+      cancelAnimationFrame(annRafRef.current);
+      annRafRef.current = null;
+    }
+    selRef.current = null;
+    hoverRectRef.current = null;
+    isDraggingRef.current = false;
+    draftAnnRef.current = null;
+    cursorRef.current = null;
     setSel(null);
-    setHoverRect(null);
     setIsDragging(false);
     setTool("select");
     setAnnotations([]);
     setUndoStack([]);
     setRedoStack([]);
     setSelectedAnnId(null);
-    setDraftAnn(null);
     setTextEditor(null);
     setOcrState(null);
     setBanner(null);
+    hideLoupeDom();
+    hideBrushPreviewDom();
+    applySelectionDom(null);
     stepCounterRef.current = 1;
     recentQuickAnnsRef.current = [];
     dragRef.current = null;
+  }, [applySelectionDom, hideLoupeDom, hideBrushPreviewDom]);
+
+  const ensureSourceCanvas = useCallback((): {
+    canvas: HTMLCanvasElement;
+    ctx: CanvasRenderingContext2D;
+  } | null => {
+    if (sourceCanvasRef.current && sourceCtxRef.current) {
+      return { canvas: sourceCanvasRef.current, ctx: sourceCtxRef.current };
+    }
+    const bg = bgCanvasRef.current;
+    if (!bg || bg.width === 0 || bg.height === 0) return null;
+    const off = document.createElement("canvas");
+    off.width = bg.width;
+    off.height = bg.height;
+    const octx = off.getContext("2d", { willReadFrequently: true });
+    if (!octx) return null;
+    octx.drawImage(bg, 0, 0);
+    sourceCanvasRef.current = off;
+    sourceCtxRef.current = octx;
+    return { canvas: off, ctx: octx };
   }, []);
 
   const ensureSourcePixels = useCallback((): ImageData | null => {
     if (sourcePixelsRef.current) return sourcePixelsRef.current;
-    const off = sourceCanvasRef.current;
-    const octx = sourceCtxRef.current;
-    if (!off || !octx) return null;
+    const src = ensureSourceCanvas();
+    if (!src) return null;
     try {
-      const data = octx.getImageData(0, 0, off.width, off.height);
+      const data = src.ctx.getImageData(0, 0, src.canvas.width, src.canvas.height);
       sourcePixelsRef.current = data;
       return data;
     } catch (_) {
       return null;
     }
-  }, []);
+  }, [ensureSourceCanvas]);
 
   const loadFrame = useCallback(
     async (incomingMeta?: CaptureMeta) => {
@@ -388,16 +529,23 @@ export default function OverlayApp() {
           return;
         }
 
-        const off = document.createElement("canvas");
-        off.width = bitmap.width;
-        off.height = bitmap.height;
-        const octx = off.getContext("2d", { willReadFrequently: true });
-        octx?.drawImage(bitmap, 0, 0);
+        // Draw the frozen desktop screenshot ONCE to the GPU-backed static background canvas.
+        // Interactive drags only touch the transparent top overlay canvas (zero 20MB texture re-uploads!).
+        const bg = bgCanvasRef.current;
+        if (bg) {
+          if (bg.width !== bitmap.width || bg.height !== bitmap.height) {
+            bg.width = bitmap.width;
+            bg.height = bitmap.height;
+          }
+          const bgCtx = bg.getContext("2d");
+          bgCtx?.drawImage(bitmap, 0, 0);
+        }
         bitmap.close();
-        sourceCanvasRef.current = off;
-        sourceCtxRef.current = octx;
-        // Defer full-screen 16MB getImageData until mosaic actually needs it -> saves ~70ms on F1!
+        // Lazily create CPU pixel canvas only when color-picker or mosaic needs pixel readback.
+        sourceCanvasRef.current = null;
+        sourceCtxRef.current = null;
         sourcePixelsRef.current = null;
+        canvasRectRef.current = null;
 
         const canvas = canvasRef.current;
         if (canvas) {
@@ -406,25 +554,29 @@ export default function OverlayApp() {
             canvas.height = m.height;
           }
           const ctx = canvas.getContext("2d");
-          if (ctx) {
-            ctx.drawImage(off, 0, 0);
-            if (m.mode !== "picker") {
-              ctx.fillStyle = "rgba(6, 8, 14, 0.42)";
-              ctx.fillRect(0, 0, canvas.width, canvas.height);
-            }
-          }
+          ctx?.clearRect(0, 0, canvas.width, canvas.height);
+          canvasHasPaintRef.current = false;
         }
 
+        metaRef.current = m;
         setMeta(m);
         const nextMode =
           m.mode === "picker" ? "picker" : m.mode === "editor" ? "editor" : "capture";
+        modeRef.current = nextMode;
         setMode(nextMode);
         if (nextMode === "editor") {
-          setSel({ x: 0, y: 0, w: m.width, h: m.height });
+          const fullSel = { x: 0, y: 0, w: m.width, h: m.height };
+          selRef.current = fullSel;
+          setSel(fullSel);
         }
+        applySelectionDom(null);
         // Wait for 2 animation frames so Chromium commits the fresh canvas to DWM BEFORE showing!
         const targetSeq = m.seq;
         requestAnimationFrame(() => {
+          if (canvasRef.current) {
+            canvasRectRef.current = canvasRef.current.getBoundingClientRect();
+          }
+          applySelectionDom(nextMode === "capture" ? selRef.current : null);
           requestAnimationFrame(() => {
             if (latestSeqRef.current === targetSeq) {
               invoke("litesnap_overlay_ready", { seq: targetSeq }).catch(() => {});
@@ -435,7 +587,7 @@ export default function OverlayApp() {
         // Ignore if pre-warmed overlay mounted before first capture.
       }
     },
-    [resetSession]
+    [resetSession, applySelectionDom]
   );
 
   useEffect(() => {
@@ -485,163 +637,159 @@ export default function OverlayApp() {
     el.style.height = `${el.scrollHeight}px`;
   }, [textEditor?.value, textEditor?.maxWidth, toolWidths.text]);
 
+  const refreshCanvasRect = useCallback((): DOMRect | null => {
+    const canvas = canvasRef.current;
+    if (!canvas) return null;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+      canvasRectRef.current = rect;
+    }
+    return canvasRectRef.current ?? rect;
+  }, []);
+
+  useEffect(() => {
+    const onResize = () => {
+      refreshCanvasRect();
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [refreshCanvasRect]);
+
+  useEffect(() => {
+    canvasRectRef.current = null;
+    const id = requestAnimationFrame(() => refreshCanvasRect());
+    return () => cancelAnimationFrame(id);
+  }, [meta, mode, refreshCanvasRect]);
+
   const toImgCoords = useCallback(
     (clientX: number, clientY: number) => {
-      const canvas = canvasRef.current;
-      if (!canvas || !meta) return { x: clientX, y: clientY };
-      const rect = canvas.getBoundingClientRect();
-      const sx = meta.width / Math.max(1, rect.width);
-      const sy = meta.height / Math.max(1, rect.height);
+      const curMeta = metaRef.current;
+      const rect = canvasRectRef.current ?? refreshCanvasRect();
+      if (!rect || !curMeta) return { x: clientX, y: clientY };
+      const sx = curMeta.width / Math.max(1, rect.width);
+      const sy = curMeta.height / Math.max(1, rect.height);
       return {
-        x: Math.max(0, Math.min(meta.width, (clientX - rect.left) * sx)),
-        y: Math.max(0, Math.min(meta.height, (clientY - rect.top) * sy)),
+        x: Math.max(0, Math.min(curMeta.width, (clientX - rect.left) * sx)),
+        y: Math.max(0, Math.min(curMeta.height, (clientY - rect.top) * sy)),
       };
     },
-    [meta]
+    [refreshCanvasRect]
   );
 
   const toCssCoords = useCallback(
     (ix: number, iy: number) => {
-      const canvas = canvasRef.current;
-      if (!canvas || !meta) return { x: ix, y: iy };
-      const rect = canvas.getBoundingClientRect();
+      const curMeta = metaRef.current;
+      const rect = canvasRectRef.current ?? refreshCanvasRect();
+      if (!rect || !curMeta) return { x: ix, y: iy };
       return {
-        x: rect.left + (ix / meta.width) * rect.width,
-        y: rect.top + (iy / meta.height) * rect.height,
+        x: rect.left + (ix / curMeta.width) * rect.width,
+        y: rect.top + (iy / curMeta.height) * rect.height,
       };
     },
-    [meta]
+    [refreshCanvasRect]
   );
 
   const cssScale = (() => {
-    const canvas = canvasRef.current;
-    if (!canvas || !meta) return 1;
-    const rect = canvas.getBoundingClientRect();
-    return rect.width > 0 ? rect.width / meta.width : 1;
+    const rect = canvasRectRef.current;
+    if (!rect || !meta || rect.width <= 0) return 1;
+    return rect.width / meta.width;
   })();
 
-  // Render frozen frame + scrim + selection + annotations.
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    const src = sourceCanvasRef.current;
-    if (!canvas || !src || !meta) return;
-    const needsMosaic =
-      draftAnn?.tool === "mosaic" || annotations.some((a) => a.tool === "mosaic");
-    const srcPixels = needsMosaic ? ensureSourcePixels() : sourcePixelsRef.current;
-    if (canvas.width !== meta.width || canvas.height !== meta.height) {
-      canvas.width = meta.width;
-      canvas.height = meta.height;
-    }
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
+  // Render ONLY annotations on the transparent canvas.
+  // Scrim and selection box are pure GPU-composited DOM divs (0 canvas work during selection drag!).
+  const renderOverlay = useCallback(
+    (overrides?: {
+      sel?: Rect | null;
+      annotations?: Annotation[];
+      draftAnn?: Annotation | null;
+      selectedAnnId?: number | null;
+    }) => {
+      const canvas = canvasRef.current;
+      const bg = bgCanvasRef.current;
+      const curMeta = metaRef.current;
+      if (!canvas || !bg || !curMeta) return;
 
-    ctx.drawImage(src, 0, 0);
+      const curMode = modeRef.current;
+      const curSel = overrides?.sel !== undefined ? overrides.sel : selRef.current;
+      const curAnns = overrides?.annotations ?? annotationsRef.current;
+      const curDraft = overrides?.draftAnn !== undefined ? overrides.draftAnn : draftAnnRef.current;
+      const curSelAnnId =
+        overrides?.selectedAnnId !== undefined ? overrides.selectedAnnId : selectedAnnIdRef.current;
+      const editId = textEditorRef.current?.editId ?? null;
 
-    if (mode === "editor") {
-      for (const ann of annotations) {
-        if (textEditor?.editId === ann.id) continue;
-        drawAnnotation(ctx, ann, src, srcPixels, ann.id === selectedAnnId);
-      }
-      if (draftAnn) {
-        drawAnnotation(ctx, draftAnn, src, srcPixels, false);
-      }
-    } else if (mode === "capture") {
-      ctx.fillStyle = "rgba(6, 8, 14, 0.42)";
-      const activeBox = sel && sel.w >= 2 && sel.h >= 2 ? sel : !isDragging ? hoverRect : null;
-      if (!activeBox || activeBox.w < 2 || activeBox.h < 2) {
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-      } else {
-        ctx.fillRect(0, 0, canvas.width, activeBox.y);
-        ctx.fillRect(
-          0,
-          activeBox.y + activeBox.h,
-          canvas.width,
-          canvas.height - (activeBox.y + activeBox.h)
-        );
-        ctx.fillRect(0, activeBox.y, activeBox.x, activeBox.h);
-        ctx.fillRect(
-          activeBox.x + activeBox.w,
-          activeBox.y,
-          canvas.width - (activeBox.x + activeBox.w),
-          activeBox.h
-        );
-
-        if (sel && sel.w >= 2 && sel.h >= 2) {
-          ctx.save();
-          ctx.beginPath();
-          ctx.rect(sel.x, sel.y, sel.w, sel.h);
-          ctx.clip();
-          for (const ann of annotations) {
-            if (textEditor?.editId === ann.id) continue;
-            drawAnnotation(ctx, ann, src, srcPixels, ann.id === selectedAnnId);
-          }
-          if (draftAnn) {
-            drawAnnotation(ctx, draftAnn, src, srcPixels, false);
-          }
-          ctx.restore();
-
-          ctx.strokeStyle = "#9d63ff";
-          ctx.lineWidth = Math.max(2, (window.devicePixelRatio || 1) * 1.5);
-          ctx.strokeRect(sel.x + 0.5, sel.y + 0.5, sel.w - 1, sel.h - 1);
-        } else {
-          ctx.save();
-          ctx.strokeStyle = "#9d63ff";
-          ctx.lineWidth = Math.max(2.5, (window.devicePixelRatio || 1) * 2);
-          ctx.strokeRect(activeBox.x + 1, activeBox.y + 1, activeBox.w - 2, activeBox.h - 2);
-          ctx.restore();
+      const hasWork = curAnns.length > 0 || curDraft !== null;
+      if (!hasWork) {
+        if (canvasHasPaintRef.current) {
+          const ctx = canvas.getContext("2d");
+          ctx?.clearRect(0, 0, canvas.width, canvas.height);
+          canvasHasPaintRef.current = false;
         }
+        return;
       }
-    }
-  }, [meta, mode, sel, hoverRect, isDragging, annotations, draftAnn, selectedAnnId, textEditor?.editId]);
 
-  // Render 11x11 pixel magnifier loupe.
+      if (canvas.width !== curMeta.width || canvas.height !== curMeta.height) {
+        canvas.width = curMeta.width;
+        canvas.height = curMeta.height;
+      }
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      canvasHasPaintRef.current = true;
+
+      const needsMosaic =
+        curDraft?.tool === "mosaic" || curAnns.some((a) => a.tool === "mosaic");
+      const srcPixels = needsMosaic ? ensureSourcePixels() : sourcePixelsRef.current;
+
+      if (curMode === "editor") {
+        for (const ann of curAnns) {
+          if (editId === ann.id) continue;
+          drawAnnotation(ctx, ann, bg, srcPixels, ann.id === curSelAnnId);
+        }
+        if (curDraft) {
+          drawAnnotation(ctx, curDraft, bg, srcPixels, false);
+        }
+      } else if (curMode === "capture" && curSel && curSel.w >= 2 && curSel.h >= 2) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(curSel.x, curSel.y, curSel.w, curSel.h);
+        ctx.clip();
+        for (const ann of curAnns) {
+          if (editId === ann.id) continue;
+          drawAnnotation(ctx, ann, bg, srcPixels, ann.id === curSelAnnId);
+        }
+        if (curDraft) {
+          drawAnnotation(ctx, curDraft, bg, srcPixels, false);
+        }
+        ctx.restore();
+      }
+    },
+    [ensureSourcePixels]
+  );
+
+  // Sync DOM scrim/selection and annotation canvas whenever React state commits.
   useEffect(() => {
-    const loupe = loupeRef.current;
-    const src = sourceCanvasRef.current;
-    if (!loupe || !src || !cursor) return;
-    const lctx = loupe.getContext("2d");
-    if (!lctx) return;
-    const grid = 11;
-    const cell = 9;
-    loupe.width = grid * cell;
-    loupe.height = grid * cell;
-    lctx.imageSmoothingEnabled = false;
-    lctx.fillStyle = "#0f172a";
-    lctx.fillRect(0, 0, loupe.width, loupe.height);
-    const half = Math.floor(grid / 2);
-    lctx.drawImage(
-      src,
-      Math.floor(cursor.x) - half,
-      Math.floor(cursor.y) - half,
-      grid,
-      grid,
-      0,
-      0,
-      loupe.width,
-      loupe.height
-    );
-    lctx.strokeStyle = "rgba(255,255,255,0.22)";
-    lctx.lineWidth = 1;
-    for (let i = 1; i < grid; i++) {
-      lctx.beginPath();
-      lctx.moveTo(i * cell, 0);
-      lctx.lineTo(i * cell, loupe.height);
-      lctx.stroke();
-      lctx.beginPath();
-      lctx.moveTo(0, i * cell);
-      lctx.lineTo(loupe.width, i * cell);
-      lctx.stroke();
+    if (!isDraggingRef.current) {
+      selRef.current = sel;
     }
-    lctx.strokeStyle = "#9d63ff";
-    lctx.lineWidth = 2;
-    lctx.strokeRect(half * cell, half * cell, cell, cell);
-  }, [cursor]);
+    applySelectionDom(
+      sel && sel.w >= 2 && sel.h >= 2 ? sel : !isDraggingRef.current ? hoverRectRef.current : null
+    );
+    renderOverlay();
+  }, [meta, mode, sel, isDragging, annotations, selectedAnnId, textEditor?.editId, applySelectionDom, renderOverlay]);
+
+  // Allow automatic monitor switching across screens only while idle (no active selection or drag).
+  useEffect(() => {
+    if (mode === "editor") return;
+    const locked = isDragging || Boolean(sel && sel.w >= 2 && sel.h >= 2);
+    invoke("litesnap_set_monitor_lock", { locked }).catch(() => {});
+  }, [mode, isDragging, sel]);
 
   const exportCroppedPng = useCallback(
     (overrideAnnotations?: Annotation[], overrideSel?: Rect): string | null => {
-      const src = sourceCanvasRef.current;
+      const bg = bgCanvasRef.current;
       const box = overrideSel ?? sel;
-      if (!src || !box || box.w < 2 || box.h < 2) return null;
+      if (!bg || bg.width === 0 || !box || box.w < 2 || box.h < 2) return null;
       const list = overrideAnnotations ?? annotations;
       const srcPixels = list.some((a) => a.tool === "mosaic")
         ? ensureSourcePixels()
@@ -651,16 +799,16 @@ export default function OverlayApp() {
       out.height = box.h;
       const ctx = out.getContext("2d");
       if (!ctx) return null;
-      ctx.drawImage(src, box.x, box.y, box.w, box.h, 0, 0, box.w, box.h);
+      ctx.drawImage(bg, box.x, box.y, box.w, box.h, 0, 0, box.w, box.h);
       ctx.save();
       ctx.translate(-box.x, -box.y);
       for (const ann of list) {
-        drawAnnotation(ctx, ann, src, srcPixels, false);
+        drawAnnotation(ctx, ann, bg, srcPixels, false);
       }
       ctx.restore();
       return out.toDataURL("image/png");
     },
-    [sel, annotations]
+    [sel, annotations, ensureSourcePixels]
   );
 
   const commitAnnotations = useCallback(
@@ -900,9 +1048,10 @@ export default function OverlayApp() {
         return;
       }
 
-      if ((mode === "picker" || !sel) && e.key.toLowerCase() === "c" && cursor) {
+      if ((mode === "picker" || !sel) && e.key.toLowerCase() === "c" && cursorRef.current) {
         e.preventDefault();
-        invoke("litesnap_copy_color", { text: e.shiftKey ? cursor.rgb : cursor.hex }).catch(
+        const c = cursorRef.current;
+        invoke("litesnap_copy_color", { text: e.shiftKey ? c.rgb : c.hex }).catch(
           () => {}
         );
         return;
@@ -938,7 +1087,6 @@ export default function OverlayApp() {
     ocrState,
     mode,
     sel,
-    cursor,
     selectedAnnId,
     handleClose,
     handleUndo,
@@ -949,35 +1097,97 @@ export default function OverlayApp() {
     handleDelete,
   ]);
 
-  const updateCursorSample = (clientX: number, clientY: number) => {
-    const src = sourceCanvasRef.current;
-    const octx = sourceCtxRef.current;
-    if (!src || !octx) return;
-    const pt = toImgCoords(clientX, clientY);
-    const ix = Math.max(0, Math.min(src.width - 1, Math.floor(pt.x)));
-    const iy = Math.max(0, Math.min(src.height - 1, Math.floor(pt.y)));
-    let r = 0;
-    let g = 0;
-    let b = 0;
-    const px = sourcePixelsRef.current;
-    if (px) {
-      const off = (iy * px.width + ix) * 4;
-      r = px.data[off];
-      g = px.data[off + 1];
-      b = px.data[off + 2];
-    } else {
-      const d = octx.getImageData(ix, iy, 1, 1).data;
-      r = d[0];
-      g = d[1];
-      b = d[2];
-    }
-    setCursor({
-      x: ix,
-      y: iy,
-      hex: rgbToHex(r, g, b),
-      rgb: `rgb(${r}, ${g}, ${b})`,
-    });
-  };
+  // Update 11x11 pixel magnifier loupe + single-pixel color probe directly via DOM refs.
+  // Never copies the full-screen canvas to CPU and triggers ZERO React re-renders!
+  const updateLoupeDom = useCallback(
+    (clientX: number, clientY: number) => {
+      const bg = bgCanvasRef.current;
+      const loupeBox = loupeBoxRef.current;
+      const loupe = loupeRef.current;
+      if (!bg || bg.width === 0 || !loupeBox || !loupe) return;
+
+      const pt = toImgCoords(clientX, clientY);
+      const ix = Math.max(0, Math.min(bg.width - 1, Math.floor(pt.x)));
+      const iy = Math.max(0, Math.min(bg.height - 1, Math.floor(pt.y)));
+
+      let probe = pixelProbeRef.current;
+      if (!probe) {
+        const c = document.createElement("canvas");
+        c.width = 1;
+        c.height = 1;
+        const ctx = c.getContext("2d", { willReadFrequently: true });
+        if (ctx) {
+          probe = { canvas: c, ctx };
+          pixelProbeRef.current = probe;
+        }
+      }
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      if (sourcePixelsRef.current) {
+        const px = sourcePixelsRef.current;
+        const off = (iy * px.width + ix) * 4;
+        r = px.data[off];
+        g = px.data[off + 1];
+        b = px.data[off + 2];
+      } else if (probe) {
+        probe.ctx.drawImage(bg, ix, iy, 1, 1, 0, 0, 1, 1);
+        const d = probe.ctx.getImageData(0, 0, 1, 1).data;
+        r = d[0];
+        g = d[1];
+        b = d[2];
+      }
+
+      const hex = rgbToHex(r, g, b);
+      cursorRef.current = { x: ix, y: iy, hex, rgb: `rgb(${r}, ${g}, ${b})` };
+
+      const w = 114;
+      const h = 136;
+      const left = clientX + 18 + w > window.innerWidth ? clientX - w - 14 : clientX + 18;
+      const top = clientY + 18 + h > window.innerHeight ? clientY - h - 14 : clientY + 18;
+      loupeBox.style.display = "block";
+      loupeBox.style.transform = `translate3d(${Math.round(left)}px, ${Math.round(top)}px, 0)`;
+
+      if (loupeSwatchRef.current) {
+        loupeSwatchRef.current.style.backgroundColor = hex;
+      }
+      if (loupeHexRef.current) {
+        loupeHexRef.current.textContent = hex;
+      }
+
+      const lctx = loupe.getContext("2d");
+      if (lctx) {
+        const grid = 11;
+        const cell = 9;
+        const size = grid * cell;
+        if (loupe.width !== size || loupe.height !== size) {
+          loupe.width = size;
+          loupe.height = size;
+        }
+        lctx.imageSmoothingEnabled = false;
+        lctx.fillStyle = "#0f172a";
+        lctx.fillRect(0, 0, size, size);
+        const half = Math.floor(grid / 2);
+        lctx.drawImage(bg, ix - half, iy - half, grid, grid, 0, 0, size, size);
+        lctx.strokeStyle = "rgba(255,255,255,0.22)";
+        lctx.lineWidth = 1;
+        for (let i = 1; i < grid; i++) {
+          lctx.beginPath();
+          lctx.moveTo(i * cell, 0);
+          lctx.lineTo(i * cell, size);
+          lctx.stroke();
+          lctx.beginPath();
+          lctx.moveTo(0, i * cell);
+          lctx.lineTo(size, i * cell);
+          lctx.stroke();
+        }
+        lctx.strokeStyle = "#9d63ff";
+        lctx.lineWidth = 2;
+        lctx.strokeRect(half * cell, half * cell, cell, cell);
+      }
+    },
+    [toImgCoords]
+  );
 
   const onCanvasMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
     if (e.button === 2) {
@@ -1004,8 +1214,9 @@ export default function OverlayApp() {
     const pt = toImgCoords(e.clientX, e.clientY);
 
     if (mode === "picker") {
-      if (cursor) {
-        invoke("litesnap_copy_color", { text: e.shiftKey ? cursor.rgb : cursor.hex }).catch(
+      const c = cursorRef.current;
+      if (c) {
+        invoke("litesnap_copy_color", { text: e.shiftKey ? c.rgb : c.hex }).catch(
           () => {}
         );
       }
@@ -1013,14 +1224,19 @@ export default function OverlayApp() {
     }
 
     if (!sel) {
+      const initialSel = { x: Math.round(pt.x), y: Math.round(pt.y), w: 0, h: 0 };
       dragRef.current = {
         kind: "new-sel",
         startX: pt.x,
         startY: pt.y,
-        snapCandidate: hoverRect,
+        snapCandidate: hoverRectRef.current,
       };
+      isDraggingRef.current = true;
+      selRef.current = initialSel;
+      invoke("litesnap_set_monitor_lock", { locked: true }).catch(() => {});
+      hideLoupeDom();
+      applySelectionDom(null);
       setIsDragging(true);
-      setSel({ x: Math.round(pt.x), y: Math.round(pt.y), w: 0, h: 0 });
       return;
     }
 
@@ -1137,158 +1353,240 @@ export default function OverlayApp() {
           ? [{ x: pt.x, y: pt.y }]
           : undefined,
     };
-    setDraftAnn(newAnn);
+    draftAnnRef.current = newAnn;
     dragRef.current = { kind: "draw-ann", ann: newAnn, startX: pt.x, startY: pt.y };
+    isDraggingRef.current = true;
     setIsDragging(true);
+    renderOverlay({ draftAnn: newAnn });
   };
 
   const findWindowRectAt = useCallback(
     (ix: number, iy: number): Rect | null => {
-      if (!meta || !meta.windowRects || meta.windowRects.length === 0) return null;
-      for (const r of meta.windowRects) {
+      const curMeta = metaRef.current;
+      if (!curMeta || !curMeta.windowRects || curMeta.windowRects.length === 0) return null;
+      for (const r of curMeta.windowRects) {
         if (ix >= r.x && ix <= r.x + r.w && iy >= r.y && iy <= r.y + r.h) {
           return r;
         }
       }
       return null;
     },
-    [meta]
+    []
   );
 
-  const onMouseMove = (e: React.MouseEvent) => {
-    const pt = toImgCoords(e.clientX, e.clientY);
-    if (mode === "picker" || !sel) {
-      updateCursorSample(e.clientX, e.clientY);
-    }
-    if (sel) {
-      const inside =
-        pt.x >= sel.x && pt.x <= sel.x + sel.w && pt.y >= sel.y && pt.y <= sel.y + sel.h;
-      setPointerCss({ x: e.clientX, y: e.clientY, insideSel: inside });
-    } else if (pointerCss) {
-      setPointerCss(null);
-    }
-
-    if (mode === "capture" && !sel && !dragRef.current) {
-      const hit = findWindowRectAt(pt.x, pt.y);
-      setHoverRect((prev) => {
-        if (!prev && !hit) return prev;
-        if (
-          prev &&
-          hit &&
-          prev.x === hit.x &&
-          prev.y === hit.y &&
-          prev.w === hit.w &&
-          prev.h === hit.h
-        ) {
-          return prev;
-        }
-        return hit;
+  const scheduleAnnotationPaint = useCallback(() => {
+    if (annRafRef.current === null) {
+      annRafRef.current = requestAnimationFrame(() => {
+        annRafRef.current = null;
+        renderOverlay();
       });
     }
+  }, [renderOverlay]);
 
-    const d = dragRef.current;
-    if (!d || !meta) return;
+  const onMouseMove = useCallback(
+    (e: React.MouseEvent) => {
+      const clientX = e.clientX;
+      const clientY = e.clientY;
+      const pt = toImgCoords(clientX, clientY);
+      const curMeta = metaRef.current;
+      const curMode = modeRef.current;
+      const curSel = selRef.current;
+      const d = dragRef.current;
 
-    if (d.kind === "new-sel") {
-      setSel(normalizeRect(d.startX, d.startY, pt.x, pt.y));
-    } else if (d.kind === "move-sel") {
-      const dx = Math.round(pt.x - d.startX);
-      const dy = Math.round(pt.y - d.startY);
-      if (!d.moved && Math.hypot(dx, dy) < 4) return;
-      if (!d.moved) {
-        d.moved = true;
-        setIsDragging(true);
+      if (curMode === "picker" || (!curSel && !d)) {
+        updateLoupeDom(clientX, clientY);
       }
-      const nx = Math.max(0, Math.min(meta.width - d.orig.w, d.orig.x + dx));
-      const ny = Math.max(0, Math.min(meta.height - d.orig.h, d.orig.y + dy));
-      setSel({ x: nx, y: ny, w: d.orig.w, h: d.orig.h });
-    } else if (d.kind === "resize-sel") {
-      let x1 = d.orig.x;
-      let y1 = d.orig.y;
-      let x2 = d.orig.x + d.orig.w;
-      let y2 = d.orig.y + d.orig.h;
-      if (d.handle.includes("w")) x1 = pt.x;
-      if (d.handle.includes("e")) x2 = pt.x;
-      if (d.handle.includes("n")) y1 = pt.y;
-      if (d.handle.includes("s")) y2 = pt.y;
-      setSel(normalizeRect(x1, y1, x2, y2));
-    } else if (d.kind === "draw-ann") {
-      const updated: Annotation = d.ann.points
-        ? { ...d.ann, x2: pt.x, y2: pt.y, points: [...d.ann.points, { x: pt.x, y: pt.y }] }
-        : { ...d.ann, x2: pt.x, y2: pt.y };
-      d.ann = updated;
-      setDraftAnn(updated);
-    } else if (d.kind === "move-ann") {
-      if (!d.moved && Math.hypot(pt.x - d.startX, pt.y - d.startY) < 4) return;
-      if (!d.moved) {
-        d.moved = true;
-        setIsDragging(true);
+
+      // Live brush / eraser / step preview updated directly via DOM transform (0 React re-renders).
+      const curTool = toolRef.current;
+      const wantsBrush =
+        Boolean(curSel && !textEditorRef.current && !ocrStateRef.current) &&
+        (isBrushPreviewTool(curTool) || curTool === "step");
+      if (wantsBrush && curSel) {
+        const inside =
+          pt.x >= curSel.x &&
+          pt.x <= curSel.x + curSel.w &&
+          pt.y >= curSel.y &&
+          pt.y <= curSel.y + curSel.h;
+        if (inside) {
+          if (brushPreviewRef.current) {
+            brushPreviewRef.current.style.display = "flex";
+            brushPreviewRef.current.style.transform = `translate3d(${Math.round(clientX)}px, ${Math.round(clientY)}px, 0) translate(-50%, -50%)`;
+          }
+          if (!hideNativeCursorRef.current) {
+            hideNativeCursorRef.current = true;
+            setHideNativeCursor(true);
+          }
+        } else {
+          hideBrushPreviewDom();
+        }
+      } else if (hideNativeCursorRef.current) {
+        hideBrushPreviewDom();
       }
-      const dx = pt.x - d.lastX;
-      const dy = pt.y - d.lastY;
-      d.lastX = pt.x;
-      d.lastY = pt.y;
-      setAnnotations((prev) => {
-        if (!d.pushedUndo) {
-          d.pushedUndo = true;
-          setUndoStack((u) => [...u.slice(-49), prev]);
-          setRedoStack([]);
+
+      if (curMode === "capture" && !curSel && !d) {
+        const hit = findWindowRectAt(pt.x, pt.y);
+        const prev = hoverRectRef.current;
+        const changed =
+          Boolean(prev) !== Boolean(hit) ||
+          (prev &&
+            hit &&
+            (prev.x !== hit.x || prev.y !== hit.y || prev.w !== hit.w || prev.h !== hit.h));
+        if (changed) {
+          hoverRectRef.current = hit;
+          applySelectionDom(hit);
         }
-        return prev.map((a) => (a.id === d.annId ? translateAnnotation(a, dx, dy) : a));
-      });
-    } else if (d.kind === "resize-ann") {
-      const resized = resizeAnnotation(d.orig, d.origBounds, d.handle, pt.x, pt.y);
-      setAnnotations((prev) => {
-        if (!d.pushedUndo) {
-          d.pushedUndo = true;
-          setUndoStack((u) => [...u.slice(-49), prev]);
-          setRedoStack([]);
+      }
+
+      if (!d || !curMeta) return;
+
+      if (d.kind === "new-sel") {
+        const nextSel = normalizeRect(d.startX, d.startY, pt.x, pt.y);
+        selRef.current = nextSel;
+        applySelectionDom(nextSel);
+      } else if (d.kind === "move-sel") {
+        const dx = Math.round(pt.x - d.startX);
+        const dy = Math.round(pt.y - d.startY);
+        if (!d.moved && Math.hypot(dx, dy) < 4) return;
+        if (!d.moved) {
+          d.moved = true;
+          isDraggingRef.current = true;
+          setIsDragging(true);
         }
-        return prev.map((a) => (a.id === d.annId ? resized : a));
-      });
-    } else if (d.kind === "erase") {
-      eraseAt(pt.x, pt.y, d);
-    }
-  };
+        const nx = Math.max(0, Math.min(curMeta.width - d.orig.w, d.orig.x + dx));
+        const ny = Math.max(0, Math.min(curMeta.height - d.orig.h, d.orig.y + dy));
+        const nextSel = { x: nx, y: ny, w: d.orig.w, h: d.orig.h };
+        selRef.current = nextSel;
+        applySelectionDom(nextSel);
+        if (annotationsRef.current.length > 0) {
+          scheduleAnnotationPaint();
+        }
+      } else if (d.kind === "resize-sel") {
+        let x1 = d.orig.x;
+        let y1 = d.orig.y;
+        let x2 = d.orig.x + d.orig.w;
+        let y2 = d.orig.y + d.orig.h;
+        if (d.handle.includes("w")) x1 = pt.x;
+        if (d.handle.includes("e")) x2 = pt.x;
+        if (d.handle.includes("n")) y1 = pt.y;
+        if (d.handle.includes("s")) y2 = pt.y;
+        const nextSel = normalizeRect(x1, y1, x2, y2);
+        selRef.current = nextSel;
+        applySelectionDom(nextSel);
+        if (annotationsRef.current.length > 0) {
+          scheduleAnnotationPaint();
+        }
+      } else if (d.kind === "draw-ann") {
+        const updated: Annotation = d.ann.points
+          ? { ...d.ann, x2: pt.x, y2: pt.y, points: [...d.ann.points, { x: pt.x, y: pt.y }] }
+          : { ...d.ann, x2: pt.x, y2: pt.y };
+        d.ann = updated;
+        draftAnnRef.current = updated;
+        scheduleAnnotationPaint();
+      } else if (d.kind === "move-ann") {
+        if (!d.moved && Math.hypot(pt.x - d.startX, pt.y - d.startY) < 4) return;
+        if (!d.moved) {
+          d.moved = true;
+          isDraggingRef.current = true;
+          setIsDragging(true);
+        }
+        const dx = pt.x - d.lastX;
+        const dy = pt.y - d.lastY;
+        d.lastX = pt.x;
+        d.lastY = pt.y;
+        setAnnotations((prev) => {
+          if (!d.pushedUndo) {
+            d.pushedUndo = true;
+            setUndoStack((u) => [...u.slice(-49), prev]);
+            setRedoStack([]);
+          }
+          const next = prev.map((a) => (a.id === d.annId ? translateAnnotation(a, dx, dy) : a));
+          annotationsRef.current = next;
+          scheduleAnnotationPaint();
+          return next;
+        });
+      } else if (d.kind === "resize-ann") {
+        const resized = resizeAnnotation(d.orig, d.origBounds, d.handle, pt.x, pt.y);
+        setAnnotations((prev) => {
+          if (!d.pushedUndo) {
+            d.pushedUndo = true;
+            setUndoStack((u) => [...u.slice(-49), prev]);
+            setRedoStack([]);
+          }
+          const next = prev.map((a) => (a.id === d.annId ? resized : a));
+          annotationsRef.current = next;
+          scheduleAnnotationPaint();
+          return next;
+        });
+      } else if (d.kind === "erase") {
+        eraseAt(pt.x, pt.y, d);
+      }
+    },
+    [toImgCoords, updateLoupeDom, hideBrushPreviewDom, findWindowRectAt, applySelectionDom, scheduleAnnotationPaint, eraseAt]
+  );
 
   const finishDrag = useCallback(() => {
+    if (annRafRef.current !== null) {
+      cancelAnimationFrame(annRafRef.current);
+      annRafRef.current = null;
+    }
+
     const d = dragRef.current;
     dragRef.current = null;
+    isDraggingRef.current = false;
     setIsDragging(false);
     if (!d) return;
+
     if (d.kind === "new-sel") {
-      setSel((cur) => {
-        if (cur && cur.w >= 6 && cur.h >= 6) {
-          return { ...cur };
-        }
-        if (d.snapCandidate && d.snapCandidate.w >= 6 && d.snapCandidate.h >= 6) {
-          return { ...d.snapCandidate };
-        }
-        return null;
-      });
+      const cur = selRef.current;
+      let finalSel: Rect | null = null;
+      if (cur && cur.w >= 6 && cur.h >= 6) {
+        finalSel = { ...cur };
+      } else if (d.snapCandidate && d.snapCandidate.w >= 6 && d.snapCandidate.h >= 6) {
+        finalSel = { ...d.snapCandidate };
+      }
+      selRef.current = finalSel;
+      applySelectionDom(finalSel ?? hoverRectRef.current);
+      setSel(finalSel);
+    } else if (d.kind === "move-sel" || d.kind === "resize-sel") {
+      const finalSel = selRef.current ? { ...selRef.current } : null;
+      applySelectionDom(finalSel);
+      setSel(finalSel);
+      if (annotationsRef.current.length > 0) {
+        renderOverlay({ sel: finalSel });
+      }
     } else if (d.kind === "draw-ann") {
-      if (isMeaningfulDrag(d.ann)) {
+      const completed = d.ann;
+      draftAnnRef.current = null;
+      if (isMeaningfulDrag(completed)) {
         if (
-          (d.ann.tool === "mosaic" || d.ann.tool === "blur") &&
-          Math.hypot(d.ann.x2 - d.startX, d.ann.y2 - d.startY) < 6
+          (completed.tool === "mosaic" || completed.tool === "blur") &&
+          Math.hypot(completed.x2 - d.startX, completed.y2 - d.startY) < 6
         ) {
           recentQuickAnnsRef.current.push({
-            id: d.ann.id,
+            id: completed.id,
             time: Date.now(),
             x: d.startX,
             y: d.startY,
           });
           if (recentQuickAnnsRef.current.length > 8) recentQuickAnnsRef.current.shift();
         }
-        commitAnnotations((prev) => [...prev, d.ann]);
+        commitAnnotations((prev) => [...prev, completed]);
+      } else {
+        renderOverlay({ draftAnn: null });
       }
-      setDraftAnn(null);
     }
-  }, [commitAnnotations]);
+  }, [applySelectionDom, commitAnnotations, renderOverlay]);
 
   useEffect(() => {
     window.addEventListener("mouseup", finishDrag);
-    return () => window.removeEventListener("mouseup", finishDrag);
+    return () => {
+      window.removeEventListener("mouseup", finishDrag);
+      if (annRafRef.current !== null) {
+        cancelAnimationFrame(annRafRef.current);
+        annRafRef.current = null;
+      }
+    };
   }, [finishDrag]);
 
   const selectedAnn =
@@ -1344,21 +1642,14 @@ export default function OverlayApp() {
     setFilled((v) => !v);
   };
 
-  const activeDisplayRect =
-    sel && sel.w >= 6 && sel.h >= 6 ? sel : !isDragging ? hoverRect : null;
-  const activeDisplayCss =
-    activeDisplayRect && activeDisplayRect.w >= 6 && activeDisplayRect.h >= 6
+  const selCss =
+    sel && sel.w >= 6 && sel.h >= 6
       ? (() => {
-          const tl = toCssCoords(activeDisplayRect.x, activeDisplayRect.y);
-          const br = toCssCoords(
-            activeDisplayRect.x + activeDisplayRect.w,
-            activeDisplayRect.y + activeDisplayRect.h
-          );
+          const tl = toCssCoords(sel.x, sel.y);
+          const br = toCssCoords(sel.x + sel.w, sel.y + sel.h);
           return { x: tl.x, y: tl.y, w: br.x - tl.x, h: br.y - tl.y };
         })()
       : null;
-
-  const selCss = sel && sel.w >= 6 && sel.h >= 6 ? activeDisplayCss : null;
 
   const toolbarPos = (() => {
     if (mode === "editor") {
@@ -1438,25 +1729,6 @@ export default function OverlayApp() {
     return list;
   })();
 
-  const showLoupe = (mode === "picker" || !sel) && cursor !== null;
-  const loupePos = cursor
-    ? (() => {
-        const c = toCssCoords(cursor.x, cursor.y);
-        const w = 114;
-        const h = 136;
-        const left = c.x + 18 + w > window.innerWidth ? c.x - w - 14 : c.x + 18;
-        const top = c.y + 18 + h > window.innerHeight ? c.y - h - 14 : c.y + 18;
-        return { left, top };
-      })()
-    : null;
-
-  const showBrushPreview =
-    Boolean(sel && pointerCss?.insideSel && !textEditor && !ocrState) &&
-    (isBrushPreviewTool(tool) || tool === "step");
-  const hideNativeCursor =
-    Boolean(sel && pointerCss?.insideSel && !textEditor && !ocrState) &&
-    (isBrushPreviewTool(tool) || tool === "step");
-
   const brushDiameterCss =
     tool !== "select"
       ? Math.max(8, Math.round(toolBrushRadiusImg(tool, activeStrokeWidth) * 2 * cssScale))
@@ -1484,6 +1756,7 @@ export default function OverlayApp() {
           ? "fixed inset-0 overflow-auto bg-[rgba(10,12,18,0.92)] p-6 pb-28 select-none flex justify-center items-start"
           : "fixed inset-0 overflow-hidden select-none bg-[#0a0f16]"
       }
+      onScroll={mode === "editor" ? refreshCanvasRect : undefined}
       onMouseMove={onMouseMove}
       onMouseUp={finishDrag}
       onDoubleClick={(e) => {
@@ -1493,119 +1766,150 @@ export default function OverlayApp() {
       }}
       onContextMenu={(e) => e.preventDefault()}
     >
-      <canvas
-        ref={canvasRef}
-        onMouseDown={onCanvasMouseDown}
-        onDoubleClick={(e) => {
-          if (mode === "picker" || ocrState) return;
-          const pt = toImgCoords(e.clientX, e.clientY);
-          if (!sel || sel.w < 6 || sel.h < 6) {
-            const snap = hoverRect ?? findWindowRectAt(pt.x, pt.y);
-            if (snap && snap.w >= 6 && snap.h >= 6) {
-              setSel({ ...snap });
-              handleCopy(annotations, snap);
-            }
-            return;
-          }
-          const now = Date.now();
-          const accidentalIds = new Set(
-            recentQuickAnnsRef.current
-              .filter((s) => now - s.time < 480 && Math.hypot(s.x - pt.x, s.y - pt.y) < 18)
-              .map((s) => s.id)
-          );
-          if (accidentalIds.size > 0) {
-            const cleaned = annotations.filter((a) => !accidentalIds.has(a.id));
-            setAnnotations(cleaned);
-            handleCopy(cleaned);
-            return;
-          }
-          const hit = hitTestAnnotation(annotations, pt.x, pt.y);
-          if (hit && hit.tool === "text") {
-            const maxW = Math.max(48, sel.x + sel.w - hit.x1 - 8);
-            setTextEditor({
-              x: hit.x1,
-              y: hit.y1,
-              maxWidth: hit.maxWidth ?? maxW,
-              value: hit.text ?? "",
-              editId: hit.id,
-              openedAt: now,
-            });
-            return;
-          }
-          if (textEditor && !textEditor.value.trim()) {
-            setTextEditor(null);
-          }
-          if (!hit) {
-            handleCopy();
-          }
-        }}
+      <div
         className={
           mode === "editor"
-            ? "block shrink-0 border-2 border-[#9d63ff] shadow-2xl"
-            : "block h-full w-full"
+            ? "relative shrink-0 border-2 border-[#9d63ff] shadow-2xl"
+            : "relative h-full w-full"
         }
-        style={{
-          ...editorCanvasStyle,
-          cursor: hideNativeCursor
-            ? "none"
-            : mode === "picker" || !sel
-              ? "crosshair"
-              : tool === "select"
-                ? mode === "editor"
-                  ? "default"
-                  : "move"
-                : tool === "text"
-                  ? "text"
-                  : "crosshair",
-        }}
+        style={editorCanvasStyle}
+      >
+        <canvas
+          ref={bgCanvasRef}
+          className="pointer-events-none block h-full w-full"
+        />
+        <canvas
+          ref={canvasRef}
+          onMouseDown={onCanvasMouseDown}
+          onDoubleClick={(e) => {
+            if (mode === "picker" || ocrState) return;
+            const pt = toImgCoords(e.clientX, e.clientY);
+            if (!sel || sel.w < 6 || sel.h < 6) {
+              const snap = hoverRectRef.current ?? findWindowRectAt(pt.x, pt.y);
+              if (snap && snap.w >= 6 && snap.h >= 6) {
+                selRef.current = { ...snap };
+                setSel({ ...snap });
+                handleCopy(annotations, snap);
+              }
+              return;
+            }
+            const now = Date.now();
+            const accidentalIds = new Set(
+              recentQuickAnnsRef.current
+                .filter((s) => now - s.time < 480 && Math.hypot(s.x - pt.x, s.y - pt.y) < 18)
+                .map((s) => s.id)
+            );
+            if (accidentalIds.size > 0) {
+              const cleaned = annotations.filter((a) => !accidentalIds.has(a.id));
+              setAnnotations(cleaned);
+              handleCopy(cleaned);
+              return;
+            }
+            const hit = hitTestAnnotation(annotations, pt.x, pt.y);
+            if (hit && hit.tool === "text") {
+              const maxW = Math.max(48, sel.x + sel.w - hit.x1 - 8);
+              setTextEditor({
+                x: hit.x1,
+                y: hit.y1,
+                maxWidth: hit.maxWidth ?? maxW,
+                value: hit.text ?? "",
+                editId: hit.id,
+                openedAt: now,
+              });
+              return;
+            }
+            if (textEditor && !textEditor.value.trim()) {
+              setTextEditor(null);
+            }
+            if (!hit) {
+              handleCopy();
+            }
+          }}
+          className="absolute inset-0 block h-full w-full"
+          style={{
+            cursor: hideNativeCursor
+              ? "none"
+              : mode === "picker" || !sel
+                ? "crosshair"
+                : tool === "select"
+                  ? mode === "editor"
+                    ? "default"
+                    : "move"
+                  : tool === "text"
+                    ? "text"
+                    : "crosshair",
+          }}
+        />
+      </div>
+
+      {/* Pure GPU-composited scrim + selection border + size pill (0 canvas work / 0 React renders during drag) */}
+      <div
+        ref={dimContainerRef}
+        className="pointer-events-none fixed inset-0 z-10"
+        style={{ display: "none" }}
+      >
+        <div ref={dimTopRef} className="bg-[rgba(6,8,14,0.42)]" />
+        <div ref={dimBottomRef} className="bg-[rgba(6,8,14,0.42)]" />
+        <div ref={dimLeftRef} className="bg-[rgba(6,8,14,0.42)]" />
+        <div ref={dimRightRef} className="bg-[rgba(6,8,14,0.42)]" />
+      </div>
+      <div
+        ref={selBoxRef}
+        className="pointer-events-none fixed z-15 border-2 border-[#9d63ff]"
+        style={{ display: "none" }}
+      />
+      <div
+        ref={sizePillRef}
+        className="pointer-events-none fixed z-20 rounded-[4px] bg-black/72 px-2 py-1 font-mono text-[12px] text-[#f8fafc]"
+        style={{ display: "none" }}
       />
 
-      {/* Live brush / eraser / step cursor preview */}
-      {showBrushPreview && pointerCss && (
-        tool === "step" ? (
-          <div
-            className="pointer-events-none fixed z-25 flex items-center justify-center rounded-full border-2 border-white font-bold text-white opacity-80 shadow-md"
-            style={{
-              left: pointerCss.x,
-              top: pointerCss.y,
-              width: brushDiameterCss,
-              height: brushDiameterCss,
-              backgroundColor: color,
-              fontSize: Math.max(11, Math.round(brushDiameterCss * 0.52)),
-              transform: "translate(-50%, -50%)",
-            }}
-          >
-            {stepCounterRef.current}
-          </div>
+      {/* Live brush / eraser / step cursor preview (moved via translate3d ref, 0 React re-renders) */}
+      <div
+        ref={brushPreviewRef}
+        className={
+          tool === "step"
+            ? "pointer-events-none fixed left-0 top-0 z-25 items-center justify-center rounded-full border-2 border-white font-bold text-white opacity-80 shadow-md"
+            : "pointer-events-none fixed left-0 top-0 z-25 items-center justify-center rounded-full"
+        }
+        style={
+          tool === "step"
+            ? {
+                display: "none",
+                width: brushDiameterCss,
+                height: brushDiameterCss,
+                backgroundColor: color,
+                fontSize: Math.max(11, Math.round(brushDiameterCss * 0.52)),
+                willChange: "transform",
+              }
+            : {
+                display: "none",
+                width: brushDiameterCss,
+                height: brushDiameterCss,
+                willChange: "transform",
+                border:
+                  tool === "eraser"
+                    ? "1.5px dashed rgba(248, 250, 252, 0.95)"
+                    : "1.5px solid rgba(248, 250, 252, 0.95)",
+                boxShadow: "0 0 0 1px rgba(15, 23, 42, 0.75)",
+                backgroundColor:
+                  tool === "pen" || tool === "highlight"
+                    ? `${color}28`
+                    : tool === "eraser"
+                      ? "rgba(255, 107, 107, 0.16)"
+                      : "rgba(157, 99, 255, 0.14)",
+              }
+        }
+      >
+        {tool === "step" ? (
+          stepCounterRef.current
         ) : (
-          <div
-            className="pointer-events-none fixed z-25 rounded-full"
-            style={{
-              left: pointerCss.x,
-              top: pointerCss.y,
-              width: brushDiameterCss,
-              height: brushDiameterCss,
-              transform: "translate(-50%, -50%)",
-              border:
-                tool === "eraser"
-                  ? "1.5px dashed rgba(248, 250, 252, 0.95)"
-                  : "1.5px solid rgba(248, 250, 252, 0.95)",
-              boxShadow: "0 0 0 1px rgba(15, 23, 42, 0.75)",
-              backgroundColor:
-                tool === "pen" || tool === "highlight"
-                  ? `${color}28`
-                  : tool === "eraser"
-                    ? "rgba(255, 107, 107, 0.16)"
-                    : "rgba(157, 99, 255, 0.14)",
-            }}
-          >
-            <span className="absolute left-1/2 top-1/2 h-1 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow" />
-          </div>
-        )
-      )}
+          <span className="h-1 w-1 rounded-full bg-white shadow" />
+        )}
+      </div>
 
       {/* Top floating hint pill */}
-      {!sel && (
+      {!sel && !isDragging && (
         <div className="pointer-events-none fixed left-1/2 top-[18px] z-20 -translate-x-1/2 rounded-full border border-white/16 bg-[rgba(7,10,15,0.74)] px-3.5 py-2 text-[13px] text-[#eff6ff]">
           {mode === "picker"
             ? isZh
@@ -1617,21 +1921,9 @@ export default function OverlayApp() {
         </div>
       )}
 
-      {/* Selection / auto-detected window size pill */}
-      {activeDisplayCss && activeDisplayRect && (
-        <div
-          className="pointer-events-none fixed z-20 rounded-[4px] bg-black/72 px-2 py-1 font-mono text-[12px] text-[#f8fafc]"
-          style={{
-            left: Math.max(6, activeDisplayCss.x),
-            top: Math.max(6, activeDisplayCss.y - 30),
-          }}
-        >
-          {activeDisplayRect.w} × {activeDisplayRect.h}
-        </div>
-      )}
-
       {/* 8 circular resize handles for screenshot selection (14px hit target) */}
       {sel &&
+        !isDragging &&
         handles.map((h) => (
           <div
             key={h.kind}
@@ -1645,6 +1937,7 @@ export default function OverlayApp() {
                 startY: pt.y,
                 orig: { ...sel },
               };
+              isDraggingRef.current = true;
               setIsDragging(true);
             }}
             className="fixed z-20 flex h-[14px] w-[14px] items-center justify-center"
@@ -1673,6 +1966,7 @@ export default function OverlayApp() {
                 origBounds: annotationBounds(selectedAnn),
                 pushedUndo: false,
               };
+              isDraggingRef.current = true;
               setIsDragging(true);
             }}
             className="fixed z-24 flex h-[14px] w-[14px] items-center justify-center"
@@ -1686,25 +1980,24 @@ export default function OverlayApp() {
           </div>
         ))}
 
-      {/* Color picker loupe */}
-      {showLoupe && loupePos && cursor && (
-        <div
-          className="pointer-events-none fixed z-30 w-[114px] rounded-[14px] border border-white/18 bg-[rgba(7,10,15,0.86)] p-[7px] shadow-2xl"
-          style={{ left: loupePos.left, top: loupePos.top }}
-        >
-          <canvas
-            ref={loupeRef}
-            className="block h-[99px] w-[99px] rounded-[10px] [image-rendering:pixelated]"
+      {/* Color picker loupe (updated directly via refs, 0 React re-renders) */}
+      <div
+        ref={loupeBoxRef}
+        className="pointer-events-none fixed left-0 top-0 z-30 w-[114px] rounded-[14px] border border-white/18 bg-[rgba(7,10,15,0.86)] p-[7px] shadow-2xl"
+        style={{ display: "none", willChange: "transform" }}
+      >
+        <canvas
+          ref={loupeRef}
+          className="block h-[99px] w-[99px] rounded-[10px] [image-rendering:pixelated]"
+        />
+        <div className="mt-1.5 flex items-center justify-center gap-1.5 font-mono text-[11px] font-semibold text-[#f8fafc]">
+          <span
+            ref={loupeSwatchRef}
+            className="h-2.5 w-2.5 rounded-[2px] border border-white/40"
           />
-          <div className="mt-1.5 flex items-center justify-center gap-1.5 font-mono text-[11px] font-semibold text-[#f8fafc]">
-            <span
-              className="h-2.5 w-2.5 rounded-[2px] border border-white/40"
-              style={{ backgroundColor: cursor.hex }}
-            />
-            <span>{cursor.hex}</span>
-          </div>
+          <span ref={loupeHexRef}>#000000</span>
         </div>
-      )}
+      </div>
 
       {/* Inline text editor */}
       {textEditor && sel && (() => {
@@ -1769,7 +2062,7 @@ export default function OverlayApp() {
         <div
           onMouseDown={(e) => e.stopPropagation()}
           onDoubleClick={(e) => e.stopPropagation()}
-          onMouseEnter={() => setPointerCss(null)}
+          onMouseEnter={hideBrushPreviewDom}
           className="fixed z-30 flex max-w-[calc(100vw-20px)] flex-col items-start gap-[6px]"
           style={{ left: toolbarPos.left, top: toolbarPos.top }}
         >

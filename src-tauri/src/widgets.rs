@@ -581,20 +581,21 @@ pub fn persist_window_bounds(db: &Database, win: &WebviewWindow) {
         Ok(p) => (p.x, p.y),
         Err(_) => (rec.x, rec.y),
     };
+    // Never overwrite logical width/height while collapsed, locked, or non-resizable!
+    // Otherwise dragging across monitors with different DPI scales (e.g. 100% -> 150%) divides
+    // the pre-WM_DPICHANGED physical width by the new scale and shrinks the widget to 220px.
+    if rec.collapsed || rec.locked || !win.is_resizable().unwrap_or(false) {
+        db.widget_update_bounds(&rec.widget_id, pos.0, pos.1, rec.width, rec.height);
+        return;
+    }
     let size = match win.inner_size() {
         Ok(s) => (
-            (s.width as f64 / scale).round().clamp(220.0, 960.0) as i32,
-            (s.height as f64 / scale).round().clamp(36.0, 1000.0) as i32,
+            (s.width as f64 / scale).round().clamp(260.0, 960.0) as i32,
+            (s.height as f64 / scale).round().clamp(140.0, 1000.0) as i32,
         ),
         Err(_) => (rec.width, rec.height),
     };
-    // Preserve expanded height in DB when the window is currently collapsed into its compact dock pill.
-    let next_height = if rec.collapsed {
-        rec.height
-    } else {
-        size.1.max(140)
-    };
-    db.widget_update_bounds(&rec.widget_id, pos.0, pos.1, size.0, next_height);
+    db.widget_update_bounds(&rec.widget_id, pos.0, pos.1, size.0, size.1);
 }
 
 pub fn restore_open_widgets(app: &AppHandle, db: &Database, plugins: &PluginManager) {

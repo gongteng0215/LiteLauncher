@@ -1,4 +1,5 @@
 pub mod capture;
+pub mod freeze_backdrop;
 pub mod history;
 pub mod long_capture;
 pub mod ocr;
@@ -8,7 +9,7 @@ pub mod stitch;
 use std::{
     path::PathBuf,
     sync::{
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         Mutex,
     },
     time::{SystemTime, UNIX_EPOCH},
@@ -23,6 +24,7 @@ use crate::{db::Database, window};
 
 use self::{
     capture::{CaptureMeta, CapturedFrame},
+    freeze_backdrop::FreezeBackdropManager,
     long_capture::LongCaptureManager,
     pin_window::PinManager,
 };
@@ -31,8 +33,12 @@ pub const OVERLAY_LABEL: &str = "litesnap-overlay";
 
 pub struct LiteSnapState {
     pub active_frame: Mutex<Option<CapturedFrame>>,
+    pub session_frames: Mutex<Vec<CapturedFrame>>,
     pub active_mode: Mutex<String>,
     pub frame_seq: AtomicU64,
+    pub session_id: AtomicU64,
+    pub monitor_switch_locked: AtomicBool,
+    pub backdrops: FreezeBackdropManager,
     pub pins: PinManager,
     pub long_capture: LongCaptureManager,
 }
@@ -41,8 +47,12 @@ impl Default for LiteSnapState {
     fn default() -> Self {
         Self {
             active_frame: Mutex::new(None),
+            session_frames: Mutex::new(Vec::new()),
             active_mode: Mutex::new("capture".to_string()),
             frame_seq: AtomicU64::new(0),
+            session_id: AtomicU64::new(0),
+            monitor_switch_locked: AtomicBool::new(false),
+            backdrops: FreezeBackdropManager::default(),
             pins: PinManager::new(),
             long_capture: LongCaptureManager::default(),
         }
@@ -126,21 +136,53 @@ fn set_overlay_bounds_atomic(win: &tauri::WebviewWindow, x: i32, y: i32, w: u32,
     {
         use windows::Win32::{
             Foundation::HWND,
-            UI::WindowsAndMessaging::{SetWindowPos, SWP_NOACTIVATE, SWP_NOZORDER},
+            UI::WindowsAndMessaging::{SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE},
         };
         if let Ok(hwnd_raw) = win.hwnd() {
             let hwnd = HWND(hwnd_raw.0);
             let iw = (w as i32).max(1);
             let ih = (h as i32).max(1);
             unsafe {
-                let _ = SetWindowPos(hwnd, None, x, y, iw, ih, SWP_NOZORDER | SWP_NOACTIVATE);
-                let _ = SetWindowPos(hwnd, None, x, y, iw, ih, SWP_NOZORDER | SWP_NOACTIVATE);
+                let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), x, y, iw, ih, SWP_NOACTIVATE);
+                let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), x, y, iw, ih, SWP_NOACTIVATE);
             }
             return;
         }
     }
     let _ = win.set_position(PhysicalPosition::new(x, y));
     let _ = win.set_size(PhysicalSize::new(w, h));
+}
+
+/// Explicitly raises the overlay to the very top of the HWND_TOPMOST Z-order (strictly above
+/// frozen backdrop curtains, floating calendar widgets, pinned images, and the taskbar).
+fn raise_overlay_topmost(win: &tauri::WebviewWindow) {
+    #[cfg(windows)]
+    {
+        use windows::Win32::{
+            Foundation::HWND,
+            UI::WindowsAndMessaging::{
+                SetForegroundWindow, SetWindowPos, HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE,
+                SWP_SHOWWINDOW,
+            },
+        };
+        if let Ok(hwnd_raw) = win.hwnd() {
+            let hwnd = HWND(hwnd_raw.0);
+            unsafe {
+                let _ = SetWindowPos(
+                    hwnd,
+                    Some(HWND_TOPMOST),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
+                );
+                let _ = SetForegroundWindow(hwnd);
+            }
+        }
+    }
+    let _ = win.show();
+    let _ = win.set_focus();
 }
 
 /// Pre-creates the overlay WebView hidden in the background so Ctrl+Shift+A is instant.
@@ -214,8 +256,7 @@ fn present_frame_in_overlay(app: &AppHandle, frame: CapturedFrame, mode: &str) -
             if current_seq == seq {
                 if let Some(w) = handle.get_webview_window(OVERLAY_LABEL) {
                     if !w.is_visible().unwrap_or(false) {
-                        let _ = w.show();
-                        let _ = w.set_focus();
+                        raise_overlay_topmost(&w);
                     }
                 }
             }
@@ -243,13 +284,67 @@ fn present_frame_in_overlay(app: &AppHandle, frame: CapturedFrame, mode: &str) -
     Ok(())
 }
 
+pub fn set_monitor_switch_locked(snap: &LiteSnapState, locked: bool) {
+    snap.monitor_switch_locked.store(locked, Ordering::SeqCst);
+}
+
+fn spawn_monitor_follow_watcher(app: &AppHandle, session_id: u64, mode: String) {
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(40));
+            let snap = handle.state::<LiteSnapState>();
+            if snap.session_id.load(Ordering::SeqCst) != session_id {
+                break;
+            }
+            if snap.monitor_switch_locked.load(Ordering::SeqCst) {
+                continue;
+            }
+            let Some((mx, my, mw, mh)) = capture::monitor_rect_under_cursor() else {
+                continue;
+            };
+
+            let current_bounds = snap
+                .active_frame
+                .lock()
+                .ok()
+                .and_then(|g| g.as_ref().map(|f| (f.x, f.y, f.width, f.height)));
+
+            if current_bounds == Some((mx, my, mw, mh)) {
+                continue;
+            }
+
+            let target_frame = snap.session_frames.lock().ok().and_then(|frames| {
+                frames
+                    .iter()
+                    .find(|f| f.x == mx && f.y == my && f.width == mw && f.height == mh)
+                    .cloned()
+            });
+
+            if let Some(frame) = target_frame {
+                // Re-check session & lock right before switching.
+                if snap.session_id.load(Ordering::SeqCst) != session_id
+                    || snap.monitor_switch_locked.load(Ordering::SeqCst)
+                {
+                    continue;
+                }
+                if let Some(overlay) = handle.get_webview_window(OVERLAY_LABEL) {
+                    disable_overlay_transitions(&overlay);
+                    let _ = overlay.hide();
+                }
+                let _ = present_frame_in_overlay(&handle, frame, &mode);
+            }
+        }
+    });
+}
+
 pub fn start_capture_session(app: &AppHandle, mode: &str) -> Result<(), String> {
     let snap = app.state::<LiteSnapState>();
     if snap.long_capture.is_active() {
         snap.long_capture.cancel(app);
     }
 
-    let mut need_wait = false;
+    let mut need_wait = snap.backdrops.close_all();
     if let Some(main_win) = app.get_webview_window(window::MAIN_WINDOW_LABEL) {
         if main_win.is_visible().unwrap_or(false) {
             window::hide_main_window(app);
@@ -266,8 +361,26 @@ pub fn start_capture_session(app: &AppHandle, mode: &str) -> Result<(), String> 
         std::thread::sleep(std::time::Duration::from_millis(35));
     }
 
-    let frame = capture::capture_active_monitor()?;
-    present_frame_in_overlay(app, frame, mode)
+    let (frames, active_idx) = capture::capture_all_monitors()?;
+    let active_frame = frames[active_idx].clone();
+    let multi_monitor = frames.len() > 1;
+    let sid = snap.session_id.fetch_add(1, Ordering::SeqCst) + 1;
+    snap.monitor_switch_locked.store(false, Ordering::SeqCst);
+
+    // Immediately freeze EVERY monitor with lightweight native Win32 curtains before the WebView
+    // even finishes decoding, so no background windows, videos, or floating widgets keep moving!
+    if mode != "editor" {
+        snap.backdrops.show_all(&frames, mode == "capture");
+    }
+    if let Ok(mut guard) = snap.session_frames.lock() {
+        *guard = frames;
+    }
+
+    present_frame_in_overlay(app, active_frame, mode)?;
+    if multi_monitor && mode != "editor" {
+        spawn_monitor_follow_watcher(app, sid, mode.to_string());
+    }
+    Ok(())
 }
 
 pub fn open_rgba_in_editor(
@@ -276,6 +389,13 @@ pub fn open_rgba_in_editor(
     width: u32,
     height: u32,
 ) -> Result<(), String> {
+    let snap = app.state::<LiteSnapState>();
+    snap.session_id.fetch_add(1, Ordering::SeqCst);
+    snap.monitor_switch_locked.store(true, Ordering::SeqCst);
+    snap.backdrops.close_all();
+    if let Ok(mut guard) = snap.session_frames.lock() {
+        guard.clear();
+    }
     window::hide_main_window(app);
     let bmp_bytes = capture::rgba_to_bmp_bytes(rgba, width, height);
     let frame = CapturedFrame {
@@ -298,15 +418,22 @@ pub fn show_overlay_ready(app: &AppHandle, seq: u64) {
         return;
     }
     if let Some(overlay) = app.get_webview_window(OVERLAY_LABEL) {
-        let _ = overlay.show();
-        let _ = overlay.set_focus();
+        raise_overlay_topmost(&overlay);
     }
 }
 
 pub fn close_overlay(app: &AppHandle) {
-    app.state::<LiteSnapState>()
-        .frame_seq
-        .fetch_add(1, Ordering::SeqCst);
+    let snap = app.state::<LiteSnapState>();
+    snap.session_id.fetch_add(1, Ordering::SeqCst);
+    snap.frame_seq.fetch_add(1, Ordering::SeqCst);
+    snap.monitor_switch_locked.store(false, Ordering::SeqCst);
+    snap.backdrops.close_all();
+    if let Ok(mut guard) = snap.active_frame.lock() {
+        *guard = None;
+    }
+    if let Ok(mut guard) = snap.session_frames.lock() {
+        guard.clear();
+    }
     if let Some(overlay) = app.get_webview_window(OVERLAY_LABEL) {
         disable_overlay_transitions(&overlay);
         let _ = overlay.hide();
@@ -353,6 +480,9 @@ pub fn default_save_filename(prefix: &str) -> String {
 }
 
 pub fn hide_overlay_only(app: &AppHandle) {
+    let snap = app.state::<LiteSnapState>();
+    snap.session_id.fetch_add(1, Ordering::SeqCst);
+    snap.backdrops.close_all();
     if let Some(overlay) = app.get_webview_window(OVERLAY_LABEL) {
         disable_overlay_transitions(&overlay);
         let _ = overlay.hide();
@@ -362,8 +492,7 @@ pub fn hide_overlay_only(app: &AppHandle) {
 pub fn reshow_overlay(app: &AppHandle) {
     if let Some(overlay) = app.get_webview_window(OVERLAY_LABEL) {
         disable_overlay_transitions(&overlay);
-        let _ = overlay.show();
-        let _ = overlay.set_focus();
+        raise_overlay_topmost(&overlay);
     }
 }
 

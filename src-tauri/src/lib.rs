@@ -755,6 +755,11 @@ fn litesnap_overlay_ready(app: AppHandle, seq: u64) {
 }
 
 #[tauri::command]
+fn litesnap_set_monitor_lock(snap: State<'_, LiteSnapState>, locked: bool) {
+    litesnap::set_monitor_switch_locked(&snap, locked);
+}
+
+#[tauri::command]
 fn litesnap_copy_image(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -2286,6 +2291,7 @@ pub fn run() {
             litesnap_get_frame_meta,
             litesnap_get_frame_bytes,
             litesnap_overlay_ready,
+            litesnap_set_monitor_lock,
             litesnap_copy_image,
             litesnap_save_image,
             litesnap_pin_image,
