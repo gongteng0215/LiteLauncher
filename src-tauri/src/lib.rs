@@ -1348,26 +1348,27 @@ fn execute_action(
             };
         }
         ActionKind::OpenLocation => {
-            return match executor::open_location(&item.target) {
-                Ok(()) => {
-                    window::hide_main_window(&app);
-                    ExecuteResponse::ok_hide()
+            window::hide_main_window(&app);
+            let target = item.target.clone();
+            let db = Arc::clone(&state.db);
+            std::thread::spawn(move || {
+                if let Err(e) = executor::open_location(&target) {
+                    db.log_error("execute", &target, Some(&e));
                 }
-                Err(e) => ExecuteResponse::err("toast.actionFailed", e),
-            };
+            });
+            return ExecuteResponse::ok_hide();
         }
         ActionKind::RunAsAdmin => {
-            return match executor::run_as_admin(&item.target) {
-                Ok(()) => {
-                    record_exec(&app, &state, &item, query.as_deref());
-                    window::hide_main_window(&app);
-                    ExecuteResponse::ok_hide()
+            record_exec(&app, &state, &item, query.as_deref());
+            window::hide_main_window(&app);
+            let target = item.target.clone();
+            let db = Arc::clone(&state.db);
+            std::thread::spawn(move || {
+                if let Err(e) = executor::run_as_admin(&target) {
+                    db.log_error("execute", &target, Some(&e));
                 }
-                Err(e) => {
-                    state.db.log_error("execute", &item.target, Some(&e));
-                    ExecuteResponse::err("toast.launchFailed", e)
-                }
-            };
+            });
+            return ExecuteResponse::ok_hide();
         }
         ActionKind::Open => {}
     }
@@ -1477,17 +1478,18 @@ fn execute_action(
         };
     }
 
-    match executor::open_target(&item.target) {
-        Ok(()) => {
-            record_exec(&app, &state, &item, query.as_deref());
-            window::hide_main_window(&app);
-            ExecuteResponse::ok_hide()
+    // Hide immediately and launch on a background STA thread so slow apps, UAC prompts,
+    // or DDE/shell handshakes never freeze the launcher window on screen.
+    record_exec(&app, &state, &item, query.as_deref());
+    window::hide_main_window(&app);
+    let target = item.target.clone();
+    let db = Arc::clone(&state.db);
+    std::thread::spawn(move || {
+        if let Err(e) = executor::open_target(&target) {
+            db.log_error("execute", &target, Some(&e));
         }
-        Err(e) => {
-            state.db.log_error("execute", &item.target, Some(&e));
-            ExecuteResponse::err("toast.launchFailed", e)
-        }
-    }
+    });
+    ExecuteResponse::ok_hide()
 }
 
 fn record_exec(
@@ -2006,11 +2008,6 @@ async fn translate_text_direct(
 }
 
 // ==================== Clipboard History Workbench ====================
-
-pub fn trigger_clipboard_from_shortcut(app: &AppHandle) {
-    window::show_main_window(app);
-    let _ = app.emit("launcher:open-clipboard", ());
-}
 
 #[tauri::command]
 fn clipboard_list(

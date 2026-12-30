@@ -26,9 +26,9 @@ fn build_menu(app: &AppHandle, locale: Locale) -> tauri::Result<Menu<tauri::Wry>
         app,
         MENU_CANCEL_PIN_CT,
         if is_zh {
-            "取消贴图穿透 (Ctrl+Shift+T)"
+            "取消贴图穿透"
         } else {
-            "Cancel Pin Click-Through (Ctrl+Shift+T)"
+            "Cancel Pin Click-Through"
         },
         true,
         None::<&str>,

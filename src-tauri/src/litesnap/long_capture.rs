@@ -278,38 +278,66 @@ fn show_controls_window(
     width: i32,
     height: i32,
 ) -> Result<(), String> {
-    let ctrl_w = 510i32;
-    let ctrl_h = 46i32;
-
     #[cfg(windows)]
-    let (mon_left, mon_top, mon_right, mon_bottom) =
-        win::monitor_work_area_at(abs_x + width / 2, abs_y + height / 2);
+    let (mon_left, mon_top, mon_right, mon_bottom, scale) =
+        win::monitor_work_area_and_scale_at(abs_x + width / 2, abs_y + height / 2);
     #[cfg(not(windows))]
-    let (mon_left, mon_top, mon_right, mon_bottom) = (0, 0, 1920, 1040);
+    let (mon_left, mon_top, mon_right, mon_bottom, scale) = (0, 0, 1920, 1040, 1.0f64);
 
-    let pos_x = (abs_x + (width - ctrl_w) / 2)
-        .max(mon_left + 10)
-        .min((mon_right - ctrl_w - 10).max(mon_left + 10));
+    let ctrl_w = (510.0 * scale).round() as i32;
+    let ctrl_h = (46.0 * scale).round() as i32;
+    let gap = (10.0 * scale).round() as i32;
+    let margin = (8.0 * scale).round() as i32;
 
-    let below_y = abs_y + height + 10;
-    let above_y = abs_y - ctrl_h - 10;
-    let pos_y = if below_y + ctrl_h <= mon_bottom - 8 {
-        below_y
-    } else if above_y >= mon_top + 8 {
-        above_y
+    // Prefer docking cleanly OUTSIDE the capture rectangle (below -> above -> right -> left)
+    // so the control bar never overlaps captured pixels AND stays visible over remote desktop
+    // tools (UU Remote, ToDesk, Sunlogin, RDP) without needing WDA_EXCLUDEFROMCAPTURE!
+    let below_y = abs_y + height + gap;
+    let above_y = abs_y - ctrl_h - gap;
+    let right_x = abs_x + width + gap;
+    let left_x = abs_x - ctrl_w - gap;
+
+    let (pos_x, pos_y) = if below_y + ctrl_h <= mon_bottom - margin {
+        let px = (abs_x + (width - ctrl_w) / 2)
+            .max(mon_left + margin)
+            .min((mon_right - ctrl_w - margin).max(mon_left + margin));
+        (px, below_y)
+    } else if above_y >= mon_top + margin {
+        let px = (abs_x + (width - ctrl_w) / 2)
+            .max(mon_left + margin)
+            .min((mon_right - ctrl_w - margin).max(mon_left + margin));
+        (px, above_y)
+    } else if right_x + ctrl_w <= mon_right - margin {
+        let py = (abs_y + (height - ctrl_h) / 2)
+            .max(mon_top + margin)
+            .min((mon_bottom - ctrl_h - margin).max(mon_top + margin));
+        (right_x, py)
+    } else if left_x >= mon_left + margin {
+        let py = (abs_y + (height - ctrl_h) / 2)
+            .max(mon_top + margin)
+            .min((mon_bottom - ctrl_h - margin).max(mon_top + margin));
+        (left_x, py)
     } else {
-        (mon_bottom - ctrl_h - 12).max(mon_top + 8)
+        let px = (abs_x + (width - ctrl_w) / 2)
+            .max(mon_left + margin)
+            .min((mon_right - ctrl_w - margin).max(mon_left + margin));
+        let py = (mon_bottom - ctrl_h - margin - 4).max(mon_top + margin);
+        (px, py)
     };
 
     if let Some(win) = app.get_webview_window(LONG_CONTROLS_LABEL) {
         #[cfg(windows)]
         if let Ok(hwnd) = win.hwnd() {
-            super::configure_native_window_attrs(hwnd.0 as isize, true);
+            super::configure_native_window_attrs(hwnd.0 as isize, false);
         }
         let _ = win.set_position(PhysicalPosition::new(pos_x, pos_y));
         let _ = win.set_size(PhysicalSize::new(ctrl_w as u32, ctrl_h as u32));
         let _ = win.set_always_on_top(true);
         let _ = win.show();
+        #[cfg(windows)]
+        if let Ok(hwnd) = win.hwnd() {
+            win::raise_controls_topmost(hwnd.0 as isize, pos_x, pos_y, ctrl_w, ctrl_h);
+        }
         return Ok(());
     }
 
@@ -331,11 +359,15 @@ fn show_controls_window(
 
     #[cfg(windows)]
     if let Ok(hwnd) = win.hwnd() {
-        super::configure_native_window_attrs(hwnd.0 as isize, true);
+        super::configure_native_window_attrs(hwnd.0 as isize, false);
     }
     let _ = win.set_position(PhysicalPosition::new(pos_x, pos_y));
     let _ = win.set_size(PhysicalSize::new(ctrl_w as u32, ctrl_h as u32));
     let _ = win.show();
+    #[cfg(windows)]
+    if let Ok(hwnd) = win.hwnd() {
+        win::raise_controls_topmost(hwnd.0 as isize, pos_x, pos_y, ctrl_w, ctrl_h);
+    }
     Ok(())
 }
 
@@ -377,15 +409,17 @@ mod win {
             },
             System::LibraryLoader::GetModuleHandleW,
             UI::{
+                HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI},
                 Input::KeyboardAndMouse::{
                     SendInput, INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_WHEEL, MOUSEINPUT,
                 },
                 WindowsAndMessaging::{
                     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetClientRect, GetMessageW,
                     IsWindow, PostMessageW, PostQuitMessage, RegisterClassW, SetCursorPos,
-                    SetLayeredWindowAttributes, TranslateMessage, LWA_ALPHA, MSG, WM_CLOSE,
-                    WM_DESTROY, WM_PAINT, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-                    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP, WS_VISIBLE,
+                    SetLayeredWindowAttributes, SetWindowPos, TranslateMessage, HWND_TOPMOST,
+                    LWA_ALPHA, MSG, SWP_NOACTIVATE, SWP_SHOWWINDOW, WM_CLOSE, WM_DESTROY, WM_PAINT,
+                    WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+                    WS_EX_TRANSPARENT, WS_POPUP, WS_VISIBLE,
                 },
             },
         },
@@ -410,18 +444,42 @@ mod win {
         }
     }
 
-    pub fn monitor_work_area_at(x: i32, y: i32) -> (i32, i32, i32, i32) {
+    pub fn monitor_work_area_and_scale_at(x: i32, y: i32) -> (i32, i32, i32, i32, f64) {
         unsafe {
             let hmon = MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST);
+            let mut dpi_x: u32 = 96;
+            let mut dpi_y: u32 = 96;
+            let scale = if GetDpiForMonitor(hmon, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y).is_ok()
+                && dpi_x >= 96
+            {
+                (dpi_x as f64) / 96.0
+            } else {
+                1.0
+            };
             let mut info = MONITORINFO {
                 cbSize: size_of::<MONITORINFO>() as u32,
                 ..Default::default()
             };
             if GetMonitorInfoW(hmon, &mut info).as_bool() {
                 let r = info.rcWork;
-                return (r.left, r.top, r.right, r.bottom);
+                return (r.left, r.top, r.right, r.bottom, scale);
             }
-            (0, 0, 1920, 1040)
+            (0, 0, 1920, 1040, scale)
+        }
+    }
+
+    pub fn raise_controls_topmost(hwnd_raw: isize, x: i32, y: i32, w: i32, h: i32) {
+        unsafe {
+            let hwnd = HWND(hwnd_raw as *mut _);
+            let _ = SetWindowPos(
+                hwnd,
+                Some(HWND_TOPMOST),
+                x,
+                y,
+                w,
+                h,
+                SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            );
         }
     }
 
@@ -646,7 +704,9 @@ mod win {
             let _ = DeleteObject(scrim_outer.into());
             let _ = DeleteObject(scrim_hole.into());
             let _ = SetLayeredWindowAttributes(scrim_hwnd, COLORREF(0), 107, LWA_ALPHA);
-            crate::litesnap::configure_native_window_attrs(scrim_hwnd.0 as isize, true);
+            // Cutout region strictly excludes the capture rectangle, so WDA_EXCLUDEFROMCAPTURE
+            // is unnecessary (and would hide the guide completely on remote desktop apps like UU Remote).
+            crate::litesnap::configure_native_window_attrs(scrim_hwnd.0 as isize, false);
 
             // 2. Crisp 3px orchid-purple hollow border around the capture area.
             let guide_hwnd = match CreateWindowExW(
@@ -679,7 +739,8 @@ mod win {
             let _ = DeleteObject(outer.into());
             let _ = DeleteObject(inner.into());
             let _ = SetLayeredWindowAttributes(guide_hwnd, COLORREF(0), 235, LWA_ALPHA);
-            crate::litesnap::configure_native_window_attrs(guide_hwnd.0 as isize, true);
+            // 3px hollow ring sits strictly outside [x, y, x+w, y+h], keeping it visible in UU Remote/RDP.
+            crate::litesnap::configure_native_window_attrs(guide_hwnd.0 as isize, false);
 
             let _ = tx.send(Ok((guide_hwnd.0 as isize, scrim_hwnd.0 as isize)));
 

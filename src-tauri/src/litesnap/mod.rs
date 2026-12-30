@@ -97,7 +97,9 @@ pub fn configure_native_window_attrs(hwnd_raw: isize, exclude_from_capture: bool
         use windows::Win32::{
             Foundation::HWND,
             Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_TRANSITIONS_FORCEDISABLED},
-            UI::WindowsAndMessaging::{SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE},
+            UI::WindowsAndMessaging::{
+                SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_NONE,
+            },
         };
         unsafe {
             let hwnd = HWND(hwnd_raw as *mut _);
@@ -108,9 +110,12 @@ pub fn configure_native_window_attrs(hwnd_raw: isize, exclude_from_capture: bool
                 &disable as *const u32 as *const _,
                 size_of::<u32>() as u32,
             );
-            if exclude_from_capture {
-                let _ = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
-            }
+            let affinity = if exclude_from_capture {
+                WDA_EXCLUDEFROMCAPTURE
+            } else {
+                WDA_NONE
+            };
+            let _ = SetWindowDisplayAffinity(hwnd, affinity);
         }
     }
     #[cfg(not(windows))]

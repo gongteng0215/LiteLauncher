@@ -3,7 +3,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 use crate::{litesnap, window};
 
-// Match original LiteLauncher defaults (Alt+Space, F1, F3, Ctrl+Shift+T) with safe fallbacks.
+// Match original LiteLauncher defaults (Alt+Space, F1, F3, F4) with safe fallbacks.
 const LAUNCHER_FALLBACKS: &[&str] = &[
     "Alt+Space",
     "Ctrl+Space",
@@ -14,8 +14,6 @@ const LAUNCHER_FALLBACKS: &[&str] = &[
 const CAPTURE_FALLBACKS: &[&str] = &["F1", "Ctrl+Shift+A", "Alt+A"];
 const PIN_FALLBACKS: &[&str] = &["F3", "Ctrl+Shift+P", "Shift+F3"];
 const SELECTION_FALLBACKS: &[&str] = &["F4", "Ctrl+Alt+D"];
-const CLIPBOARD_FALLBACKS: &[&str] = &["Ctrl+Shift+V", "Alt+Shift+V"];
-const CLICK_THROUGH_FALLBACKS: &[&str] = &["Ctrl+Shift+T"];
 
 #[derive(Debug, Clone, Default)]
 pub struct RegisteredShortcuts {
@@ -78,13 +76,6 @@ pub fn register_all_shortcuts(app: &AppHandle) -> RegisteredShortcuts {
         let _ = litesnap::pin_from_clipboard(&snap);
     });
 
-    let click_through_candidates: Vec<String> =
-        CLICK_THROUGH_FALLBACKS.iter().map(|s| s.to_string()).collect();
-    let _ = register_first(app, &click_through_candidates, |app_handle| {
-        let snap = app_handle.state::<litesnap::LiteSnapState>();
-        snap.pins.toggle_click_through();
-    });
-
     let selection_candidates: Vec<String> =
         SELECTION_FALLBACKS.iter().map(|s| s.to_string()).collect();
     let selection = register_first(app, &selection_candidates, |app_handle| {
@@ -94,17 +85,11 @@ pub fn register_all_shortcuts(app: &AppHandle) -> RegisteredShortcuts {
         });
     });
 
-    let clipboard_candidates: Vec<String> =
-        CLIPBOARD_FALLBACKS.iter().map(|s| s.to_string()).collect();
-    let clipboard = register_first(app, &clipboard_candidates, |app_handle| {
-        crate::trigger_clipboard_from_shortcut(app_handle);
-    });
-
     RegisteredShortcuts {
         launcher,
         capture,
         pin,
         selection,
-        clipboard,
+        clipboard: None,
     }
 }

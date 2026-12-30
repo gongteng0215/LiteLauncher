@@ -72,7 +72,7 @@
   <tr>
     <td width="50%" valign="top">
       <img src="https://cdn.jsdelivr.net/gh/gongteng0215/LiteLauncher@main/docs/screenshots/air-04-clipboard.png" alt="剪贴板历史工作台" />
-      <p align="center"><strong>剪贴板历史工作台（<code>Ctrl+Shift+V</code>）</strong><br />低占用后台自动采集文本、代码、链接、色值与图片，SHA-256 去重、星标置顶保护、实时检索、<code>Enter</code> 一键回填粘贴（并与 <code>F4</code> 划词互斥防污染）。</p>
+      <p align="center"><strong>剪贴板历史工作台（<code>clip</code>）</strong><br />低占用后台自动采集文本、代码、链接、色值与图片，SHA-256 去重、星标置顶保护、实时检索、<code>Enter</code> 一键回填粘贴（并与 <code>F4</code> 划词互斥防污染）。</p>
     </td>
     <td width="50%" valign="top">
       <img src="https://cdn.jsdelivr.net/gh/gongteng0215/LiteLauncher@main/docs/screenshots/air-05-marketplace.png" alt="开放 GitHub 插件市场" />
@@ -98,7 +98,7 @@
       <h4>LiteSnap 截图、长截图与原生 Win32 贴图</h4>
       <ul>
         <li><strong><code>F1</code> 区域截图</strong>：无闪烁瞬时遮罩、窗口自动吸附、完整标注工具（渐变箭头、自动换行文字、马赛克、模糊、橡皮擦）、双向滚动长截图拼接、像素取色与本机 Windows WinRT OCR。</li>
-        <li><strong><code>F3</code> 原生贴图</strong>：自定义深色右键菜单、实时透明度滑条、8 方向边框等比缩放、多图 Z 轴层级管理与 <code>Ctrl+Shift+T</code> 点击穿透一键恢复。</li>
+        <li><strong><code>F3</code> 原生贴图</strong>：自定义深色右键菜单、实时透明度滑条、8 方向边框等比缩放、多图 Z 轴层级管理与点击穿透托盘/搜索栏恢复。</li>
       </ul>
     </td>
   </tr>
@@ -111,11 +111,9 @@
 | 快捷键 | 功能说明 |
 | :--- | :--- |
 | `Alt+Space` | 跟随鼠标所在显示器居中唤起 / 隐藏启动器 |
-| `Ctrl+Shift+V` | 打开剪贴板历史工作台（也可输入 `clip`） |
 | `F1` | 启动 LiteSnap 区域截图、OCR 识别与截图翻译 |
 | `F3` | 将剪贴板图片钉在桌面成为原生贴图窗口 |
 | `F4` | 对当前划选的单词或句子进行离线查词 / 翻译 |
-| `Ctrl+Shift+T` | 切换桌面贴图点击穿透状态（再次按下恢复） |
 | `Ctrl+K` | 打开当前选中搜索结果的二级动作面板 |
 | `Ctrl+,` | 打开设置中心（外观、搜索、截图、翻译引擎、自动更新） |
 

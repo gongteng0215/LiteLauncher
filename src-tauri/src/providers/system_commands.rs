@@ -29,7 +29,7 @@ impl CommandProvider for SystemCommandsProvider {
         ) = match locale {
             Locale::ZhCn => (
                 "剪贴板历史工作台",
-                "搜索复制过的文本、代码、链接与图片，置顶收藏与一键粘贴（Ctrl+Shift+V）",
+                "搜索复制过的文本、代码、链接与图片，置顶收藏与一键粘贴（输入 clip）",
                 "离线英汉词典 & 长文翻译",
                 "ECDICT 音标 / 美英真人发音 / 生词本 / Bing·Google·DeepL·大模型翻译（F4 划词）",
                 "插件市场",
@@ -45,7 +45,7 @@ impl CommandProvider for SystemCommandsProvider {
             ),
             Locale::EnUs => (
                 "Clipboard History Workbench",
-                "Search copied text, code, links & images, pin favorites & paste back (Ctrl+Shift+V)",
+                "Search copied text, code, links & images, pin favorites & paste back (type clip)",
                 "Offline Dictionary & Translator",
                 "ECDICT phonetics, US/UK audio, wordbook & Bing/Google/DeepL/LLM translate (F4)",
                 "Plugin Marketplace",

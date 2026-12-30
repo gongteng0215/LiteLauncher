@@ -41,7 +41,12 @@ fn resolve_working_dir(target: &str) -> Option<String> {
 pub fn shell_execute(verb: &str, target: &str) -> Result<(), String> {
     use windows::{
         core::PCWSTR,
-        Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL},
+        Win32::{
+            System::Com::{
+                CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
+            },
+            UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL},
+        },
     };
 
     let verb_w = to_wide(verb);
@@ -51,6 +56,11 @@ pub fn shell_execute(verb: &str, target: &str) -> Result<(), String> {
         .as_ref()
         .map(|w| PCWSTR(w.as_ptr()))
         .unwrap_or(PCWSTR::null());
+
+    // ShellExecuteW on a background worker thread requires STA COM for .lnk / UWP / shell verbs.
+    let com_ok = unsafe {
+        CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE).is_ok()
+    };
 
     let result = unsafe {
         ShellExecuteW(
@@ -62,6 +72,11 @@ pub fn shell_execute(verb: &str, target: &str) -> Result<(), String> {
             SW_SHOWNORMAL,
         )
     };
+
+    if com_ok {
+        unsafe { CoUninitialize() };
+    }
+
     let code = result.0 as isize;
     if code <= 32 {
         Err(format!("ShellExecuteW({}) failed with code {}", verb, code))

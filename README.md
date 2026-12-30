@@ -72,7 +72,7 @@ Rewritten from the ground up in **Rust (`windows-rs`) + Tauri 2**, **LiteLaunche
   <tr>
     <td width="50%" valign="top">
       <img src="https://cdn.jsdelivr.net/gh/gongteng0215/LiteLauncher@main/docs/screenshots/air-04-clipboard.png" alt="Clipboard History Workbench" />
-      <p align="center"><strong>Clipboard History Workbench (<code>Ctrl+Shift+V</code>)</strong><br />Low-CPU background capture for text, code, URLs, colors, and images with SHA-256 deduplication, pin protection, instant search, and <code>Enter</code> paste-back (automatically suppressed during <code>F4</code> lookups).</p>
+      <p align="center"><strong>Clipboard History Workbench (<code>clip</code>)</strong><br />Low-CPU background capture for text, code, URLs, colors, and images with SHA-256 deduplication, pin protection, instant search, and <code>Enter</code> paste-back (automatically suppressed during <code>F4</code> lookups).</p>
     </td>
     <td width="50%" valign="top">
       <img src="https://cdn.jsdelivr.net/gh/gongteng0215/LiteLauncher@main/docs/screenshots/air-05-marketplace.png" alt="Open Plugin Marketplace" />
@@ -98,7 +98,7 @@ Rewritten from the ground up in **Rust (`windows-rs`) + Tauri 2**, **LiteLaunche
       <h4>LiteSnap Screenshot, Long Capture &amp; Native Pins</h4>
       <ul>
         <li><strong><code>F1</code> Region Capture</strong>: flicker-free instant overlay with window snapping, vector annotations (tapered arrows, auto-wrap text, mosaic, blur, eraser), bidirectional scrolling long capture, pixel loupe color picker, and local Windows WinRT OCR.</li>
-        <li><strong><code>F3</code> Native Win32 Pins</strong>: custom dark context menu, live opacity slider, 8-direction aspect-ratio border resizing, multi-pin Z-order layering, and <code>Ctrl+Shift+T</code> click-through toggle &amp; recovery.</li>
+        <li><strong><code>F3</code> Native Win32 Pins</strong>: custom dark context menu, live opacity slider, 8-direction aspect-ratio border resizing, multi-pin Z-order layering, and click-through toggle &amp; tray/launcher recovery.</li>
       </ul>
     </td>
   </tr>
@@ -111,11 +111,9 @@ Rewritten from the ground up in **Rust (`windows-rs`) + Tauri 2**, **LiteLaunche
 | Shortcut | Action |
 | :--- | :--- |
 | `Alt+Space` | Summon / hide LiteLauncher Air centered on active cursor monitor |
-| `Ctrl+Shift+V` | Open Clipboard History Workbench (`clip`) |
 | `F1` | Start LiteSnap region screenshot, OCR & screenshot translate |
 | `F3` | Pin image from clipboard as a native floating window |
 | `F4` | Look up / translate currently highlighted text at cursor |
-| `Ctrl+Shift+T` | Toggle click-through mode on pinned desktop images |
 | `Ctrl+K` | Open secondary action menu for the selected search result |
 | `Ctrl+,` | Open Settings (Appearance, Search, LiteSnap, Translate, Updater) |
 

@@ -330,7 +330,7 @@ mod win {
         MenuEntryKind::Item {
             cmd: CMD_TOGGLE_CLICK_THROUGH,
             label: "点击穿透",
-            shortcut: "Ctrl+Shift+T",
+            shortcut: "",
             danger: false,
         },
         MenuEntryKind::Separator,
@@ -1573,7 +1573,7 @@ mod win {
                             right: bx + badge_w - sc(6.0, s),
                             bottom: by + badge_h,
                         };
-                        let mut btxt = to_wide_no_nul("穿透中 · Ctrl+Shift+T 取消");
+                        let mut btxt = to_wide_no_nul("穿透中 · 托盘/搜索栏取消");
                         DrawTextW(hdc, &mut btxt, &mut brc, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
                         let _ = SelectObject(hdc, of);
                         let _ = DeleteObject(bfont.into());
